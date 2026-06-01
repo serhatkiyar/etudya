@@ -20,6 +20,7 @@ from models.refresh_token import RefreshToken
 from models.report import Report, ReportReason, ReportStatus
 from models.review import Review
 from models.role import Role, RoleType
+from models.task import Subtask, Task, TaskLabel, TaskList
 from models.tutor import (
     Tutor,
     TutorAvailability,
@@ -69,6 +70,10 @@ __all__ = [
     "Review",
     "Role",
     "RoleType",
+    "Subtask",
+    "Task",
+    "TaskLabel",
+    "TaskList",
     "TokenPurpose",
     "Tutor",
     "TutorAvailability",
