@@ -35,10 +35,14 @@ import LessonDetail from "@/pages/LessonDetail";
 import Messages from "@/pages/Messages";
 import Leaderboard from "@/pages/Leaderboard";
 import Calendar from "@/pages/Calendar";
+import Learn from "@/pages/Learn";
+import Flashcards from "@/pages/Flashcards";
+import FlashcardDeck from "@/pages/FlashcardDeck";
 import Profile from "@/pages/Profile";
 import Settings from "@/pages/Settings";
 import { GlobalMeeting } from "@/components/GlobalMeeting";
 import { AuthModal } from "@/components/AuthModal";
+import { rtcManager } from "@/lib/rtcTransfer";
 
 function WsManager() {
   const token = useAuthStore((s) => s.token);
@@ -70,6 +74,9 @@ function WsManager() {
             qc.invalidateQueries({ queryKey: ["bookings", "detail", msg.booking_id] });
           }
           qc.invalidateQueries({ queryKey: ["bookings"] });
+        } else if (msg.type === "RTC_SIGNAL" && msg.booking_id && msg.signal) {
+          // Uçtan uca dosya aktarımı sinyalleşmesi (WebRTC) → P2P yöneticisine ilet.
+          rtcManager.handleSignal(msg.booking_id, msg.signal);
         }
       } catch (err) {
         console.error("WS Parse error", err);
@@ -154,6 +161,9 @@ function App() {
             <Route path={ROUTES.panel} element={<PanelHome />} />
             <Route path={ROUTES.messages} element={<Messages />} />
             <Route path={ROUTES.calendar} element={<Calendar />} />
+            <Route path={ROUTES.learn} element={<Learn />} />
+            <Route path={ROUTES.flashcards} element={<Flashcards />} />
+            <Route path="/panel/ogren/kelime-kartlari/:id" element={<FlashcardDeck />} />
             <Route path={ROUTES.leaderboard} element={<Leaderboard />} />
             <Route path={ROUTES.profile} element={<Profile />} />
             <Route path={ROUTES.settings} element={<Settings />} />
