@@ -914,11 +914,21 @@ export interface LibraryReviewOut {
   created_at: string;
   client_name?: string | null;
   client_avatar_url?: string | null;
+  verified?: boolean;
 }
 
 export interface LibraryReviewCreate {
   rating: number;
   comment_text?: string | null;
+}
+
+export interface LibraryEarningsOut {
+  currency: string;
+  released_earning: string; // kütüphaneye serbest bırakılmış net kazanç
+  held_earning: string; // emanette bekleyen
+  commission_total: string; // platform komisyonu
+  released_count: number;
+  held_count: number;
 }
 
 export interface LibraryWrite {
@@ -958,6 +968,7 @@ export interface StudyReservationOut {
   library_name?: string | null;
   library_slug?: string | null;
   client_id: number;
+  client_name?: string | null;
   starts_at: string;
   ends_at: string;
   status: RegistrationStatus;

@@ -56,6 +56,8 @@ class LibraryReviewOut(BaseModel):
     created_at: datetime.datetime
     client_name: str | None = None
     client_avatar_url: str | None = None
+    # Bu kütüphanede ATTENDED (deneme/çalışma) kaydı olan öğrenci → doğrulanmış ziyaretçi.
+    verified: bool = False
 
 
 # ── Galeri görselleri ────────────────────────────────────────────────────────────
@@ -74,6 +76,20 @@ class LibraryImagesReorder(BaseModel):
     """Galeri sırasını tümüyle yeniden tanımlar (verilen id sırasına göre)."""
 
     image_ids: list[int] = Field(default_factory=list)
+
+
+# ── Kazanç özeti (operatör/admin) ────────────────────────────────────────────────
+
+
+class LibraryEarningsOut(BaseModel):
+    """Kütüphanenin escrow kazanç özeti (deneme oturumları + çalışma alanı birleşik)."""
+
+    currency: str
+    released_earning: str  # kütüphaneye serbest bırakılmış net kazanç (Decimal->str)
+    held_earning: str  # emanette bekleyen (ödenmiş ama henüz serbest değil)
+    commission_total: str  # serbest bırakılanlardan kesilen platform komisyonu
+    released_count: int
+    held_count: int
 
 
 # ── Admin küratör CRUD ───────────────────────────────────────────────────────────

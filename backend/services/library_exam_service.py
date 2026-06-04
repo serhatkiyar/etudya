@@ -482,6 +482,34 @@ async def list_my_registrations(
 # ── Operatör: katılımcı listesi + QR doğrulama ───────────────────────────────────
 
 
+async def auto_release_no_shows(db: AsyncSession) -> int:
+    """Etkinliği bitmiş ama katılımı doğrulanmamış (no-show) ÖDENMİŞ kayıtlarda
+    emaneti kütüphaneye serbest bırakır (``released_at``). No-show iadesi yoktur →
+    para kütüphaneye geçer; aksi halde escrow'da süresiz kilitli kalırdı. ATTENDED
+    olanlar zaten serbest; CANCELLED/REFUNDED hariç. Loop commit eder."""
+    now = _now()
+    grace = datetime.timedelta(hours=settings.AUTO_COMPLETE_GRACE_HOURS)
+    rows = (
+        await db.execute(
+            select(ExamRegistration, LibraryExamSession)
+            .join(LibraryExamSession, LibraryExamSession.id == ExamRegistration.session_id)
+            .where(
+                ExamRegistration.status == RegistrationStatus.PAID.value,
+                ExamRegistration.released_at.is_(None),
+                ExamRegistration.deleted_at.is_(None),
+                LibraryExamSession.starts_at <= now,
+            )
+        )
+    ).all()
+    count = 0
+    for reg, sess in rows:
+        end = sess.starts_at + datetime.timedelta(minutes=sess.duration_minutes)
+        if end + grace <= now:
+            reg.released_at = now
+            count += 1
+    return count
+
+
 async def roster(db: AsyncSession, session_id: int) -> list[dict]:
     """Operatör/admin için oturum katılımcı listesi (ödeyenler + katılanlar)."""
     rows = (
@@ -545,6 +573,43 @@ async def verify_attendance(
         if study_result is not None:
             return study_result
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Geçersiz QR / bilet bulunamadı")
+
+    return await _attend_exam(
+        db, reg, operator_library_id=operator_library_id, operator_id=operator_id
+    )
+
+
+async def verify_by_registration(
+    db: AsyncSession, *, operator_library_id: int, operator_id: int, registration_id: int
+) -> AttendanceResult:
+    """Operatör katılımcı listesinden seçip doğrular (QR/kod olmadan). Aynı scope +
+    escrow-release mantığını QR yolu ile paylaşır."""
+    reg = (
+        await db.execute(
+            select(ExamRegistration)
+            .options(selectinload(ExamRegistration.session))
+            .where(
+                ExamRegistration.id == registration_id,
+                ExamRegistration.deleted_at.is_(None),
+            )
+        )
+    ).scalars().first()
+    if reg is None or reg.session is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Kayıt bulunamadı")
+    return await _attend_exam(
+        db, reg, operator_library_id=operator_library_id, operator_id=operator_id
+    )
+
+
+async def _attend_exam(
+    db: AsyncSession,
+    reg: ExamRegistration,
+    *,
+    operator_library_id: int,
+    operator_id: int,
+) -> AttendanceResult:
+    """Yüklenmiş bir kayıt için katılımı işaretler + emaneti serbest bırakır (RELEASED).
+    QR/kod ve listeden-seç yollarının paylaştığı çekirdek."""
     if reg.session.library_id != operator_library_id:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Bu bilet sizin kütüphanenize ait değil"
@@ -567,7 +632,6 @@ async def verify_attendance(
             status.HTTP_409_CONFLICT, "Bu kayıt ödenmemiş; katılım doğrulanamaz"
         )
 
-    # Katılımı işaretle + emaneti kütüphaneye serbest bırak (RELEASED).
     reg.status = RegistrationStatus.ATTENDED.value
     reg.attended_at = _now()
     reg.attended_by_operator_id = operator_id
