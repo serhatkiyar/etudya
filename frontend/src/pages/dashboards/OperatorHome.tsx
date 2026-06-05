@@ -8,7 +8,11 @@ import {
   type EditorState,
 } from "@/components/LibraryEditorModal";
 import { useOperatorMe, useVerifyAttendance } from "@/hooks/useLibraryExams";
-import { useLibraryAdminDetail, useLibraryEarnings } from "@/hooks/useLibraries";
+import {
+  useLibraryAdminDetail,
+  useLibraryEarnings,
+  useResubmitLibrary,
+} from "@/hooks/useLibraries";
 import { useChangePassword } from "@/hooks/useProfile";
 import {
   useAttendStudyReservation,
@@ -22,6 +26,10 @@ import type { AttendanceResult } from "@/types";
 
 export default function OperatorHome() {
   const { data: op, isLoading } = useOperatorMe();
+  const { data: lib } = useLibraryAdminDetail(op?.library_id);
+  // Ücretli yönetim (oturum/QR/kazanç) yalnız ONAYLI (ACTIVE) kütüphanede; PENDING/
+  // REJECTED'da operatör sadece profilini tamamlar (backend de bu akışları gate'ler).
+  const isActive = lib?.status === "ACTIVE";
   const verify = useVerifyAttendance();
   const [scanning, setScanning] = useState(false);
   const [code, setCode] = useState("");
@@ -62,10 +70,11 @@ export default function OperatorHome() {
         {/* ── Kütüphane profili (bio/telefon/logo/banner/galeri…) ── */}
         {op && <LibraryProfilePanel libraryId={op.library_id} />}
 
-        {/* ── Kazanç özeti ── */}
-        {op && <EarningsCard libraryId={op.library_id} />}
+        {/* ── Kazanç özeti (yalnız onaylı) ── */}
+        {op && isActive && <EarningsCard libraryId={op.library_id} />}
 
-        {/* ── QR doğrulama ── */}
+        {/* ── QR doğrulama (yalnız onaylı) ── */}
+        {op && isActive && (
         <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
           <h2 className="mb-3 text-base font-bold text-slate-900 dark:text-white">
             Katılım Doğrula (QR)
@@ -128,16 +137,17 @@ export default function OperatorHome() {
             </div>
           )}
         </div>
+        )}
 
-        {/* ── Oturum yönetimi ── */}
-        {op && (
+        {/* ── Oturum yönetimi (yalnız onaylı) ── */}
+        {op && isActive && (
           <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
             <ExamSessionsManager libraryId={op.library_id} />
           </div>
         )}
 
-        {/* ── Çalışma alanı rezervasyonları ── */}
-        {op && <StudyReservationsList libraryId={op.library_id} />}
+        {/* ── Çalışma alanı rezervasyonları (yalnız onaylı) ── */}
+        {op && isActive && <StudyReservationsList libraryId={op.library_id} />}
 
         {/* ── Hesap: şifre değiştir ── */}
         <PasswordPanel />
@@ -149,7 +159,15 @@ export default function OperatorHome() {
 /* Self-servis başvuru onay durumu: PENDING (inceleniyor) / REJECTED (gerekçe) / ACTIVE (yayında). */
 function LibraryStatusBanner({ libraryId }: { libraryId: number }) {
   const { data: lib } = useLibraryAdminDetail(libraryId);
+  const resubmit = useResubmitLibrary();
   if (!lib) return null;
+
+  const doResubmit = () => {
+    resubmit.mutate(libraryId, {
+      onSuccess: () => toast.success("Başvurun tekrar gönderildi; inceleniyor."),
+      onError: (e) => toast.error(getErrorMessage(e, "Gönderilemedi.")),
+    });
+  };
 
   if (lib.status === "PENDING") {
     return (
@@ -178,8 +196,15 @@ function LibraryStatusBanner({ libraryId }: { libraryId: number }) {
           </p>
         )}
         <p className="mt-1 text-sm text-rose-700/90 dark:text-rose-200/80">
-          Profilini güncelleyip yöneticiyle iletişime geçebilirsin.
+          Aşağıdan profilini düzeltip başvurunu tekrar gönderebilirsin.
         </p>
+        <button
+          onClick={doResubmit}
+          disabled={resubmit.isPending}
+          className="mt-3 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-60 active:scale-95"
+        >
+          {resubmit.isPending ? "Gönderiliyor…" : "Tekrar başvur"}
+        </button>
       </div>
     );
   }
