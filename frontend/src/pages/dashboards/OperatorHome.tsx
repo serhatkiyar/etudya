@@ -2,8 +2,14 @@ import { useState } from "react";
 import { DashboardShell } from "@/components/DashboardShell";
 import { ExamSessionsManager } from "@/components/ExamSessionsManager";
 import { QrScanner } from "@/components/QrScanner";
+import {
+  LibraryEditorModal,
+  toEditorState,
+  type EditorState,
+} from "@/components/LibraryEditorModal";
 import { useOperatorMe, useVerifyAttendance } from "@/hooks/useLibraryExams";
-import { useLibraryEarnings } from "@/hooks/useLibraries";
+import { useLibraryAdminDetail, useLibraryEarnings } from "@/hooks/useLibraries";
+import { useChangePassword } from "@/hooks/useProfile";
 import {
   useAttendStudyReservation,
   useManageStudyReservations,
@@ -49,6 +55,9 @@ export default function OperatorHome() {
             Deneme oturumlarını yönet ve katılımcıların QR kodlarını okutarak doğrula.
           </p>
         </div>
+
+        {/* ── Kütüphane profili (bio/telefon/logo/banner/galeri…) ── */}
+        {op && <LibraryProfilePanel libraryId={op.library_id} />}
 
         {/* ── Kazanç özeti ── */}
         {op && <EarningsCard libraryId={op.library_id} />}
@@ -126,8 +135,146 @@ export default function OperatorHome() {
 
         {/* ── Çalışma alanı rezervasyonları ── */}
         {op && <StudyReservationsList libraryId={op.library_id} />}
+
+        {/* ── Hesap: şifre değiştir ── */}
+        <PasswordPanel />
       </div>
     </DashboardShell>
+  );
+}
+
+function LibraryProfilePanel({ libraryId }: { libraryId: number }) {
+  const { data: lib, isLoading } = useLibraryAdminDetail(libraryId);
+  const [editing, setEditing] = useState<EditorState | null>(null);
+
+  const open = () => {
+    if (lib) setEditing(toEditorState(lib));
+  };
+
+  return (
+    <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
+      {/* Kapak + logo önizleme */}
+      <div className="relative h-28 w-full bg-gradient-to-br from-indigo-100 to-violet-100 dark:from-slate-700 dark:to-slate-800">
+        {lib?.cover_url && (
+          <img src={lib.cover_url} alt="" className="h-full w-full object-cover" />
+        )}
+        {lib?.logo_url && (
+          <img
+            src={lib.logo_url}
+            alt=""
+            className="absolute -bottom-6 left-5 h-14 w-14 rounded-xl bg-white object-cover shadow-md ring-2 ring-white dark:ring-slate-800"
+          />
+        )}
+      </div>
+      <div className="px-5 pb-5 pt-8">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              Kütüphane Profili
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Açıklama, iletişim, logo, kapak, galeri, saatler, olanaklar ve konumunu güncelle.
+            </p>
+          </div>
+          <button
+            onClick={open}
+            disabled={isLoading || !lib}
+            className="shrink-0 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
+          >
+            {isLoading ? "…" : "Profili Düzenle"}
+          </button>
+        </div>
+        {lib && !lib.description && (
+          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+            Henüz açıklama/biyografi eklenmemiş — profilini doldurarak öğrencilere daha
+            güçlü görün.
+          </p>
+        )}
+      </div>
+
+      {editing && (
+        <LibraryEditorModal
+          state={editing}
+          canEditIdentity={false}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function PasswordPanel() {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ current: "", next: "", confirm: "" });
+  const change = useChangePassword();
+
+  const submit = () => {
+    if (form.next.length < 8) {
+      toast.error("Yeni şifre en az 8 karakter olmalı.");
+      return;
+    }
+    if (form.next !== form.confirm) {
+      toast.error("Yeni şifreler eşleşmiyor.");
+      return;
+    }
+    change.mutate(
+      { current_password: form.current, new_password: form.next },
+      {
+        onSuccess: () => {
+          toast.success("Şifren güncellendi.");
+          setForm({ current: "", next: "", confirm: "" });
+          setOpen(false);
+        },
+        onError: (e) => toast.error(getErrorMessage(e, "Şifre değiştirilemedi.")),
+      }
+    );
+  };
+
+  return (
+    <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
+      <div className="flex items-center justify-between">
+        <h2 className="text-base font-bold text-slate-900 dark:text-white">Hesap Güvenliği</h2>
+        <button
+          onClick={() => setOpen((v) => !v)}
+          className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+        >
+          {open ? "Kapat" : "Şifre değiştir"}
+        </button>
+      </div>
+      {open && (
+        <div className="mt-3 grid max-w-md grid-cols-1 gap-2">
+          <input
+            type="password"
+            className="input"
+            placeholder="Mevcut şifre"
+            value={form.current}
+            onChange={(e) => setForm({ ...form, current: e.target.value })}
+          />
+          <input
+            type="password"
+            className="input"
+            placeholder="Yeni şifre (min 8)"
+            value={form.next}
+            onChange={(e) => setForm({ ...form, next: e.target.value })}
+          />
+          <input
+            type="password"
+            className="input"
+            placeholder="Yeni şifre (tekrar)"
+            value={form.confirm}
+            onChange={(e) => setForm({ ...form, confirm: e.target.value })}
+            onKeyDown={(e) => e.key === "Enter" && submit()}
+          />
+          <button
+            onClick={submit}
+            disabled={change.isPending || !form.current || !form.next}
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+          >
+            {change.isPending ? "Güncelleniyor…" : "Şifreyi Güncelle"}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
