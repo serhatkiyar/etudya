@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ROUTES } from "@/lib/routes";
 import { Seo } from "@/components/Seo";
 import { StoreLayout } from "@/pages/store/StoreLayout";
@@ -22,62 +22,160 @@ import type { Collection, ProductSearchOut } from "@/types";
 import { toast } from "@/store/toastStore";
 
 const CONTAINER = "mx-auto max-w-[76rem] px-4 md:px-8";
-const GRID = "grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5";
+/** Sağ panel ızgarası (kenar çubuğu genişlik aldığı için 4 sütun). */
+const GRID = "grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4";
 
 const tr = (s: string) => s.toLocaleLowerCase("tr");
 
-type Tab = "favorites" | "collections";
+/** Kenar çubuğu seçimi: en üstte varsayılan "Favori Listem", altında koleksiyonlar. */
+type Selection = { kind: "favorites" } | { kind: "collection"; id: number };
 
 export default function FavoritesPage() {
-  const [tab, setTab] = useState<Tab>("favorites");
-  const [openCollectionId, setOpenCollectionId] = useState<number | null>(null);
+  const navigate = useNavigate();
+  const token = useAuthStore((s) => s.token);
+  const user = useAuthStore((s) => s.user);
+  const isClient = !!token && user?.role_id === ROLE_IDS.CLIENT;
 
-  // Sekme değişince koleksiyon detayından çık.
-  function switchTab(t: Tab) {
-    setTab(t);
-    setOpenCollectionId(null);
-  }
+  const favCount = useFavoritesStore((s) => s.items.length);
+  const { data: collections } = useCollections(isClient);
+  const createCol = useCreateCollection();
+  const renameCol = useRenameCollection();
+  const deleteCol = useDeleteCollection();
+
+  const [sel, setSel] = useState<Selection>({ kind: "favorites" });
+  const [nameModal, setNameModal] = useState<{ mode: "create" | "rename"; col?: Collection } | null>(null);
+  const [addProductsTo, setAddProductsTo] = useState<Collection | null>(null);
+
+  // Seçili koleksiyon silinmiş/bulunamıyorsa varsayılana (Favori Listem) düş.
+  const selectedCol =
+    sel.kind === "collection" ? ((collections ?? []).find((c) => c.id === sel.id) ?? null) : null;
+  const showFavorites = selectedCol === null;
+
+  const rowClass = (active: boolean) =>
+    `flex w-full items-baseline justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors ${
+      active
+        ? "bg-slate-100 font-semibold text-slate-900 dark:bg-slate-800 dark:text-white"
+        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
+    }`;
 
   return (
-    <StoreLayout title="Favori Listem">
-      <Seo title="Favori Listem — Adana Özel Ders" description="Beğendiğin ürünler ve listelerin." />
+    <StoreLayout title="Listelerim">
+      <Seo title="Listelerim — Adana Özel Ders" description="Beğendiğin ürünler ve listelerin." />
 
       <div className={`${CONTAINER} py-8`}>
-        {/* Sekmeler */}
-        <div className="flex gap-1 border-b border-slate-200 dark:border-slate-800">
-          <TabButton active={tab === "favorites"} onClick={() => switchTab("favorites")} label="Favori Listem" />
-          <TabButton active={tab === "collections"} onClick={() => switchTab("collections")} label="Listelerim" />
-        </div>
+        <div className="grid gap-8 md:grid-cols-[15rem_minmax(0,1fr)]">
+          {/* Sol: Favori Listem + koleksiyonlar alt alta */}
+          <aside className="md:border-r md:border-slate-100 md:pr-6 dark:md:border-slate-800">
+            <button
+              type="button"
+              onClick={() =>
+                isClient ? setNameModal({ mode: "create" }) : navigate("?modal=login")
+              }
+              className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-600 transition-colors hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              Liste oluştur
+            </button>
 
-        <div className="mt-6">
-          {tab === "favorites" ? (
-            <FavoritesTab />
-          ) : (
-            <CollectionsTab
-              openCollectionId={openCollectionId}
-              onOpen={setOpenCollectionId}
-              onBack={() => setOpenCollectionId(null)}
-            />
-          )}
+            <nav className="flex flex-col gap-0.5">
+              <button
+                type="button"
+                onClick={() => setSel({ kind: "favorites" })}
+                className={rowClass(showFavorites)}
+              >
+                <span className="truncate">Favori Listem</span>
+                <span className="shrink-0 text-xs font-normal text-slate-400 dark:text-slate-500">
+                  {favCount}
+                </span>
+              </button>
+              {(collections ?? []).map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSel({ kind: "collection", id: c.id })}
+                  className={rowClass(selectedCol?.id === c.id)}
+                >
+                  <span className="truncate">{c.name}</span>
+                  <span className="shrink-0 text-xs font-normal text-slate-400 dark:text-slate-500">
+                    {c.product_ids.length}
+                  </span>
+                </button>
+              ))}
+            </nav>
+
+            {!isClient && (
+              <p className="mt-4 border-t border-slate-100 pt-4 text-xs leading-relaxed text-slate-400 dark:border-slate-800 dark:text-slate-500">
+                Kendi listelerini oluşturmak için{" "}
+                <Link to="?modal=login" className="font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+                  giriş yap
+                </Link>
+                .
+              </p>
+            )}
+          </aside>
+
+          {/* Sağ: seçili listenin içeriği */}
+          <section className="min-w-0">
+            {showFavorites ? (
+              <FavoritesPane isClient={isClient} />
+            ) : (
+              <CollectionPane
+                key={selectedCol.id}
+                collection={selectedCol}
+                onAddProducts={() => setAddProductsTo(selectedCol)}
+                onRename={() => setNameModal({ mode: "rename", col: selectedCol })}
+                onDelete={() => {
+                  if (confirm(`"${selectedCol.name}" listesini silmek istediğine emin misin?`)) {
+                    deleteCol.mutate(selectedCol.id, {
+                      onSuccess: () => {
+                        setSel({ kind: "favorites" });
+                        toast.success("Liste silindi");
+                      },
+                    });
+                  }
+                }}
+              />
+            )}
+          </section>
         </div>
       </div>
-    </StoreLayout>
-  );
-}
 
-function TabButton({ active, onClick, label }: { active: boolean; onClick: () => void; label: string }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`-mb-px border-b-2 px-4 pb-3 pt-1 text-sm font-semibold transition-colors ${
-        active
-          ? "border-indigo-600 text-slate-900 dark:border-indigo-400 dark:text-white"
-          : "border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-      }`}
-    >
-      {label}
-    </button>
+      {nameModal && (
+        <CollectionNameModal
+          mode={nameModal.mode}
+          initial={nameModal.col?.name}
+          onClose={() => setNameModal(null)}
+          onSubmit={(name) => {
+            if (nameModal.mode === "create") {
+              createCol.mutate(name, {
+                onSuccess: (col) => {
+                  toast.success("Liste oluşturuldu");
+                  setSel({ kind: "collection", id: col.id });
+                  setNameModal(null);
+                },
+                onError: () => toast.error("Liste oluşturulamadı"),
+              });
+            } else if (nameModal.col) {
+              renameCol.mutate(
+                { id: nameModal.col.id, name },
+                {
+                  onSuccess: () => {
+                    toast.success("Liste güncellendi");
+                    setNameModal(null);
+                  },
+                }
+              );
+            }
+          }}
+        />
+      )}
+
+      {addProductsTo && (
+        <AddProductsToCollectionModal collection={addProductsTo} onClose={() => setAddProductsTo(null)} />
+      )}
+    </StoreLayout>
   );
 }
 
@@ -108,8 +206,9 @@ function EmptyBox({ title, desc, cta }: { title: string; desc: string; cta?: Rea
   );
 }
 
-/* ── Sekme 1: Favori Listem (localStorage) ── */
-function FavoritesTab() {
+/* ── Sağ panel: Favori Listem (kalp favorileri, localStorage) ── */
+function FavoritesPane({ isClient }: { isClient: boolean }) {
+  const navigate = useNavigate();
   const items = useFavoritesStore((s) => s.items);
   const removeFav = useFavoritesStore((s) => s.remove);
   const [q, setQ] = useState("");
@@ -122,189 +221,82 @@ function FavoritesTab() {
 
   return (
     <>
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
-          Favori Listem
-          {items.length > 0 && (
-            <span className="ml-2 text-base font-normal text-slate-400 dark:text-slate-500">({items.length})</span>
-          )}
-        </h1>
-        {items.length > 0 && <SearchBox value={q} onChange={setQ} placeholder="Favori Listem'de ara" />}
-      </div>
+      <h2 className="text-xl font-semibold text-slate-900 dark:text-white">
+        Favori Listem
+        {items.length > 0 && (
+          <span className="ml-2 text-base font-normal text-slate-400 dark:text-slate-500">({items.length})</span>
+        )}
+      </h2>
 
-      {items.length === 0 ? (
-        <EmptyBox
-          title="Henüz favorin yok"
-          desc="Beğendiğin ürünleri kalbe dokunarak buraya ekleyebilirsin."
-          cta={
-            <Link to={ROUTES.store} className="mt-6 inline-block rounded-full bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700">
-              Mağazaya dön
-            </Link>
-          }
-        />
-      ) : filtered.length === 0 ? (
-        <p className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">"{q}" için sonuç yok.</p>
-      ) : (
-        <div className={GRID}>
-          {filtered.map((p) => (
-            <ProductCard
-              key={p.id}
-              product={p}
-              menu={
-                <KebabMenu
-                  actions={[
-                    { label: "Listelerime ekle", onClick: () => setAddTarget(p) },
-                    { label: "Sil", danger: true, onClick: () => removeFav(p.id) },
-                  ]}
-                />
-              }
-            />
-          ))}
+      {items.length > 0 && (
+        <div className="mt-4">
+          <SearchBox value={q} onChange={setQ} placeholder="Favori Listem'de ara" />
         </div>
       )}
+
+      <div className="mt-5">
+        {items.length === 0 ? (
+          <EmptyBox
+            title="Henüz favorin yok"
+            desc="Beğendiğin ürünleri kalbe dokunarak buraya ekleyebilirsin."
+            cta={
+              <Link to={ROUTES.store} className="mt-6 inline-block rounded-full bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700">
+                Mağazaya dön
+              </Link>
+            }
+          />
+        ) : filtered.length === 0 ? (
+          <p className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">"{q}" için sonuç yok.</p>
+        ) : (
+          <div className={GRID}>
+            {filtered.map((p) => (
+              <ProductCard
+                key={p.id}
+                product={p}
+                menu={
+                  <KebabMenu
+                    actions={[
+                      {
+                        label: "Listelerime ekle",
+                        // Koleksiyonlar oturum ister — anonim tıklamada giriş modalı.
+                        onClick: () => (isClient ? setAddTarget(p) : navigate("?modal=login")),
+                      },
+                      { label: "Sil", danger: true, onClick: () => removeFav(p.id) },
+                    ]}
+                  />
+                }
+              />
+            ))}
+          </div>
+        )}
+      </div>
 
       {addTarget && <AddToCollectionModal product={addTarget} onClose={() => setAddTarget(null)} />}
     </>
   );
 }
 
-/* ── Sekme 2: Listelerim ── */
-function CollectionsTab({
-  openCollectionId,
-  onOpen,
-  onBack,
-}: {
-  openCollectionId: number | null;
-  onOpen: (id: number) => void;
-  onBack: () => void;
-}) {
-  const token = useAuthStore((s) => s.token);
-  const user = useAuthStore((s) => s.user);
-  const isClient = !!token && user?.role_id === ROLE_IDS.CLIENT;
-
-  if (!isClient) {
-    return (
-      <EmptyBox
-        title="Listelerin için giriş yap"
-        desc="Kendi listelerini oluşturmak ve paylaşmak için öğrenci hesabınla giriş yapmalısın."
-        cta={
-          <Link to="?modal=login" className="mt-6 inline-block rounded-full bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700">
-            Giriş yap
-          </Link>
-        }
-      />
-    );
-  }
-
-  if (openCollectionId != null) {
-    return <CollectionDetail collectionId={openCollectionId} onBack={onBack} />;
-  }
-  return <CollectionList onOpen={onOpen} />;
-}
-
-function CollectionList({ onOpen }: { onOpen: (id: number) => void }) {
-  const { data: collections, isLoading } = useCollections();
-  const createCol = useCreateCollection();
-  const renameCol = useRenameCollection();
-  const deleteCol = useDeleteCollection();
-  const [nameModal, setNameModal] = useState<{ mode: "create" | "rename"; col?: Collection } | null>(null);
-  const [addProductsTo, setAddProductsTo] = useState<Collection | null>(null);
-
-  return (
-    <>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
-          Listelerim
-          {collections && collections.length > 0 && (
-            <span className="ml-2 text-base font-normal text-slate-400 dark:text-slate-500">({collections.length})</span>
-          )}
-        </h1>
-        <button
-          type="button"
-          onClick={() => setNameModal({ mode: "create" })}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-indigo-700"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          Liste oluştur
-        </button>
-      </div>
-
-      {isLoading ? (
-        <p className="py-12 text-center text-sm text-slate-400">Yükleniyor…</p>
-      ) : !collections || collections.length === 0 ? (
-        <EmptyBox title="Henüz listen yok" desc="“Liste oluştur” ile ilk listeni yarat, favorilerinden ürün ekle." />
-      ) : (
-        <div className="grid gap-5 md:grid-cols-2">
-          {collections.map((c) => (
-            <CollectionCard
-              key={c.id}
-              collection={c}
-              onOpen={() => onOpen(c.id)}
-              onAddProducts={() => setAddProductsTo(c)}
-              onRename={() => setNameModal({ mode: "rename", col: c })}
-              onDelete={() => {
-                if (confirm(`"${c.name}" listesini silmek istediğine emin misin?`)) {
-                  deleteCol.mutate(c.id, { onSuccess: () => toast.success("Liste silindi") });
-                }
-              }}
-            />
-          ))}
-        </div>
-      )}
-
-      {nameModal && (
-        <CollectionNameModal
-          mode={nameModal.mode}
-          initial={nameModal.col?.name}
-          onClose={() => setNameModal(null)}
-          onSubmit={(name) => {
-            if (nameModal.mode === "create") {
-              createCol.mutate(name, {
-                onSuccess: () => {
-                  toast.success("Liste oluşturuldu");
-                  setNameModal(null);
-                },
-                onError: () => toast.error("Liste oluşturulamadı"),
-              });
-            } else if (nameModal.col) {
-              renameCol.mutate(
-                { id: nameModal.col.id, name },
-                {
-                  onSuccess: () => {
-                    toast.success("Liste güncellendi");
-                    setNameModal(null);
-                  },
-                }
-              );
-            }
-          }}
-        />
-      )}
-
-      {addProductsTo && (
-        <AddProductsToCollectionModal collection={addProductsTo} onClose={() => setAddProductsTo(null)} />
-      )}
-    </>
-  );
-}
-
-function CollectionCard({
+/** Seçili listenin sağ paneli: başlık + aksiyonlar + ürün ızgarası. */
+function CollectionPane({
   collection,
-  onOpen,
   onAddProducts,
   onRename,
   onDelete,
 }: {
   collection: Collection;
-  onOpen: () => void;
   onAddProducts: () => void;
   onRename: () => void;
   onDelete: () => void;
 }) {
-  const count = collection.product_ids.length;
-  const slots = Array.from({ length: 6 }, (_, i) => collection.preview[i] ?? null);
+  const { data, isLoading } = useCollection(collection.id);
+  const removeItem = useRemoveFromCollection();
+  const [q, setQ] = useState("");
+
+  const items = data?.items ?? [];
+  const filtered = useMemo(
+    () => (q.trim() ? items.filter((p) => tr(p.title).includes(tr(q))) : items),
+    [items, q]
+  );
 
   function share() {
     const url = `${window.location.origin}${ROUTES.storeCollectionShared(collection.share_token)}`;
@@ -316,22 +308,27 @@ function CollectionCard({
   }
 
   return (
-    <div className="rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
-      {/* Üst sıra: ad · paylaş + 3-nokta */}
-      <div className="flex items-start justify-between gap-2">
-        <button
-          type="button"
-          onClick={onOpen}
-          className="truncate text-left text-base font-semibold text-slate-900 transition-colors hover:text-indigo-600 dark:text-white dark:hover:text-indigo-400"
-        >
+    <>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h2 className="min-w-0 truncate text-xl font-semibold text-slate-900 dark:text-white">
           {collection.name}
-        </button>
-        <div className="flex shrink-0 items-center gap-1.5">
+          {items.length > 0 && (
+            <span className="ml-2 text-base font-normal text-slate-400 dark:text-slate-500">({items.length})</span>
+          )}
+        </h2>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onAddProducts}
+            className="rounded-full border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-200 dark:hover:text-indigo-400"
+          >
+            Ürün ekle
+          </button>
           <button
             type="button"
             aria-label="Paylaş"
             onClick={share}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-slate-500 shadow-sm ring-1 ring-slate-200 transition-colors hover:text-indigo-600 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700 dark:hover:text-indigo-400"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 text-slate-500 transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-300 dark:hover:text-indigo-400"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="18" cy="5" r="3" />
@@ -343,7 +340,6 @@ function CollectionCard({
           </button>
           <KebabMenu
             actions={[
-              { label: "Yeni ürün ekle", onClick: onAddProducts },
               { label: "Liste ismini düzenle", onClick: onRename },
               { label: "Listeyi sil", danger: true, onClick: onDelete },
             ]}
@@ -351,91 +347,42 @@ function CollectionCard({
         </div>
       </div>
 
-      {/* 6 slot önizleme (3×2) */}
-      <button type="button" onClick={onOpen} className="mt-4 grid w-full grid-cols-3 gap-2">
-        {slots.map((p, i) => (
-          <div
-            key={i}
-            className="flex aspect-square items-center justify-center overflow-hidden rounded-lg border border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/50"
-          >
-            {p?.cover_url ? (
-              <img src={p.cover_url} alt="" className="h-full w-full object-contain mix-blend-multiply dark:mix-blend-normal" />
-            ) : null}
-          </div>
-        ))}
-      </button>
-
-      {/* Ürün sayısı */}
-      <p className="mt-3 text-xs text-slate-400 dark:text-slate-500">
-        {count} ürün
-      </p>
-    </div>
-  );
-}
-
-function CollectionDetail({ collectionId, onBack }: { collectionId: number; onBack: () => void }) {
-  const { data, isLoading } = useCollection(collectionId);
-  const removeItem = useRemoveFromCollection();
-  const [q, setQ] = useState("");
-
-  const items = data?.items ?? [];
-  const filtered = useMemo(
-    () => (q.trim() ? items.filter((p) => tr(p.title).includes(tr(q))) : items),
-    [items, q]
-  );
-
-  return (
-    <>
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            aria-label="Listelerime dön"
-            onClick={onBack}
-            className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="15 18 9 12 15 6" />
-            </svg>
-          </button>
-          <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
-            {data?.name ?? "Liste"}
-            {items.length > 0 && (
-              <span className="ml-2 text-base font-normal text-slate-400 dark:text-slate-500">({items.length})</span>
-            )}
-          </h1>
-        </div>
-        {items.length > 0 && <SearchBox value={q} onChange={setQ} placeholder="Listede ara" />}
-      </div>
-
-      {isLoading ? (
-        <p className="py-12 text-center text-sm text-slate-400">Yükleniyor…</p>
-      ) : items.length === 0 ? (
-        <EmptyBox title="Bu liste boş" desc="Favorilerinden bu listeye ürün ekleyebilirsin." />
-      ) : filtered.length === 0 ? (
-        <p className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">"{q}" için sonuç yok.</p>
-      ) : (
-        <div className={GRID}>
-          {filtered.map((p) => (
-            <ProductCard
-              key={p.id}
-              product={p}
-              menu={
-                <KebabMenu
-                  actions={[
-                    {
-                      label: "Listeden çıkar",
-                      danger: true,
-                      onClick: () =>
-                        removeItem.mutate({ collectionId, productId: p.id }),
-                    },
-                  ]}
-                />
-              }
-            />
-          ))}
+      {items.length > 0 && (
+        <div className="mt-4">
+          <SearchBox value={q} onChange={setQ} placeholder="Bu listede ara" />
         </div>
       )}
+
+      <div className="mt-5">
+        {isLoading ? (
+          <p className="py-12 text-center text-sm text-slate-400">Yükleniyor…</p>
+        ) : items.length === 0 ? (
+          <EmptyBox title="Bu liste boş" desc="“Ürün ekle” ile favorilerinden bu listeye ürün ekleyebilirsin." />
+        ) : filtered.length === 0 ? (
+          <p className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">"{q}" için sonuç yok.</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            {filtered.map((p) => (
+              <ProductCard
+                key={p.id}
+                product={p}
+                menu={
+                  <KebabMenu
+                    actions={[
+                      {
+                        label: "Listeden çıkar",
+                        danger: true,
+                        onClick: () =>
+                          removeItem.mutate({ collectionId: collection.id, productId: p.id }),
+                      },
+                    ]}
+                  />
+                }
+              />
+            ))}
+          </div>
+        )}
+      </div>
     </>
   );
 }
