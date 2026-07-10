@@ -31,7 +31,7 @@ from models.delivery import (
     DeliveryStopStatus,
 )
 from models.role import ROLE_IDS, RoleType
-from models.store import Order, OrderStatusHistory
+from models.store import DeliveryPref, Order, OrderStatusHistory
 from schemas.delivery import (
     CourierCreate,
     CourierOut,
@@ -139,6 +139,8 @@ def _stop_to_out(stop: DeliveryStop) -> DeliveryStopOut:
             if it.kind == "PHYSICAL"
         ],
         order_total=str(order.total),
+        delivery_pref=order.delivery_pref,
+        delivery_pref_note=order.delivery_pref_note,
         eta=stop.eta,
         detour_km=float(stop.detour_km) if stop.detour_km is not None else None,
         is_outlier=(
@@ -637,6 +639,83 @@ async def optimize_run(db: AsyncSession, run_id: int) -> DeliveryRunOut:
     return await get_run(db, run_id)
 
 
+# ── Günü optimize et: çoklu araç dispatch ─────────────────────────────────────────
+
+# routing.plan_fleet araç anahtarları (VROOM vehicle id int ister).
+_VEHICLE_IDS = {1: "LADA", 2: "COROLLA"}
+
+
+async def dispatch_day(db: AsyncSession, run_date: datetime.date) -> list[DeliveryRunOut]:
+    """Günün uygun siparişlerini araçlara bölüştürüp optimize turlar kurar.
+
+    Konumlu + bölge-içi + söz günü ``run_date``'i geçmeyen siparişler alınır;
+    sayı ``DELIVERY_SINGLE_VEHICLE_MAX_STOPS``'u aşarsa COROLLA da devreye girer.
+    Araç başına o günün PLANNED turu bulunur ya da açılır (ACTIVE turlara
+    dokunulmaz), bölüştürme sırasına göre duraklar eklenir ve her tur kendi
+    başına optimize edilir (ETA + geometri + sapma). Konumsuz siparişler elle
+    eklenmek üzere eligible listesinde kalır.
+    """
+    eligible = await eligible_orders(db)
+    candidates = [
+        o
+        for o in eligible
+        if o.lat is not None
+        and o.lng is not None
+        and (o.promised_delivery_date is None or o.promised_delivery_date <= run_date)
+    ]
+    if not candidates:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Dağıtılacak konumlu sipariş yok"
+        )
+
+    vehicle_ids = (
+        [1]
+        if len(candidates) <= settings.DELIVERY_SINGLE_VEHICLE_MAX_STOPS
+        else [1, 2]
+    )
+    points = [
+        routing.RoutePoint(id=o.order_id, lat=o.lat, lng=o.lng) for o in candidates
+    ]
+    fleet = await routing.plan_fleet(
+        depot_lat=settings.DELIVERY_DEPOT_LAT,
+        depot_lng=settings.DELIVERY_DEPOT_LNG,
+        points=points,
+        vehicle_ids=vehicle_ids,
+    )
+
+    out: list[DeliveryRunOut] = []
+    for vid, plan in fleet.routes.items():
+        if not plan.ordered_ids:
+            continue
+        vehicle = _VEHICLE_IDS[vid]
+        run = (
+            await db.execute(
+                select(DeliveryRun).where(
+                    DeliveryRun.run_date == run_date,
+                    DeliveryRun.vehicle == vehicle,
+                    DeliveryRun.status == DeliveryRunStatus.PLANNED.value,
+                    DeliveryRun.deleted_at.is_(None),
+                )
+            )
+        ).scalars().first()
+        if run is None:
+            run = DeliveryRun(
+                run_date=run_date,
+                vehicle=vehicle,
+                status=DeliveryRunStatus.PLANNED.value,
+            )
+            db.add(run)
+            await db.commit()
+        await add_stops(db, run.id, plan.ordered_ids)
+        # Tur kendi başına optimize edilir (test edilmiş yazım yolu: ETA +
+        # geometri + detour); tek duraklı tur optimize edilemez — sade kalır.
+        try:
+            out.append(await optimize_run(db, run.id))
+        except HTTPException:
+            out.append(await get_run(db, run.id))
+    return out
+
+
 # ── Canlı takip (Faz C) ───────────────────────────────────────────────────────────
 
 
@@ -646,7 +725,8 @@ def resolve_tracking_status(
     """Müşteriye gösterilecek takip durumu (saf — pytest'li).
 
     Kurye ancak AKTİF turdaki BEKLEYEN durakta 'yolda'dır; diğer her kombinasyon
-    siparişin kendi durumuna düşer.
+    siparişin kendi durumuna düşer. RESCHEDULED (müşteri erteledi) FAILED'dan
+    ayrı kopya alır (POSTPONED).
     """
     if order_status == "DELIVERED" or stop_status == DeliveryStopStatus.DELIVERED.value:
         return "DELIVERED"
@@ -657,6 +737,8 @@ def resolve_tracking_status(
         return "EN_ROUTE"
     if stop_status == DeliveryStopStatus.FAILED.value:
         return "FAILED"
+    if stop_status == DeliveryStopStatus.RESCHEDULED.value:
+        return "POSTPONED"
     return "NOT_DISPATCHED"
 
 
@@ -743,6 +825,12 @@ async def order_tracking(
         [(r[0], r[1], r[2]) for r in history_rows],
         planned_at=stop.created_at if stop is not None else None,
         last_stop_status=stop.status if stop is not None else None,
+        postponed_at=(
+            stop.updated_at
+            if stop is not None
+            and stop.status == DeliveryStopStatus.RESCHEDULED.value
+            else None
+        ),
     )
 
     out = OrderTrackingOut(
@@ -752,6 +840,13 @@ async def order_tracking(
         tracking_no=order.tracking_no,
         recipient_masked=mask_recipient(order.ship_recipient),
         promised_delivery_date=order.promised_delivery_date,
+        delivery_pref=order.delivery_pref,
+        delivery_pref_note=order.delivery_pref_note,
+        can_postpone=(
+            order.payment_status == "PAID"
+            and order.status in ("PAID", "SHIPPED")
+            and order.postpone_count < order_service.POSTPONE_LIMIT
+        ),
         timeline=[TimelineEventOut(code=e.code, at=e.at) for e in timeline],
     )
 
@@ -853,6 +948,52 @@ async def set_stop_photo(db: AsyncSession, stop_id: int, photo_url: str) -> Deli
     return _stop_to_out(stop)
 
 
+async def _notify_upcoming(db: AsyncSession, run_id: int) -> None:
+    """Bir durak sonuçlanınca sıradaki 1-2 müşteriye "kuryen yaklaşıyor"
+    SMS+bildirimi (durak başına TEK sefer — ``approach_notified_at`` damgası).
+    Best-effort: hata teslim akışını bozmaz."""
+    stops = (
+        (
+            await db.execute(
+                select(DeliveryStop)
+                .options(selectinload(DeliveryStop.order))
+                .where(
+                    DeliveryStop.run_id == run_id,
+                    DeliveryStop.status == DeliveryStopStatus.PENDING.value,
+                )
+                .order_by(DeliveryStop.sequence)
+                .limit(settings.DELIVERY_NEXT_NOTIFY_COUNT)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    base = settings.PUBLIC_TRACKING_BASE_URL.rstrip("/")
+    for ahead, stop in enumerate(stops):
+        if stop.approach_notified_at is not None:
+            continue
+        stop.approach_notified_at = _now()
+        order = stop.order
+        await notification_service.notify(
+            db,
+            user_id=order.client_id,
+            role_id=ROLE_IDS[RoleType.CLIENT],
+            message=(
+                f"Siparişin #{order.id}: kuryen yaklaşıyor — "
+                + ("sıradaki teslimat sensin!" if ahead == 0 else f"önünde {ahead} durak var.")
+            ),
+            link="/siparislerim",
+        )
+        if order.ship_phone and order.track_token:
+            await sms.send_approach_sms(
+                to=order.ship_phone,
+                order_id=order.id,
+                stops_ahead=ahead,
+                url=f"{base}/{order.track_token}",
+            )
+    await db.commit()
+
+
 async def _finalize_delivered(
     db: AsyncSession,
     stop: DeliveryStop,
@@ -881,6 +1022,7 @@ async def _finalize_delivered(
     )
     await db.commit()
     await order_service._email_order(db, order, "DELIVERED")
+    await _notify_upcoming(db, stop.run_id)
 
 
 async def verify_delivery(
@@ -919,6 +1061,30 @@ async def override_deliver(db: AsyncSession, stop_id: int, *, note: str) -> Deli
     return _stop_to_out(await _load_stop(db, stop_id))
 
 
+async def deliver_drop(db: AsyncSession, stop_id: int) -> DeliveryStopOut:
+    """Kapıya/komşuya bırakma teslimi: müşteri talimatı varsa OTP alınmaz —
+    kanıt zorunlu paket fotoğrafıdır (proof=PHOTO)."""
+    stop = await _load_stop(db, stop_id)
+    _require_field_stop(stop)
+    pref = stop.order.delivery_pref
+    if pref not in (DeliveryPref.KAPIYA_BIRAK.value, DeliveryPref.KOMSUYA_BIRAK.value):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Müşterinin bırakma talimatı yok — OTP ile teslim et",
+        )
+    if not stop.photo_url:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Önce kanıt fotoğrafı çek — bırakma tesliminde zorunlu"
+        )
+    note = (
+        f"Komşuya bırakıldı: {stop.order.delivery_pref_note}"
+        if pref == DeliveryPref.KOMSUYA_BIRAK.value
+        else "Kapıya bırakıldı (müşteri talimatı)"
+    )
+    await _finalize_delivered(db, stop, proof=DeliveryProof.PHOTO, note=note)
+    return _stop_to_out(await _load_stop(db, stop_id))
+
+
 async def fail_stop(db: AsyncSession, stop_id: int, *, reason: str) -> DeliveryStopOut:
     """Teslim edilemedi: durak FAILED, sipariş PAID'e döner (ertesi tura eklenebilir)."""
     stop = await _load_stop(db, stop_id)
@@ -939,6 +1105,9 @@ async def fail_stop(db: AsyncSession, stop_id: int, *, reason: str) -> DeliveryS
         link="/siparislerim",
     )
     await db.commit()
+    if order.ship_phone:
+        await sms.send_failed_sms(to=order.ship_phone, order_id=order.id)
+    await _notify_upcoming(db, stop.run_id)
     return _stop_to_out(await _load_stop(db, stop_id))
 
 
