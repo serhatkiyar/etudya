@@ -30,6 +30,7 @@ from core.database import Base
 from models.mixins import SoftDeleteMixin, TimestampMixin
 
 if TYPE_CHECKING:
+    from models.courier import Courier
     from models.store import Order
 
 
@@ -56,10 +57,12 @@ class DeliveryStopStatus(str, enum.Enum):
 
 
 class DeliveryProof(str, enum.Enum):
-    """Teslim kanıtı türü: müşteri OTP'si ya da (kod ulaşmadığında) notlu admin onayı."""
+    """Teslim kanıtı türü: müşteri OTP'si, (kod ulaşmadığında) notlu admin onayı
+    ya da kapıya/komşuya bırakmada paket fotoğrafı (PoD photo)."""
 
     OTP = "OTP"
     ADMIN = "ADMIN"
+    PHOTO = "PHOTO"
 
 
 class DeliveryRun(Base, TimestampMixin, SoftDeleteMixin):
@@ -74,6 +77,11 @@ class DeliveryRun(Base, TimestampMixin, SoftDeleteMixin):
         String(10), nullable=False, server_default=text("'PLANNED'")
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Turu süren kurye (müşteri takip sayfasında kimlik kartı olarak gösterilir).
+    # Kurye silinirse tur kalır (SET NULL) — geçmiş turlar bozulmaz.
+    courier_id: Mapped[int | None] = mapped_column(
+        ForeignKey("couriers.id", ondelete="SET NULL"), nullable=True
+    )
     started_at: Mapped[datetime.datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -96,6 +104,7 @@ class DeliveryRun(Base, TimestampMixin, SoftDeleteMixin):
         cascade="all, delete-orphan",
         order_by="DeliveryStop.sequence",
     )
+    courier: Mapped["Courier | None"] = relationship()
 
 
 class DeliveryStop(Base, TimestampMixin):
@@ -151,6 +160,9 @@ class DeliveryStop(Base, TimestampMixin):
     delivered_lat: Mapped[float | None] = mapped_column(Numeric(9, 6), nullable=True)
     delivered_lng: Mapped[float | None] = mapped_column(Numeric(9, 6), nullable=True)
     proof: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    # Teslim kanıtı fotoğrafı (kapıya/komşuya bırakma; normal teslimde opsiyonel).
+    # Ev kapısı görüntüsü — URL uuid'li, yalnız token/sahip yüzeylerinde gösterilir.
+    photo_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     courier_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     run: Mapped["DeliveryRun"] = relationship(back_populates="stops")

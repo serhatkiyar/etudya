@@ -1,7 +1,11 @@
 import { apiClient } from "@/api/axios";
 import type {
+  Courier,
+  CourierCreate,
   CourierPosition,
+  CourierUpdate,
   DeliveryEligibleOrder,
+  DeliveryInfo,
   DeliveryRun,
   DeliveryScanResult,
   DeliveryStop,
@@ -13,6 +17,20 @@ export async function fetchEligibleOrders(): Promise<DeliveryEligibleOrder[]> {
   const { data } = await apiClient.get<DeliveryEligibleOrder[]>(
     "/delivery/eligible-orders"
   );
+  return data;
+}
+
+/** Bölge dışı ödenmiş fiziksel siparişler — "dış kargo bekliyor" kuyruğu (ADMIN). */
+export async function fetchOutsourcedOrders(): Promise<DeliveryEligibleOrder[]> {
+  const { data } = await apiClient.get<DeliveryEligibleOrder[]>(
+    "/delivery/outsourced-orders"
+  );
+  return data;
+}
+
+/** Public teslimat sözü ("şimdi sipariş verirsen ne zaman gelir") — sunucu saati esas. */
+export async function fetchDeliveryInfo(): Promise<DeliveryInfo> {
+  const { data } = await apiClient.get<DeliveryInfo>("/store/delivery-info");
   return data;
 }
 
@@ -32,8 +50,59 @@ export async function createDeliveryRun(payload: {
   run_date: string;
   vehicle: DeliveryVehicle;
   notes?: string | null;
+  courier_id?: number | null;
 }): Promise<DeliveryRun> {
   const { data } = await apiClient.post<DeliveryRun>("/delivery/runs", payload);
+  return data;
+}
+
+/** Tur meta güncellemesi (kurye ataması). */
+export async function updateDeliveryRun(
+  runId: number,
+  payload: { courier_id?: number | null }
+): Promise<DeliveryRun> {
+  const { data } = await apiClient.patch<DeliveryRun>(`/delivery/runs/${runId}`, payload);
+  return data;
+}
+
+/* ── Kurye profilleri (ADMIN) ── */
+
+export async function fetchCouriers(): Promise<Courier[]> {
+  const { data } = await apiClient.get<Courier[]>("/delivery/couriers");
+  return data;
+}
+
+export async function createCourier(payload: CourierCreate): Promise<Courier> {
+  const { data } = await apiClient.post<Courier>("/delivery/couriers", payload);
+  return data;
+}
+
+export async function updateCourier(
+  courierId: number,
+  payload: CourierUpdate
+): Promise<Courier> {
+  const { data } = await apiClient.patch<Courier>(
+    `/delivery/couriers/${courierId}`,
+    payload
+  );
+  return data;
+}
+
+export async function deleteCourier(courierId: number): Promise<void> {
+  await apiClient.delete(`/delivery/couriers/${courierId}`);
+}
+
+export async function uploadCourierPhoto(
+  courierId: number,
+  file: File
+): Promise<Courier> {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await apiClient.post<Courier>(
+    `/delivery/couriers/${courierId}/photo`,
+    form,
+    { headers: { "Content-Type": "multipart/form-data" } }
+  );
   return data;
 }
 
@@ -149,6 +218,21 @@ export async function fetchOrderTracking(orderId: number): Promise<OrderTracking
 export async function fetchPublicOrderTracking(token: string): Promise<OrderTracking> {
   const { data } = await apiClient.get<OrderTracking>(
     `/store/orders/track/${token}`
+  );
+  return data;
+}
+
+/** Teslim kanıtı fotoğrafı (PoD) — yeniden çekimde eskisinin yerine geçer. */
+export async function uploadStopPhoto(
+  stopId: number,
+  file: File
+): Promise<DeliveryStop> {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await apiClient.post<DeliveryStop>(
+    `/delivery/stops/${stopId}/photo`,
+    form,
+    { headers: { "Content-Type": "multipart/form-data" } }
   );
   return data;
 }

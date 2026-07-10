@@ -13,6 +13,27 @@ export function useEligibleOrders(enabled = true) {
   });
 }
 
+/** "Dış kargo bekliyor" kuyruğu (bölge dışı ödenmiş fiziksel siparişler) — ADMIN. */
+export function useOutsourcedOrders(enabled = true) {
+  return useQuery({
+    queryKey: [...KEY, "outsourced"],
+    queryFn: deliveryApi.fetchOutsourcedOrders,
+    enabled,
+  });
+}
+
+/** Public teslimat sözü rozeti. Sunucu verisi; geri sayımı istemci saniyeler
+ * bazında kendisi eritir (staleTime ile gereksiz istek atılmaz). */
+export function useDeliveryInfo(enabled = true) {
+  return useQuery({
+    queryKey: ["deliveryInfo"],
+    queryFn: deliveryApi.fetchDeliveryInfo,
+    enabled,
+    staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
+  });
+}
+
 export function useDeliveryRuns(runDate?: string) {
   return useQuery({
     queryKey: [...KEY, "runs", runDate ?? "all"],
@@ -39,6 +60,69 @@ export function useCreateDeliveryRun() {
   const invalidate = useInvalidateDelivery();
   return useMutation({
     mutationFn: deliveryApi.createDeliveryRun,
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateDeliveryRun() {
+  const invalidate = useInvalidateDelivery();
+  return useMutation({
+    mutationFn: ({
+      runId,
+      courierId,
+    }: {
+      runId: number;
+      courierId: number | null;
+    }) => deliveryApi.updateDeliveryRun(runId, { courier_id: courierId }),
+    onSuccess: invalidate,
+  });
+}
+
+/* ── Kurye profilleri (ADMIN) ── */
+
+export function useCouriers(enabled = true) {
+  return useQuery({
+    queryKey: [...KEY, "couriers"],
+    queryFn: deliveryApi.fetchCouriers,
+    enabled,
+  });
+}
+
+export function useCreateCourier() {
+  const invalidate = useInvalidateDelivery();
+  return useMutation({
+    mutationFn: deliveryApi.createCourier,
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateCourier() {
+  const invalidate = useInvalidateDelivery();
+  return useMutation({
+    mutationFn: ({
+      courierId,
+      payload,
+    }: {
+      courierId: number;
+      payload: import("@/types").CourierUpdate;
+    }) => deliveryApi.updateCourier(courierId, payload),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteCourier() {
+  const invalidate = useInvalidateDelivery();
+  return useMutation({
+    mutationFn: (courierId: number) => deliveryApi.deleteCourier(courierId),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUploadCourierPhoto() {
+  const invalidate = useInvalidateDelivery();
+  return useMutation({
+    mutationFn: ({ courierId, file }: { courierId: number; file: File }) =>
+      deliveryApi.uploadCourierPhoto(courierId, file),
     onSuccess: invalidate,
   });
 }
@@ -132,6 +216,15 @@ export function useFailStop() {
   return useMutation({
     mutationFn: ({ stopId, reason }: { stopId: number; reason: string }) =>
       deliveryApi.failDeliveryStop(stopId, reason),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUploadStopPhoto() {
+  const invalidate = useInvalidateDelivery();
+  return useMutation({
+    mutationFn: ({ stopId, file }: { stopId: number; file: File }) =>
+      deliveryApi.uploadStopPhoto(stopId, file),
     onSuccess: invalidate,
   });
 }
