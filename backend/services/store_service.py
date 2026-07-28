@@ -26,6 +26,7 @@ from models.store import (
     OrderItem,
     Product,
     ProductCategory,
+    ProductPriceHistory,
     ProductImage,
     ProductKind,
     ProductReview,
@@ -162,8 +163,59 @@ def _to_search_out(
 # ── Kategori ─────────────────────────────────────────────────────────────────────
 
 
+def rollup_category_counts(
+    rows: list[tuple[int | None, int]], parents: dict[int, int | None]
+) -> dict[int, int]:
+    """Yaprak ürün sayılarını üst kategorilere toplar (saf; pytest'li).
+
+    Ürünler YAPRAK kategorilere atanır ("YKS Kitapları"), oysa gezinme üst
+    kategoriden başlar ("Sınav Kitapları"). Toplama yapılmazsa üst kategoriler
+    mega-menüde 0 görünür ve tıklanmaz.
+
+    ``parents``: kategori id → üst id (kök için None). Döngüye karşı korumalı.
+    """
+    counts: dict[int, int] = {}
+    for cat_id, n in rows:
+        if cat_id is None:
+            continue
+        seen: set[int] = set()
+        node: int | None = cat_id
+        # Kendisi + tüm ataları: her seviyeye ekle.
+        while node is not None and node not in seen:
+            seen.add(node)
+            counts[node] = counts.get(node, 0) + int(n)
+            node = parents.get(node)
+    return counts
+
+
+async def _category_and_descendants(db: AsyncSession, category_id: int) -> list[int]:
+    """Kategori + tüm alt kategorileri (recursive CTE).
+
+    Model bugün iki seviyeli ama sorgu derinlikten bağımsız yazıldı: üçüncü
+    seviye eklenirse filtre sessizce eksik sonuç vermeye başlamasın.
+    """
+    base = (
+        select(ProductCategory.id)
+        .where(
+            ProductCategory.id == category_id,
+            ProductCategory.deleted_at.is_(None),
+        )
+        .cte("cat_tree", recursive=True)
+    )
+    child = select(ProductCategory.id).where(
+        ProductCategory.parent_id == base.c.id,
+        ProductCategory.deleted_at.is_(None),
+    )
+    tree = base.union_all(child)
+    ids = (await db.execute(select(tree.c.id))).scalars().all()
+    return list(ids) or [category_id]
+
+
 async def list_categories(db: AsyncSession) -> list[ProductCategoryOut]:
-    """Kategori ağacı + her kategorideki aktif ürün sayısı (mega-menü)."""
+    """Kategori ağacı + her kategorideki aktif ürün sayısı (mega-menü).
+
+    Sayılar alt kategorilerden yukarı TOPLANIR (bkz. rollup_category_counts).
+    """
     cats = (
         await db.execute(
             select(ProductCategory)
@@ -171,19 +223,19 @@ async def list_categories(db: AsyncSession) -> list[ProductCategoryOut]:
             .order_by(ProductCategory.sort_order, ProductCategory.name)
         )
     ).scalars().all()
-    counts = dict(
-        (
-            await db.execute(
-                select(Product.category_id, func.count())
-                .where(
-                    Product.deleted_at.is_(None),
-                    Product.status == ProductStatus.ACTIVE.value,
-                    Product.category_id.isnot(None),
-                )
-                .group_by(Product.category_id)
+    rows = (
+        await db.execute(
+            select(Product.category_id, func.count())
+            .where(
+                Product.deleted_at.is_(None),
+                Product.status == ProductStatus.ACTIVE.value,
+                Product.category_id.isnot(None),
             )
-        ).all()
-    )
+            .group_by(Product.category_id)
+        )
+    ).all()
+    parents = {c.id: c.parent_id for c in cats}
+    counts = rollup_category_counts([(cid, n) for cid, n in rows], parents)
     return [
         ProductCategoryOut(
             id=c.id,
@@ -274,7 +326,13 @@ async def search_products(
         )
     )
     if category_id is not None:
-        stmt = stmt.where(Product.category_id == category_id)
+        # Üst kategori seçilince alt kategorilerdeki ürünler de gelmeli.
+        # Tam eşitlik kullanıldığında ("Sınav Kitapları" gibi) hiçbir üst
+        # kategori ürün göstermiyordu: ürünler yaprak kategorilere atanır
+        # (seed_kitapsec.py) ama gezinme üst kategoriden başlar.
+        stmt = stmt.where(
+            Product.category_id.in_(await _category_and_descendants(db, category_id))
+        )
     if tutor_id is not None:
         stmt = stmt.where(Product.tutor_id == tutor_id)
     if kind:
@@ -598,7 +656,12 @@ async def _notify_back_in_stock(db: AsyncSession, product: Product) -> None:
 
 
 async def update_product(
-    db: AsyncSession, product_id: int, payload: ProductUpdate, *, owner_tutor_id: int | None = None
+    db: AsyncSession,
+    product_id: int,
+    payload: ProductUpdate,
+    *,
+    owner_tutor_id: int | None = None,
+    admin_id: int | None = None,
 ) -> ProductDetailOut:
     """``owner_tutor_id`` verilirse (eğitmen) yalnız kendi ürününü ve sınırlı alanları
     günceller; durumu PENDING/HIDDEN dışına çıkaramaz (yayın admin onayında)."""
@@ -609,6 +672,7 @@ async def update_product(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Bu ürün sizin değil")
 
     old_stock = p.stock
+    old_price = Decimal(str(p.price))
     data = payload.model_dump(exclude_unset=True)
     if "title" in data and data["title"]:
         p.title = data["title"]
@@ -631,6 +695,19 @@ async def update_product(
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "İndirimli fiyat eski fiyattan küçük olmalı"
         )
+
+    # Fiyat değiştiyse iz bırak: indirim duyurusunda "son 30 günün en düşük
+    # fiyatı" ancak geçmiş kayıtlıysa gösterilebilir (Fiyat Etiketi Yönetmeliği).
+    # Önceden fiyat yerinde eziliyordu ve hiçbir kanıt kalmıyordu.
+    if Decimal(str(p.price)) != old_price:
+        db.add(
+            ProductPriceHistory(
+                product_id=p.id,
+                price=p.price,
+                changed_by_admin_id=None if owner_tutor_id is not None else admin_id,
+            )
+        )
+
     await db.commit()
     # Stok 0→>0 olduysa bekleyen stok-bildirim abonelerine haber ver.
     if (old_stock is None or old_stock <= 0) and (p.stock or 0) > 0:
@@ -1057,3 +1134,49 @@ async def delete_review(db: AsyncSession, client: Client, review_id: int) -> Non
         p.rating_count = max(0, p.rating_count - 1)
         p.rating_sum = max(0, p.rating_sum - review.rating)
     await db.commit()
+
+
+# ── Fiyat geçmişi (Fiyat Etiketi Yönetmeliği) ────────────────────────────────
+
+#: İndirim duyurusunda referans alınacak geçmiş pencere (gün).
+PRICE_REFERENCE_WINDOW_DAYS = 30
+
+
+async def lowest_price_in_window(
+    db: AsyncSession, product_id: int, *, days: int = PRICE_REFERENCE_WINDOW_DAYS
+) -> Decimal | None:
+    """Ürünün son ``days`` gündeki EN DÜŞÜK fiyatı.
+
+    İndirim duyurusu yapılırken üzeri çizili gösterilecek referans budur.
+    Serbestçe girilen ``compare_at_price`` denetimde kabul edilmez: yönetmelik
+    indirimden önceki 30 gün içindeki en düşük fiyatın esas alınmasını ister.
+
+    Kayıt yoksa None (ürün hiç fiyat değiştirmemiş ve migration öncesi
+    oluşmuş olabilir) — çağıran bu durumda indirim rozeti göstermemelidir.
+    """
+    since = _now() - datetime.timedelta(days=days)
+    value = (
+        await db.execute(
+            select(func.min(ProductPriceHistory.price)).where(
+                ProductPriceHistory.product_id == product_id,
+                ProductPriceHistory.changed_at >= since,
+            )
+        )
+    ).scalar()
+    return Decimal(str(value)) if value is not None else None
+
+
+def legal_compare_price(
+    current_price: Decimal, lowest_30d: Decimal | None
+) -> Decimal | None:
+    """Gösterilebilir "eski fiyat" (saf; pytest'li).
+
+    Kural: referans, son 30 günün en düşük fiyatıdır ve ancak GÜNCEL fiyattan
+    yüksekse indirim vardır. Aksi halde (fiyat düşmemiş ya da geçmiş yok)
+    üzeri çizili fiyat gösterilmez — dayanaksız indirim iddiası ceza konusudur.
+    """
+    if lowest_30d is None:
+        return None
+    current = Decimal(str(current_price))
+    lowest = Decimal(str(lowest_30d))
+    return lowest if lowest > current else None
