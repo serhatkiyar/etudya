@@ -3,7 +3,7 @@ import contextlib
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -137,6 +137,45 @@ observability.install(app)
 
 register_exception_handlers(app)
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+
+# ── SEO: sitemap (KÖK yolda) ────────────────────────────────────────────────
+# Arama motorları sitemap'i alan adının kökünde arar; /api/v1 altında kalırsa
+# robots.txt'ten referans verilse bile alışılmış konumda bulunmaz. Caddy bu
+# yolu backend'e proxy'ler (bkz. devops/Caddyfile).
+
+
+# ── Sosyal paylaşım önizlemesi (bot'lar için) ───────────────────────────────
+# WhatsApp/Twitter/Facebook/LinkedIn önizleme botları JS ÇALIŞTIRMAZ; SPA'nın
+# runtime meta'ları onlara görünmez ve her paylaşım jenerik site başlığıyla
+# çıkar. Caddy yalnız bot user-agent'larını buraya yönlendirir (bkz. Caddyfile);
+# gerçek kullanıcılar normal SPA'yı alır.
+
+
+@app.get("/__meta", include_in_schema=False)
+async def social_meta(path: str = "/") -> Response:
+    from services import social_meta as meta
+
+    async with AsyncSessionLocal() as session:
+        html = await meta.meta_for_path(session, path)
+    return Response(
+        content=html,
+        media_type="text/html; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=600"},
+    )
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+async def sitemap() -> Response:
+    from services import sitemap_service
+
+    async with AsyncSessionLocal() as session:
+        xml = await sitemap_service.build_sitemap(session)
+    return Response(
+        content=xml,
+        media_type="application/xml",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
 
 
 async def _check_database() -> bool:
