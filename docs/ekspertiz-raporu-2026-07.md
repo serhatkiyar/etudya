@@ -36,9 +36,9 @@ hata izleme, ortam ayrımı — hiçbiri mevcut değil. Eylül lansmanına kadar
 | Backend | 46.577 satır Python · 336 dosya · 38 servis · 33 router | |
 | Frontend | 66.255 satır TS/TSX · 396 dosya | |
 | Şema | 79 tablo · 132 FK · 91 index · 46 migration | |
-| Birim testleri | **282/282 geçiyor** (7,5 sn) → *29 Tem: **443/443*** | Yeşil |
+| Birim testleri | **282/282 geçiyor** (7,5 sn) → *29 Tem: **483/483*** | Yeşil |
 | Entegrasyon testleri | **62 test — CI'da hiç koşmuyor** (SKIP) → *Hafta 3'te CI'ya bağlandı* | Postgres servisi yok |
-| Doğrulama paketi (gerçek DB) | *29 Tem: **46 test*** | Mock'suz, izole DB |
+| Doğrulama paketi (gerçek DB + depo + HTTP) | *29 Tem: **92 test*** | Mock'suz, izole DB |
 | **Test kapsaması** | **%19** → *29 Tem: **%22*** | 🔴 |
 | `tsc --noEmit` | **0 hata** (strict açık) | Güçlü |
 | Frontend build | 613 KB JS (gzip 188 KB) + 144 KB CSS · `dist/` 18 MB | |
@@ -139,7 +139,8 @@ indir. Aynı alanın oturum çıktısında yayın kapısına bağlı olması (`l
 bunun kasıtlı olmadığını gösteriyor.
 *Ek not:* `CLAUDE.md` "self-servis onboarding yok" diyor — **doküman ile kod çelişiyor.**
 
-**P0-10 · Depolanmış XSS + localStorage'da refresh token.**
+**P0-10 · Depolanmış XSS + localStorage'da refresh token.** — ✅ *XSS Hafta 1, CSP Hafta 11,
+token çereze taşındı Hafta 12*
 `schemas/library.py:105` → `website` alanında yalnız `max_length`, URL şeması doğrulaması yok
 (karşı örnek aynı repoda: `schemas/booking.py:18` `^https?://` zorunlu). `LibraryMapPanel.tsx:147`
 ham `href={detail.website}`. `authStore.ts:72-75` **refresh token'ı** localStorage'da tutuyor.
@@ -168,7 +169,7 @@ döngüsü → tüm öğrencilerin adı, **doğum tarihi**, cinsiyeti. Kitlenin 
 `auth_service.py:190` yalnız hash'i değiştiriyor. Hesabı ele geçiren saldırganın 30 günlük refresh
 token'ı, kurban şifresini değiştirdikten **sonra da** çalışır.
 
-**P0-16 · Tek public-read bucket.**
+**P0-16 · Tek public-read bucket.** — ✅ *29 Tem, commit `a3561b9`; bkz. Hafta 10*
 `core/storage.py:29-34` her açılışta tüm bucket'a `s3:GetObject` for `*` uyguluyor; kodda hiç
 presigned URL üretimi yok. Aynı bucket'ta: eğitmen diploması, öğrenci karne/optik belgesi, sınav
 cevap anahtarları, **teslimat kapı fotoğrafları**, kurye vesikalığı, ücretli dijital ürünler.
@@ -196,7 +197,8 @@ kategoriye genişletme yok; frontend yalnız **üst** kategorileri chip yapıyor
 Sonuç: mağazanın birincil gezinme yolu 0 ürün gösteriyor. *Bu bir boşluk değil, canlı hata.*
 **~2 saat.**
 
-**P0-27 · Hiçbir hata izleme ve analitik bağlı değil.** Backend Sentry opt-in ve DSN boş; frontend'de
+**P0-27 · Hiçbir hata izleme ve analitik bağlı değil.** — ✅ *hata izleme Hafta 3, analitik Hafta 11*
+Backend Sentry opt-in ve DSN boş; frontend'de
 `@sentry/react` yok, `ErrorBoundary` yalnız `console.error` yapıyor. Analitik (GA/Plausible/PostHog)
 grep'i **0**. Canlıda ödeme ekranında beyaz ekran görülse haberiniz olmaz; lansman gününün verisi
 geri dönülmez şekilde kaybolur. **~1,5 saat toplam.**
@@ -280,7 +282,9 @@ paylaşılan eğitmen/ürün linki **jenerik önizleme** olarak çıkar.
   yapıyordu.
 - ✅ ~~`publisher`/`author`/`cover_type` filtre olarak açılmamış~~ — çoklu seçim + normalize
   karşılaştırma + `/store/book-facets` (seçenekler ve sayılar) + sayaçlı panel.
-- Admin panelde para metriği yok — tümü `COUNT` tabanlı; GMV/AOV/iptal oranı görünmüyor.
+- ✅ ~~Admin panelde para metriği yok~~ — *29 Tem, commit `5db0208`*: `GET /admin/revenue` +
+  panelde "Para" bölümü. Üç ayrım açıkça yapıldı: **emanet gelir değildir**, **komisyon ile
+  doğrudan satış ayrıdır** (fiziksel üründe mal maliyeti var), **iade oranı tutar bazındadır**.
 - ✅ ~~Yorum moderasyonu yok~~ — *29 Tem, commit `6a8a49b`*: `ModeratableMixin`
   (`hidden_at`/`hidden_by`/`hidden_reason`) üç yorum tablosunda, `content_moderation` servisi,
   admin uçları + şikayet çözümüne `hide_target` bayrağı. **Gizlenen yorum puan ortalamasından da
@@ -564,9 +568,132 @@ disiplini tutmuş.*
     mağaza aramasını **45 ms → 516 ms** yaptı (o kolonlarda indeks yok). İki alan tsvector'e
     dahil edildi, `ILIKE` kaldırıldı → 47 ms. *Ölçüm aracı olmasa bu canlıda fark edilirdi.*
 
+**Hafta 9 — Yönetim para metrikleri (29 Tem 2026)** *(commit `5db0208`)*
+46. ✅ **GMV / platform geliri / emanet / sepet ortalaması** — dört para yüzeyi tek raporda,
+    dönem + önceki dönem karşılaştırmalı, dikey kırılımıyla.
+47. ⚠️ **Ölçüm üç kademeli optimizasyon gerektirdi** (10× hacimde): 457 ms → dönem indeksleri
+    304 ms → iki dönem tek sorguda (`FILTER`) 228 ms → **WHERE'e alt sınır 97 ms**. Son adımın
+    dersi: `FILTER` yalnız *topladığını* seçer, **taramayı daraltmaz** — alt sınır olmadan
+    sorgular tüm geçmişi okuyup sonra filtreliyordu.
+
+**Hafta 10 — Dosya erişim kontrolü (29 Tem 2026)** *(commit `a3561b9`)*
+
+Raporun kalan son P0'ı (P0-16) kapatıldı. Bulgu şuydu: tek bucket'a "her şey herkese açık"
+politikası uygulanıyor ve kodda hiç imzalı adres üretimi yok. Sömürü zinciri en net dijital
+üründe görünüyordu — `order_service.py:758` ödeme sonrası **ham adresi** döndürüyordu; o
+bağlantıyı paylaşan herkes ücretli ürünü indirebiliyordu (doğrudan gelir kaçağı). Aynı bucket'ta
+diploma, öğrenci karnesi, sınav cevap anahtarı, kurye vesikalığı ve **müşterinin kapı fotoğrafı**
+duruyordu.
+
+48. ✅ **İki erişim sınıfı** — anonim okuma bucket policy'sinde yalnız `avatars/` ve
+    `library-photos/` öneklerine verilir; **listelenmeyen her önek kapalıdır**. `upload_file`
+    çıktısının tamamı ve iki fotoğraf yüzeyi `private/` altına taşındı.
+    *Karar notu:* koruma `private/*` üzerine **Deny** yazarak değil, **Allow'u daraltarak**
+    kuruldu. `Principal: *` ile yazılan bir Deny, imzalı (kimlikli) isteği de kapsayıp her
+    presigned adresi sessizce kırabilir; whitelist aynı sonucu sürpriz etkileşim olmadan verir.
+49. ✅ **İmzalama tek noktada** (`core/private_urls.py`, ASGI katmanı). Veritabanında kalıcı
+    adres durur, istemciye giderken imzalanır. Uç uç imzalama **bilinçli olarak seçilmedi**:
+    adresler iç içe yapılarda taşınıyor (sipariş kalemleri, yoklama listesi, durak listesi) ve
+    bir yüzey unutulduğunda hata sessiz oluyor. Katman yalnız JSON gövdesine dokunur, akış
+    yanıtlarını tamponlamaz ve `content-length`'i yeniden yazar.
+    *Bu bir yetki katmanı değildir* — adresin yanıta konup konmayacağı kararı uçta kalır
+    (cevap anahtarı operatöre hiç dönmez, kanıt fotoğrafı public takip token'ına dönmez).
+50. ⚠️ **Yolda bulunan performans tuzağı:** imza her yanıtta yeniden üretilseydi aynı fotoğrafın
+    adresi her istekte değişecekti. Canlı takip sayfası 15 sn'de bir yenilendiğinden tarayıcı
+    kurye vesikalığını ve kanıt fotoğrafını **her turda baştan indirir**, görsel gözle görülür
+    biçimde titrerdi. İmzalar anahtar başına önbelleğe alındı (ömrünün yarısında yenilenir).
+51. ⚠️ **Yolda bulunan ikinci üretim boşluğu — dosyalar canlıda hiç açılmayacaktı.**
+    `docker-compose.prod.yml` hiçbir servis portunu host'a yayınlamıyor ve `devops/Caddyfile`'da
+    MinIO'ya giden bir yol **yoktu**: üretimde yüklenen hiçbir görsel/belge tarayıcıdan
+    erişilemezdi. Caddy'ye `depo.<alan-adı>` bloğu eklendi. *Alt alan adı seçimi zorunluydu:*
+    imza hem host'u hem yolu kapsadığından `/depo/*` gibi bir yol önekini strip ederek
+    proxy'lemek **her imzalı adresi reddettirirdi**. Üretim guard'ı da `S3_PUBLIC_ENDPOINT_URL`
+    eksikse/`https://` değilse açılışı durduruyor — aksi halde hata sessizdi (API 200 döner,
+    yalnız dosyalar açılmaz).
+52. ✅ **Mevcut veri taşındı** — `scripts/migrate_storage_visibility.py` (idempotent, dry-run
+    varsayılan; kopyala → adresi güncelle → sil sırasıyla, arada kesilirse kayıp olmaz).
+    Geliştirme verisinde 6 nesne taşındı. Avatarlar da bucket **kökünden** `avatars/` önekine
+    alındı: yeni politikada kök hiçbir Allow kapsamında değil, oldukları yerde kalsalardı
+    profil fotoğrafları 403 olurdu.
+53. ✅ **Gerçek depoya karşı doğrulandı** (`tests/verify/test_verify_storage_access.py`, 6 test).
+    Ölçüm: private nesne anonim **403**, aynı nesne imzalı adresle **200**, public önek **açık**,
+    kök **listelenemez**. *Birim testi policy JSON'unun metnini doğrular, uygulanıp
+    uygulanmadığını değil — bu ayrım P0-16'nın ilk etapta gözden kaçma sebebiydi.*
+
+**Hafta 11 — CSP + lansman görünürlüğü (29 Tem 2026)** *(commit `d9f8004`)*
+
+54. ✅ **İçerik Güvenlik Politikası** (`frontend/nginx-security-headers.conf`). `script-src 'self'`:
+    satır içi script ve dış CDN yok. P0-10'un XSS ayağı Hafta 1'de kapatılmıştı (URL şeması
+    whitelist'i); CSP ikinci savunma hattı — bir enjeksiyon yolu bulunsa bile tarayıcı kodu
+    çalıştırmaz.
+    ⚠️ **Yolda bulunan nginx tuzağı — CSP tam da uygulanacağı yerde düşüyordu.** nginx'te
+    `add_header` kalıtımı "hepsi ya da hiçbiri"dir: bir alt `location` kendi başlığını
+    tanımladığı anda üst bağlamdaki başlıkların TAMAMI o location için kaybolur.
+    `location = /index.html` yalnızca `Cache-Control` eklemek için bir `add_header` içerdiğinden,
+    server seviyesine yazılmış bir CSP **HTML belgesinde** — yani tek anlamlı yerde — hiç
+    dönmeyecekti. Başlıklar tek dosyaya alınıp her bloğa `include` edildi.
+    *Ölçüldü (gerçek nginx konteyneri):* CSP dört yolda da dönüyor (`/`, `/index.html`,
+    `/assets/*`, rastgele SPA yolu). *Aynı sebeple `Referrer-Policy` ve `Permissions-Policy`
+    de `/index.html` ve `/assets/` yollarında eksikmiş — o da kapandı.*
+    *İkinci karar:* CSP **yalnız nginx'te** tanımlı, Caddy'ye eklenmedi (dosyaya uyarı yazıldı).
+    Tarayıcı birden çok CSP başlığı gördüğünde hepsinin **kesişimini** uygular; iki liste
+    zamanla ayrıştığında yüzeyler açıklaması zor biçimde kırılır.
+    *Kabul edilen genişlikler:* `style-src 'unsafe-inline'` (Tailwind ve Leaflet çalışma anında
+    style özniteliği yazar; stil enjeksiyonu script çalıştıramaz), `img-src`/`connect-src https:`
+    (bu adresler deploy'a göre değişir — MinIO alan adı, tile sunucusu, Sentry, Open-Meteo).
+    `frame-src` ise **sabit liste**: Jitsi, YouTube, Vimeo, OpenStreetMap, Street View.
+55. ✅ **Çerezsiz ziyaretçi analitiği** (`lib/analytics.ts` + `AnalyticsTracker`).
+    `VITE_ANALYTICS_SCRIPT_URL` yoksa **tam no-op** — `monitoring.ts` ve backend'deki
+    `core/mail`/`core/payments` ile aynı sağlayıcı-bağımsız desen.
+    *Üç karar:* (a) **çerezsiz** sağlayıcı (Umami) — çerezli analitik açık rıza gerektirir ve
+    siteye çerez onay bandı eklemek zorunda kalırdık (§6'daki tercihle tutarlı);
+    (b) **first-party proxy** (`Caddy /istatistik/*`) — üçüncü taraf host'a izin vermek
+    `script-src 'self'`'i delerdi, ayrıca reklam engelleyiciler bilinen analitik alan adlarını
+    engeller, kendi yolumuz engellenmez; (c) **otomatik takip kapalı**, sayfa görüntülemesini
+    SPA rota değişiminde biz bildiriyoruz.
+    ⚠️ **Adres sorgu dizesi olmadan gönderilir:** takip, e-posta doğrulama ve şifre sıfırlama
+    token'ları URL'de taşınıyor; bunların analitik sunucusunda birikmesi tek başına bir güvenlik
+    olayı olurdu. Bu davranış teste bağlandı (7 test).
+    `docker compose --profile analytics up -d umami` ile yerelde de çalışır.
+
+**Hafta 12 — Refresh token çereze taşındı (29 Tem 2026)** *(commit `HAFTA12`)*
+
+P0-10'un son parçası. Refresh token 30 gün geçerlidir ve tek başına yeni access token üretir —
+yani hesabın kendisi kadar değerlidir. `localStorage`'da durduğu sürece tek bir XSS onu dışarı
+sızdırabilir; `httpOnly` çerez JavaScript'e görünmez, aynı XSS o oturumda istek yapabilir ama
+**token'ı çıkaramaz**.
+
+56. ✅ **Token gövdeden tamamen kalktı** — `Token` şemasında `refresh_token` alanı yok
+    (regresyon testi var) ve `/auth/refresh` **gövdeden token kabul etmiyor**. İkincisi kritik:
+    gövde yolu açık bırakılsaydı, çereze geçmenin sağladığı koruma çalınmış bir token elle
+    gönderilerek atlatılabilirdi. Beş yüzey birden geçirildi: login, refresh, logout,
+    şifre değişimi ve kütüphane self-servis kaydı.
+57. ✅ **CSRF için ayrı token gerekmedi** — `SameSite=Lax` + POST: Lax çerezler site-dışı POST'ta
+    gönderilmez. `Strict` bilinçli olarak seçilmedi (e-postadaki linkten gelen kullanıcı oturumu
+    düşmüş görürdü). Çerez dar `path`'li (`/api/v1/auth`) ve üretimde `Secure`.
+58. ⚠️ **"Beni hatırla" sunucuya taşınmak zorunda kaldı** (`refresh_tokens.persistent`,
+    migration `91fde114b0c4`). Sebep ilk tasarımda gözden kaçtı: rotasyonda yeni çerezin ömrünü
+    seçmek gerekiyor, ama **gelen çerezin kalıcı mı oturumluk mu olduğu HTTP'de görünmez**.
+    İsteğe bakarak seçmek imkânsız; tercih token zincirinde devredilmeli. Aksi halde
+    "beni hatırla"yı işaretlemeyen kullanıcının oturumu ilk yenilemede kalıcı hale gelirdi.
+59. ⚠️ **Doğrulama testi gerçek bir kusur yakaladı:** bir uç `HTTPException` fırlattığında,
+    imzasındaki `Response` nesnesine yazılmış başlıklar yanıta **gitmez** — hata yanıtını
+    exception handler sıfırdan üretir. Yani "geçersiz çerezi temizle" niyeti tam da
+    temizlenmesi gereken durumda (401) sessizce kayboluyordu. Silme başlığı artık exception
+    üzerinden gidiyor (`clear_refresh_cookie_headers`).
+60. ✅ **Uçtan uca doğrulandı** (`tests/verify/test_verify_session_cookie.py`, 10 test) — bu
+    paketteki ilk **HTTP seviyesi** testler: doğrulanan şey HTTP'nin kendisinde yaşıyor (çerezin
+    yazılması, tarayıcının geri göndermesi, rotasyon, silinme). Kapsanan: gövdede token dönmüyor,
+    çerez `httpOnly`, rotasyon çalışıyor, **eski token ikinci kez kabul edilmiyor**, gövdeden
+    token reddediliyor, logout kopyayı da geçersiz kılıyor, pasif hesap yenileyemiyor,
+    "beni hatırla" tercihi rotasyonda korunuyor.
+
+**Sürekli**
+- Yeni yazılan her para/auth kodu testsiz merge edilmesin.
+
 **Sürekli**
 - Yeni yazılan her para/auth kodu testsiz merge edilmesin. Kapsama hedefi %22 → %60;
-  `--cov-fail-under=60` CI'da. *(29 Tem sonu: 459 birim + 59 doğrulama + 340 frontend testi.)*
+  `--cov-fail-under=60` CI'da. *(29 Tem sonu: 480 birim + 92 doğrulama + 360 frontend testi.)*
 - ✅ Gerçekçi hacimde seed **yapıldı ve araca dönüştürüldü** — şema değişince ölçüm
   tekrarlanabilir: `python scripts/scale/run.py --create && ... seed && ... probe`.
 
