@@ -263,7 +263,9 @@ class Product(Base, TimestampMixin, SoftDeleteMixin):
     search_vector: Mapped[str | None] = mapped_column(
         TSVECTOR,
         Computed(
-            "to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(description, ''))",
+            "to_tsvector('simple', tr_normalize("
+            "coalesce(title, '') || ' ' || coalesce(description, '') || ' ' || "
+            "coalesce(author, '') || ' ' || coalesce(publisher, '')))",
             persisted=True,
         ),
         nullable=True,
@@ -527,6 +529,13 @@ class Order(Base, TimestampMixin, SoftDeleteMixin):
             "client_id",
             text("created_at DESC"),
             postgresql_where=text("deleted_at IS NULL"),
+        ),
+        # Para raporu dönem filtresi (services/revenue_service.py). Kısmi:
+        # ödenmemiş siparişler ciroya girmez, indekste yer kaplamasın.
+        Index(
+            "ix_orders_paid_at",
+            "paid_at",
+            postgresql_where=text("paid_at IS NOT NULL AND deleted_at IS NULL"),
         ),
     )
 
