@@ -656,7 +656,7 @@ duruyordu.
     olayı olurdu. Bu davranış teste bağlandı (7 test).
     `docker compose --profile analytics up -d umami` ile yerelde de çalışır.
 
-**Hafta 12 — Refresh token çereze taşındı (29 Tem 2026)** *(commit `HAFTA12`)*
+**Hafta 12 — Refresh token çereze taşındı (29 Tem 2026)** *(commit `2433b75`)*
 
 P0-10'un son parçası. Refresh token 30 gün geçerlidir ve tek başına yeni access token üretir —
 yani hesabın kendisi kadar değerlidir. `localStorage`'da durduğu sürece tek bir XSS onu dışarı
@@ -688,12 +688,100 @@ sızdırabilir; `httpOnly` çerez JavaScript'e görünmez, aynı XSS o oturumda 
     token reddediliyor, logout kopyayı da geçersiz kılıyor, pasif hesap yenileyemiyor,
     "beni hatırla" tercihi rotasyonda korunuyor.
 
-**Sürekli**
-- Yeni yazılan her para/auth kodu testsiz merge edilmesin.
+**Hafta 13 — Mutabakat testleri + doğrulama paketi CI'da (29 Tem 2026)** *(commit `dbef9f1`)*
+
+Hedef "kapsamayı %60'a çıkarmak"tı; ölçüm başka bir şey gösterdi ve iş yeniden çerçevelendi.
+
+61. ⚠️ **En değerli testler CI'da hiç koşmuyormuş.** Doğrulama paketi (gerçek servis katmanı +
+    gerçek DB + HTTP) yalnız yerelde çalışıyordu: escrow claim, iade mutabakatı, oturum çerezi
+    ve sipariş para yolu güvenceleri CI'da **hiç doğrulanmıyordu** — bir regresyon fark
+    edilmeden merge edilebilirdi. Hafta 3'te entegrasyon testleri için bulunan boşluğun aynısı.
+    CI'ya bağlandı (izole `adana_verify` DB'si + `alembic upgrade head` + paket).
+62. ✅ **Escrow mutabakatı doğrulandı** (`tests/verify/test_verify_reconciler.py`, 9 test).
+    Reconciler para yolundaki **sessiz** hataların son savunma hattıdır: buradaki bir kusur
+    ekrana hata basmaz, para emanette kilitli kalır ya da ikinci kez iade edilir. İki iddia:
+    *(a) Kapsam* — **her `EscrowSpec` tarama listesinde mi?** Bu doğrudan P0-2'nin regresyon
+    testi (reconciler `Order`'ı taramıyordu). Yeni bir para yüzeyi eklenip listeye yazılmazsa
+    test kırılır. Hedef modellerdeki kolon adları da denetleniyor — yanlış yazım yalnız arka
+    plan döngüsünde patlar, yani kullanıcıya değil log'a gider.
+    *(b) Karar* — kritik asimetri: **"iade görünmüyor" kanıt değildir** (sınırlı retry;
+    güvenlik sağlayıcının aşırı-iade reddine yaslanır), **"iade görünüyor" kanıttır** (yazma
+    çağrısı yapılmadan finalize). Ayrıca karantina dolmadan dokunulmuyor, deneme sınırı
+    aşılınca durum değiştirilmiyor (kayıt insana bırakılır), başarısız iade "iade edildi" diye
+    kapatılmıyor, referans doğru önekle soruluyor.
+63. ✅ **Kapsama CI'da ölçülüyor** — raporlar, kırmaz. Eşik bilinçli konmadı: sayı anlamlı hale
+    gelmeden eşik koymak, testi olması gereken yere değil **kolay yere** yazmayı teşvik eder.
+
+**Kapsama hedefi üzerine düzeltme** *(ölçüm sonrası)*
+Rapordaki "%22 → %60" hedefi metriğin kendisini yanlış okuyordu: bu projenin en güçlü testleri
+(doğrulama paketi, 101 test) ayrı bir DB'de koştuğu için kapsama ölçümüne **hiç girmiyor**.
+`services` için ölçülen oran %27; ama sipariş para yolu Hafta 2'de, iade/cayma Hafta 4'te,
+mutabakat bu hafta *gerçek DB ile* doğrulandı — hiçbiri o orana yansımıyor. Raporun kendi dersi
+de bu yöndeydi: *"para yollarında mock'lu test yeterli değil"* (Hafta 4, `MissingGreenlet`).
+Sayıyı kovalamak mock'lu birim testi yazmayı teşvik ederek kaliteyi **düşürürdü**. Hedef
+"en riskli para yollarını gerçek davranışla kapat" olarak değiştirildi; oran eşik değil
+gösterge olarak izlenecek.
+
+**Hafta 14 — Kütüphane para yolları (29 Tem 2026)** *(commit `aba6750`)*
+
+Dört para yüzeyinden ikisi — deneme bileti ve çalışma rezervasyonu — bugüne dek hiç
+doğrulanmamıştı (`library_exam_service` %15, `study_reservation_service` %19 kapsama).
+Buradaki bir hata ekrana yansımaz: para ya kütüphaneye hiç geçmez ya da katılmayan
+öğrenciye iade edilir.
+
+64. ✅ **Emanetin açılma kuralları doğrulandı** (`test_verify_library_money.py`, 10 test):
+    katılım QR ile doğrulanınca `released_at` damgalanıyor; **ikinci okutma damgayı
+    değiştirmiyor** (değiştirseydi kazanç kaydı da kayardı); operatör başka kütüphanenin
+    biletini okutamıyor; etkinlik bitip tolerans süresi geçince no-show parası kütüphaneye
+    geçiyor ama kayıt `ATTENDED` sayılmıyor; etkinlik bitmeden release yapılmıyor.
+65. ✅ **`has_released_guard` gerçekten tutuyor:** serbest bırakılmış emanet için iade
+    denendiğinde `not_claimed` dönüyor ve **sağlayıcıya hiç çağrı gitmiyor** — aksi halde
+    kütüphaneye ödenen tutar ikinci kez öğrenciye giderdi.
+66. ✅ **İade penceresi** iki yönde de doğrulandı (kapalıyken 409 + durum korunuyor, açıkken
+    iade süreci başlıyor) ve başkasının bileti iptal edilemiyor.
+67. ⚠️ **Doküman ile kod çelişiyor — ve bu sefer müşteri aleyhine.**
+    `CLAUDE.md` ve **yasal metinler** (`legalContent.ts`) "ödeme yapıldıktan sonra bu
+    hizmetler iptal edilemez" diyor; kod ise `REFUND_WINDOW_HOURS = 24` ile oturuma 24
+    saatten fazla varsa **tam iade** veriyor (hem bilet hem çalışma rezervasyonunda).
+    Kod sözleşmeden **daha cömert** — hukuken ihlal değil, ama müşteri iptal hakkı
+    olmadığını okuyup hakkını kullanmıyor olabilir. `CLAUDE.md` gerçeğe uyduruldu;
+    **yasal metin kararı bekliyor** (ikisi de savunulabilir: pencereyi metne yazmak
+    ya da koddan kaldırmak). **Karar: kod doğru kabul edildi** — 24 saatlik pencere müşteri
+    lehine ve zaten çalışıyor; dört yasal metin maddesi (kullanım koşulları, mesafeli satış
+    sözleşmesi, iade politikasının iki bölümü) buna göre güncellendi *(Hafta 15)*.
+    *Yan doğrulama:* arayüz zaten doğruydu — `Tickets.tsx` iptal butonunu gösteriyor ve
+    onay metninde 24 saat kuralını söylüyor. Geride kalan yalnız sözleşme metinleriydi;
+    yani müşteri hakkını **arayüzden** kullanabiliyordu ama **sözleşmede** aksi yazıyordu.
+
+**Hafta 15 — Ders para yolu + yasal metin hizalaması (29 Tem 2026)** *(commit `HAFTA15`)*
+
+68. ✅ **Dört para yüzeyinin sonuncusu doğrulandı** (`test_verify_booking_money.py`, 13 test).
+    Ders yolu en eski ve en çok kullanılan yüzeydi ama `payment_service` %17 kapsamayla
+    gerçek davranışıyla hiç sınanmamıştı. Zincir uçtan uca doğrulandı: kabul → `PENDING`,
+    ödeme → `HELD`, tamamlama → `RELEASED`, iptal → `REFUNDED`.
+    Kapsanan değişmezler: **emanetten çıkış tek yönlü** — serbest bırakılmış tutar iade
+    edilemiyor, iade edilmiş ödeme sonradan (ör. auto-complete) eğitmene açılamıyor;
+    `release` iki kez çağrılsa damga değişmiyor (auto-complete ile elle tamamlama aynı derse
+    denk gelebilir); ödenmemiş ders tamamlansa bile para açılmıyor; ücretsiz derste
+    (`price=0`) ödeme hiç kurulmuyor ve para yolları sessizce geçiyor; ikinci kabul yeni
+    ödeme üretmiyor (reschedule idempotensi); iade **tam tutar** (ders yolunda kısmi iade
+    yok); `PENDING` bir kayıt iade akışına claim **edilemiyor** — tahsil edilmemiş parayı
+    iade etmek sağlayıcıda hatalı harekettir.
+69. ✅ **Yasal metinler kodla hizalandı** (Hafta 14/madde 67'nin kararı). Dört madde
+    güncellendi: kullanım koşulları, mesafeli satış sözleşmesi ve iade politikasının iki
+    bölümü. Mesafeli satış metninde cayma hakkı istisnası korundu, 24 saatlik iptal
+    imkânı **satıcının kendi ticari politikası** olarak eklendi — kanuni bir cayma hakkı
+    gibi sunmak yanlış olurdu.
+
+**Para yolu doğrulaması — tamamlandı**
+Dört yüzeyin dördü de artık gerçek DB + gerçek servis katmanıyla doğrulanıyor:
+ders *(Hafta 15)* · mağaza siparişi *(Hafta 2/4)* · deneme bileti ve çalışma rezervasyonu
+*(Hafta 14)* · ve hepsinin arkasındaki mutabakat *(Hafta 13)*. Ortak değişmez her yüzeyde
+ayrı ayrı sınandı: **emanetten çıkış atomik claim'dir ve tek yönlüdür.**
 
 **Sürekli**
-- Yeni yazılan her para/auth kodu testsiz merge edilmesin. Kapsama hedefi %22 → %60;
-  `--cov-fail-under=60` CI'da. *(29 Tem sonu: 480 birim + 92 doğrulama + 360 frontend testi.)*
+- Yeni yazılan her para/auth kodu testsiz merge edilmesin. *(29 Tem sonu: 483 birim +
+  124 doğrulama + 360 frontend testi; `services` kapsaması %27 ve CI'da raporlanıyor.)*
 - ✅ Gerçekçi hacimde seed **yapıldı ve araca dönüştürüldü** — şema değişince ölçüm
   tekrarlanabilir: `python scripts/scale/run.py --create && ... seed && ... probe`.
 
