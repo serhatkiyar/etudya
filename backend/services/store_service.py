@@ -18,6 +18,7 @@ from sqlalchemy.orm import selectinload
 
 from core import mail, storage
 from core.config import settings
+from core.moderation import mask_contact_info
 from models.admin import Admin
 from models.client import Client
 from models.product_bookmark import ProductBookmark
@@ -1042,6 +1043,8 @@ async def list_reviews(
             .where(
                 ProductReview.product_id == product_id,
                 ProductReview.deleted_at.is_(None),
+                # Moderasyonla gizlenenler public listede görünmez.
+                ProductReview.hidden_at.is_(None),
             )
             .order_by(ProductReview.created_at.desc())
             .limit(limit)
@@ -1066,6 +1069,7 @@ async def rating_distribution(
             .where(
                 ProductReview.product_id == product_id,
                 ProductReview.deleted_at.is_(None),
+                ProductReview.hidden_at.is_(None),
             )
             .group_by(ProductReview.rating)
         )
@@ -1109,7 +1113,7 @@ async def create_review(
         product_id=product_id,
         client_id=client.id,
         rating=payload.rating,
-        comment_text=payload.comment_text,
+        comment_text=mask_contact_info(payload.comment_text),
     )
     db.add(review)
     p.rating_count += 1

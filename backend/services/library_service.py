@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from core.config import settings
+from core.moderation import mask_contact_info
 from models.admin import Admin
 from models.client import Client
 from core import storage
@@ -433,6 +434,8 @@ async def list_reviews(
         .where(
             LibraryReview.library_id == library_id,
             LibraryReview.deleted_at.is_(None),
+            # Moderasyonla gizlenenler public listede görünmez.
+            LibraryReview.hidden_at.is_(None),
         )
         .order_by(LibraryReview.created_at.desc())
         .limit(limit)
@@ -461,6 +464,7 @@ async def rating_distribution(
             .where(
                 LibraryReview.library_id == library_id,
                 LibraryReview.deleted_at.is_(None),
+                LibraryReview.hidden_at.is_(None),
                 LibraryReview.counts_to_rating.is_(True),
             )
             .group_by(LibraryReview.rating)
@@ -508,7 +512,9 @@ async def create_review(
         library_id=library_id,
         client_id=client.id,
         rating=payload.rating,
-        comment_text=payload.comment_text,
+        # Kütüphanenin KENDİ iletişim bilgisi açıkça gösterilir (küratörlü
+        # işletme); maskelenen, öğrencinin yorumuna yazdığı serbest metindir.
+        comment_text=mask_contact_info(payload.comment_text),
         counts_to_rating=counts,
     )
     db.add(review)
