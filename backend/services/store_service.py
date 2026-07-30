@@ -57,6 +57,7 @@ from schemas.store import (
     SellerProductCreate,
     SellerProductStat,
 )
+from services import stock_ledger
 from services.ranking import bayesian_average
 
 
@@ -555,7 +556,11 @@ async def create_product(
         seller_type=SellerType.PLATFORM.value,
         price=payload.price,
         compare_at_price=payload.compare_at_price,
-        stock=payload.stock if payload.kind == ProductKind.PHYSICAL.value else None,
+        # Fiziksel ürün **0 stokla** kurulur; ilk bakiye aşağıda bir `INITIAL`
+        # hareketiyle deftere yazılır. Constructor'da yazmak, defterin
+        # "mevcut + delta" aritmetiğiyle bakiyeyi ÇİFT sayardı. Dijital ürün
+        # stok yönetimine tabi değildir → NULL (SKU'sunu yine alır).
+        stock=0 if payload.kind == ProductKind.PHYSICAL.value else None,
         weight_grams=payload.weight_grams,
         category_id=payload.category_id,
         status=payload.status,
@@ -565,6 +570,29 @@ async def create_product(
     for field in _BOOK_SPEC_FIELDS:
         setattr(p, field, getattr(payload, field))
     db.add(p)
+
+    # ── İlk bakiye: ürünle AYNI transaction'da deftere ──
+    #
+    # `flush` id'yi atar (SKU'yu `products_sku_autofill` BEFORE INSERT trigger'ı
+    # yazar); `INITIAL` hareketi aynı transaction'da eklenir. Hareket
+    # yazılamazsa (ör. geçersiz gerekçe) commit hiç olmaz → **ürün de
+    # oluşturulmuş kalmaz**. Dijital ürün SKU alır ama stok hareketi ALMAZ.
+    await db.flush()
+    if p.kind == ProductKind.PHYSICAL.value and (payload.stock or 0) > 0:
+        await stock_ledger.apply_movement(
+            db,
+            p.id,
+            qty_delta=int(payload.stock),
+            movement_type=stock_ledger.StockMovementType.INITIAL,
+            reason_code="PRODUCT_CREATE",
+            ref_type="product",
+            ref_id=p.id,
+            idempotency_key=stock_ledger.idempotency_key_for(
+                stock_ledger.StockMovementType.INITIAL, product_id=p.id
+            ),
+            actor_type="ADMIN",
+            actor_id=admin.id,
+        )
     await db.commit()
     full = await _load_full(db, p.id)
     return await _to_detail(db, full)
@@ -638,33 +666,54 @@ async def bulk_import_products(db: AsyncSession, admin: Admin, rows: list[dict])
             if cat_slug and category_id is None:
                 raise ValueError(f"kategori bulunamadı: {cat_slug}")
 
+            # Ürün + `INITIAL` hareketi AYNI savepoint'te: hareket yazılamazsa
+            # o satırın ürünü de oluşmaz, diğer satırlar etkilenmez.
             async with db.begin_nested():
                 slug = await _unique_product_slug(db, _slugify(title))
-                db.add(
-                    Product(
-                        slug=slug,
-                        title=title,
-                        description=_g("description"),
-                        kind=kind,
-                        seller_type=SellerType.PLATFORM.value,
-                        price=price,
-                        compare_at_price=compare,
-                        stock=_int("stock") if kind == "PHYSICAL" else None,
-                        category_id=category_id,
-                        status=status_v,
-                        cover_url=_g("cover_url"),
-                        created_by_admin_id=admin.id,
-                        author=_g("author"),
-                        publisher=_g("publisher"),
-                        isbn=isbn,
-                        page_count=_int("page_count"),
-                        dimensions=_g("dimensions"),
-                        publication_year=_int("publication_year"),
-                        edition=_g("edition"),
-                        language=_g("language"),
-                        cover_type=_g("cover_type"),
-                    )
+                yeni = Product(
+                    slug=slug,
+                    title=title,
+                    description=_g("description"),
+                    kind=kind,
+                    seller_type=SellerType.PLATFORM.value,
+                    price=price,
+                    compare_at_price=compare,
+                    # 0 ile kurulur; ilk bakiye deftere yazılır (bkz.
+                    # `create_product`). Dijital → NULL (stok takibi yok).
+                    stock=0 if kind == "PHYSICAL" else None,
+                    category_id=category_id,
+                    status=status_v,
+                    cover_url=_g("cover_url"),
+                    created_by_admin_id=admin.id,
+                    author=_g("author"),
+                    publisher=_g("publisher"),
+                    isbn=isbn,
+                    page_count=_int("page_count"),
+                    dimensions=_g("dimensions"),
+                    publication_year=_int("publication_year"),
+                    edition=_g("edition"),
+                    language=_g("language"),
+                    cover_type=_g("cover_type"),
                 )
+                db.add(yeni)
+                await db.flush()
+                ilk_stok = _int("stock") if kind == "PHYSICAL" else None
+                if ilk_stok:
+                    await stock_ledger.apply_movement(
+                        db,
+                        yeni.id,
+                        qty_delta=int(ilk_stok),
+                        movement_type=stock_ledger.StockMovementType.INITIAL,
+                        reason_code="CSV_IMPORT",
+                        ref_type="product",
+                        ref_id=yeni.id,
+                        idempotency_key=stock_ledger.idempotency_key_for(
+                            stock_ledger.StockMovementType.INITIAL,
+                            product_id=yeni.id,
+                        ),
+                        actor_type="ADMIN",
+                        actor_id=admin.id,
+                    )
             created += 1
         except Exception as exc:  # noqa: BLE001 — satır hatası raporlanır, akış sürer
             errors.append({"row": i, "message": str(exc)})
@@ -739,23 +788,94 @@ async def update_product(
     if owner_tutor_id is not None and p.tutor_id != owner_tutor_id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Bu ürün sizin değil")
 
+    data = payload.model_dump(exclude_unset=True)
+
+    # ── Stok değişikliği: kilit altında, delta tabanlı ──
+    #
+    # Önceki hâl iki kusur taşıyordu:
+    #  1. Satır KİLİTLENMİYORDU ve gelen MUTLAK değer doğrudan atanıyordu.
+    #     Admin "stok 50 olsun" derken eşzamanlı bir PAID 2 adet düşürürse
+    #     `setattr` düşümü EZİYOR ve kayıp SESSİZ kalıyordu (defter olmadan
+    #     tespiti de imkânsızdı).
+    #  2. Dijital üründe `stock` alanı sessizce yutuluyordu (aşağıdaki
+    #     `editable` listesine yalnız PHYSICAL'de ekleniyor) — admin
+    #     "kaydettim" sanıyordu.
+    #
+    # Artık: DIGITAL'de açık ret; PHYSICAL'de satır `stock_ledger.lock_products`
+    # ile (artan id + `populate_existing`) tazelenip kilitlenir ve delta KİLİT
+    # ALTINDA hesaplanır.
+    stok_gerekce = data.pop("stock_reason_code", None)
+    stok_notu = data.pop("stock_note", None)
+    stok_hedefi: int | None = None
+    stok_delta = 0
+    if "stock" in data and owner_tutor_id is None:
+        if p.kind != ProductKind.PHYSICAL.value:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "Dijital ürün stok yönetimine tabi değildir; stok değiştirilemez",
+            )
+        stok_hedefi = data.pop("stock")
+        if stok_hedefi is not None:
+            locked = await stock_ledger.lock_products(db, [p.id])
+            p = locked[p.id]   # kilit altındaki TAZE satır
+            stok_delta = int(stok_hedefi) - int(p.stock or 0)
+            if stok_delta:
+                # Gerekçe ZORUNLU — ama yalnız gerçekten bir değişiklik varsa.
+                # Aynı hedefin tekrarı (delta 0) bir "işlem" değildir; gerekçe
+                # istemek kullanıcıyı boşa zorlamak olurdu.
+                if admin_id is None:
+                    raise HTTPException(
+                        status.HTTP_400_BAD_REQUEST,
+                        "Stok düzeltmesi için yönetici kimliği gerekli",
+                    )
+                try:
+                    stock_ledger.validate_reason(
+                        stock_ledger.StockMovementType.ADMIN_ADJUSTMENT,
+                        stok_gerekce,
+                        note=stok_notu,
+                    )
+                except ValueError as exc:
+                    raise HTTPException(
+                        status.HTTP_400_BAD_REQUEST, str(exc)
+                    ) from exc
+    elif "stock" in data:
+        # Eğitmen yolunda stok hiç düzenlenemez (bugün de öyleydi); alanı
+        # sessizce taşımak yerine at.
+        data.pop("stock")
+
     old_stock = p.stock
     old_price = Decimal(str(p.price))
-    data = payload.model_dump(exclude_unset=True)
     if "title" in data and data["title"]:
         p.title = data["title"]
         p.slug = await _unique_product_slug(
             db, _slugify(data["title"]), exclude_id=p.id
         )
+    # DİKKAT: `stock` bu listede YOKTUR ve olmamalıdır. `setattr` döngüsü
+    # DİNAMİK bir yazım yoludur; stok oraya girerse mutlak atama kilit ve delta
+    # hesabını atlar ve hiçbir AST testi bunu "doğrudan mutasyon" olarak
+    # göremez. Stok yukarıda, kilit altında, delta olarak ele alınır.
     editable = ["description", "price", "compare_at_price", "category_id", "cover_url"]
     if owner_tutor_id is None:
-        # Admin: stok/ağırlık/durum + kitap künyesi dahil tüm alanlar.
+        # Admin: ağırlık/durum + kitap künyesi (stok HARİÇ).
         editable += ["weight_grams", "status", *_BOOK_SPEC_FIELDS]
-        if p.kind == ProductKind.PHYSICAL.value:
-            editable.append("stock")
     for field in editable:
         if field in data:
             setattr(p, field, data[field])
+
+    # Stok yazımı DEFTER üzerinden. Delta 0 ise ledger HİÇ çağrılmaz: aynı
+    # hedefin tekrarı gürültü satırı üretmez (defter tarafı sıfır deltayı
+    # zaten reddediyor).
+    if stok_delta:
+        await stock_ledger.apply_movement(
+            db,
+            p.id,
+            qty_delta=stok_delta,
+            movement_type=stock_ledger.StockMovementType.ADMIN_ADJUSTMENT,
+            reason_code=stok_gerekce,
+            actor_type="ADMIN",
+            actor_id=admin_id,
+            note=stok_notu,
+        )
     # compare_at_price > price tutarlılığı (DB CHECK de korur ama erken 400 verelim).
     if p.compare_at_price is not None and Decimal(str(p.compare_at_price)) <= Decimal(
         str(p.price)
