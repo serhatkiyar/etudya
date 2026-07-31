@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import ast
 import pathlib
+import re
 
 import pytest
 
@@ -565,13 +566,34 @@ def test_defter_uclari_mevcut_urun_izinlerini_kullaniyor():
             )
 
 
-def test_inventory_izin_kodu_bu_pakette_eklenmedi():
-    """`inventory.*` tam envanter modülüne bırakıldı.
+def test_inventory_izinleri_ROLE_BAGLANMADAN_katalogda_kalmaz():
+    """`inventory.*` artık var — ama role bağlanmadan kalamaz.
 
-    Kimseye verilmemiş bir izin kodu bu kod tabanında SESSİZ 403 üretir
-    (backend/CLAUDE.md'de kayıtlı tuzak).
+    ## Bu testin geçmişi (kabul testi değişikliği, gerekçeli)
+
+    Stok defteri paketinde bu test `assert "inventory." not in ...` diyordu:
+    o pakette `inventory.*` **bilinçli olarak ertelenmişti** ve erken eklenmiş
+    bir izin kodu, kimseye bağlanmadığı için SESSİZ 403 üretirdi
+    (`backend/CLAUDE.md`'de kayıtlı tuzak). F29 tam da o ertelenen envanter
+    modülüdür; kodlar artık kataloğa **ait**.
+
+    Testin AMACI değişmedi, ölçtüğü şey güncellendi: koruduğumuz tuzak "kod
+    var ama kimsede yok"tur. Bu yüzden şimdi kataloğa eklenen her `inventory.*`
+    kodunun bir migration'da **role dağıtıldığı** doğrulanır. Silmek yerine
+    dönüştürülmesinin sebebi budur — koruma boşluğu bırakılmadı.
     """
-    assert "inventory." not in _read("core/admin_permissions.py")
+    katalog = _read("core/admin_permissions.py")
+    kodlar = set(re.findall(r'"(inventory\.[a-z_]+)"', katalog))
+    assert kodlar, "envanter izinleri katalogda yok"
+
+    versions = pathlib.Path(BACKEND) / "migrations" / "versions"
+    seed = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in versions.glob("*.py")
+        if "inventory." in p.read_text(encoding="utf-8")
+    )
+    for kod in sorted(kodlar):
+        assert kod in seed, f"{kod} katalogda var ama migration role dağıtmıyor"
 
 
 # ───────────── 7. Model sözleşmesi ─────────────
@@ -655,3 +677,53 @@ def test_aktor_modeli_admine_ozel_alan_kullanmiyor():
     )
     assert "ref_line_id" in govde, "Satir bazli ticari kaynak alani eksik"
     assert "idempotency_key" in govde
+
+
+# ───────────── 8. Kova (F29) — varsayilan YASAGI ─────────────
+
+def _bucket_kolonu() -> ast.AnnAssign:
+    """`StockMovement.bucket` kolon tanimi (AST). Sinif sinirini AST bulur."""
+    src = _read("models/store.py")
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.ClassDef) and node.name == "StockMovement":
+            for alt in node.body:
+                if (
+                    isinstance(alt, ast.AnnAssign)
+                    and isinstance(alt.target, ast.Name)
+                    and alt.target.id == "bucket"
+                ):
+                    return alt
+    raise AssertionError("StockMovement.bucket kolonu yok")
+
+
+def test_bucket_kolonunun_VARSAYILANI_YOK():
+    """Varsayilan kalirsa `bucket` gondermeyen bir yazici DAMAGED bir hareketi
+    SESSIZCE SALEABLE yazar ve defter iki kovayi da yalan soyler.
+
+    Varsayilan yalnizca migration backfill'i icin vardi (`f29`), isi bitince
+    `f29a_bucket_default_kaldir` ile kalkti. Davranis esi:
+    `test_stock_ledger_pg.py::test_bucket_VERILMEDEN_ham_insert_REDDEDILIR`.
+    """
+    kolon = _bucket_kolonu()
+    dokum = ast.dump(kolon)
+    assert "server_default" not in dokum, (
+        "bucket sunucu varsayilani tasiyor: eksik kova sessizce SALEABLE olur"
+    )
+    assert "default" not in dokum, (
+        "bucket ORM varsayilani tasiyor: eksik kova sessizce SALEABLE olur"
+    )
+
+
+def test_defter_yazicisi_bucketi_ACIKCA_veriyor():
+    """Kolonun varsayilani olmadigina gore tek yazici degeri her satirda
+    kendisi vermek zorunda; vermezse NOT NULL ihlaliyle patlar. Bu test o
+    sozlesmeyi kaynakta sabitler."""
+    src = _read("services/stock_ledger.py")
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "StockMovement":
+            adlar = {kw.arg for kw in node.keywords}
+            assert "bucket" in adlar, (
+                "stock_ledger StockMovement satirini bucket vermeden kuruyor"
+            )
+            return
+    raise AssertionError("stock_ledger icinde StockMovement kurulumu bulunamadi")

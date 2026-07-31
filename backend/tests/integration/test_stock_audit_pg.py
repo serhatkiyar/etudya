@@ -82,6 +82,7 @@ class Fabrika:
             return p.id
 
     async def hareket(self, pid: int, **kw) -> None:
+        kw.setdefault("bucket", stock_ledger.StockBucket.SALEABLE)
         async with AsyncSessionLocal() as s:
             await stock_ledger.apply_movement(s, pid, **kw)
             await s.commit()
@@ -94,6 +95,9 @@ class Fabrika:
             qty_after=1,
             movement_type="ADMIN_ADJUSTMENT",
             reason_code="TEDARIK",
+            # F29: kolonun ne ORM'de ne DB'de varsayılanı var — ham yazıcı da
+            # açıkça vermek zorunda (bkz. `f29a_bucket_default_kaldir`).
+            bucket="SALEABLE",
             ref_type=None,
             ref_id=None,
             ref_line_id=None,
