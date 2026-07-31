@@ -49,7 +49,7 @@ import uuid
 from typing import Any, Sequence
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.inventory import (
@@ -145,6 +145,72 @@ _RESERVED_SQL = text(
     GROUP BY oi.product_id
     """
 )
+
+
+#: Sayım anının **TEK İFADEDE** alınan kesiti.
+#:
+#: ## Neden tek ifade, neden kilit değil
+#:
+#: READ COMMITTED'da **her ifade yeni bir anlık görüntü** görür. Bileşenleri ayrı
+#: sorgularla okumak "karışık kesit" üretir ve bu sessizce yanlış fark yazar:
+#: bakiye okundu (8) → sipariş `PAID→SHIPPED` oldu → rezerve okundu (0) →
+#: beklenen 8 çıkar, oysa personel paket işletmedeyken 10 saymıştır.
+#:
+#: Ürün satır kilidi bu yarışı **KAPATMAZ**: sipariş durumunu değiştiren üretim
+#: yollarının hiçbiri `Product` kilidi almaz ve hiçbiri defter hareketi yazmaz
+#: (`delivery_service.start_run` · `add_stops` · `remove_stop` ·
+#: `order_service.mark_shipped` · `mark_delivered` · `fail_stop` · `cancel_run` ·
+#: `expire_stale_runs` · `postpone_delivery`). `delivery_service` `stock_ledger`'ı
+#: hiç import etmez. Dolayısıyla ürünü kilitlemek yalnız satışı bloke eder,
+#: rezerveyi korumaz.
+#:
+#: Siparişleri kilitlemek de çözüm değil: bir ürüne değen sipariş kümesi sınırsız
+#: ve açık uçludur (kilit alındıktan sonra yeni sipariş gelebilir), üstelik elle
+#: sayım süresince mağazayı durdururdu.
+#:
+#: **Seçilen mekanizma: tek ifadelik kesit.** Tek `SELECT` tek anlık görüntüde
+#: çalıştığı için karışık kesit *yapısal olarak imkânsızdır*. Sonuç ya tamamen
+#: olay öncesi (aradaki olay sonradan uzlaştırılır ya da `STALE` yapar) ya da
+#: tamamen olay sonrasıdır. Yeni kilit eklenmediği için kilit grafiği de
+#: büyümez — `Order → Product` ters yönü hiç doğmaz.
+_SNAPSHOT_SQL = text(
+    """
+    SELECT p.stock                                   AS saleable,
+           p.damaged_stock                           AS damaged,
+           coalesce((
+               SELECT sum(oi.quantity)
+               FROM order_items oi
+               JOIN orders o ON o.id = oi.order_id
+               WHERE o.deleted_at IS NULL
+                 AND o.payment_status = 'PAID'
+                 AND o.status = :durum
+                 AND oi.product_id = p.id
+           ), 0)                                     AS reserved,
+           (SELECT max(m.id) FROM stock_movements m
+             WHERE m.product_id = p.id AND m.bucket = :kova) AS high_water,
+           clock_timestamp()                         AS anda
+    FROM products p
+    WHERE p.id = :pid
+    """
+)
+
+
+async def snapshot_for_line(db: AsyncSession, product_id: int, bucket: str):
+    """Sayım satırının kesiti — **tek sorgu** (bkz. `_SNAPSHOT_SQL`).
+
+    Sorgu sayısı bir davranış testiyle sabitlenmiştir
+    (`test_snapshot_TEK_IFADEDE_alinir`): ikiye bölünmesi karışık kesit
+    yarışını geri getirir ve testte görünür.
+    """
+    satir = (
+        await db.execute(
+            _SNAPSHOT_SQL,
+            {"pid": product_id, "kova": bucket, "durum": _RESERVED_ORDER_STATUS},
+        )
+    ).first()
+    if satir is None:
+        raise _hata(status.HTTP_400_BAD_REQUEST, "ürün bulunamadı")
+    return satir
 
 
 async def reserved_on_premise(
@@ -455,10 +521,17 @@ async def start_session(
 async def reopen_session(
     db: AsyncSession, session_id: int, *, admin_id: int
 ) -> StockCountSession:
-    """`REVIEW → IN_PROGRESS`. Önceki onayı **temizler**.
+    """`REVIEW → IN_PROGRESS`. Önceki onayı **ve yarım kalmış sahiplenmeyi** temizler.
 
     Eski gözden geçirme yeni sayıyı kapsamaz; onayı taşımak, gözden geçirilmemiş
     bir farkın onaylanmış gibi uygulanmasına yol açardı.
+
+    `apply_idempotency_key` de temizlenir. Aksi hâlde bir kez sahiplenilmiş ama
+    uygulanamamış oturum **kalıcı olarak kilitli** kalırdı: claim koşulu
+    `apply_idempotency_key IS NULL` olduğundan, oturum yeniden sayılıp
+    gönderilse bile hiçbir uygulama isteği onu bir daha sahiplenemezdi.
+    Adversarial denetimde bulundu ve kapatıldı — sahiplenmeyi geri alabilecek
+    tek yer, oturumu zaten sayıma geri açan bu geçiştir.
     """
     oturum = await _oturum(db, session_id, for_update=True)
     _gecis_dogrula(oturum, CountSessionStatus.IN_PROGRESS.value)
@@ -466,6 +539,9 @@ async def reopen_session(
     oturum.reviewed_by_admin_id = None
     oturum.reviewed_at = None
     oturum.submitted_at = None
+    oturum.apply_idempotency_key = None
+    oturum.applied_by_admin_id = None
+    oturum.applied_at = None
     await _audit(db, admin_id, "inventory.count_session_reopen", oturum)
     return oturum
 
@@ -546,30 +622,42 @@ async def set_counted(
             "(önce oturumu sayıma geri açın)",
         )
 
-    urun = (
-        await db.execute(select(Product).where(Product.id == satir.product_id))
-    ).scalars().first()
-    if urun is None or urun.stock is None:
+    # ── Kesitin BEŞ bileşeni TEK İFADEDE okunur ──
+    #
+    # Satılabilir bakiye · hasarlı bakiye · rezerve · hareket yüksek-su işareti ·
+    # DB saati. Beşi de aynı anlık görüntüden gelir; "karışık kesit" yapısal
+    # olarak imkânsızdır (gerekçe: `_SNAPSHOT_SQL`).
+    #
+    # ÜRÜN KİLİDİ BİLİNÇLİ OLARAK ALINMAZ. Denemesi yapıldı ve **işe yaramadığı**
+    # görüldü: sipariş durumunu değiştiren üretim yollarının hiçbiri `Product`
+    # kilidi almıyor, dolayısıyla kilit rezerve yarışını kapatmıyor; yalnız
+    # sayım süresince satışı bloke ediyordu. Kilit yerine tutarlı kesit.
+    kesit = await snapshot_for_line(db, satir.product_id, satir.bucket)
+    if kesit.saleable is None:
         raise _hata(
             status.HTTP_400_BAD_REQUEST,
             "ürünün stoğu artık izlenmiyor; satır sayılamaz",
         )
 
-    rezerve = (await reserved_on_premise(db, [satir.product_id])).get(
-        satir.product_id, 0
-    )
-    son_hareket = (await _son_hareket_idleri(db, [satir.product_id])).get(
-        (satir.product_id, satir.bucket)
-    )
-
     onceki = satir.counted_qty
     satir.system_qty_snapshot = int(
-        (urun.stock if satir.bucket == SALEABLE else urun.damaged_stock) or 0
+        (kesit.saleable if satir.bucket == SALEABLE else kesit.damaged) or 0
     )
-    satir.reserved_qty_snapshot = rezerve if satir.bucket == SALEABLE else None
-    satir.snapshot_movement_id = son_hareket
+    # Rezerve YALNIZ satılabilir kovada anlamlı: hasarlı ürün siparişe ayrılamaz.
+    satir.reserved_qty_snapshot = (
+        int(kesit.reserved) if satir.bucket == SALEABLE else None
+    )
+    satir.snapshot_movement_id = kesit.high_water
     satir.counted_qty = int(counted_qty)
-    satir.counted_at = _now()
+    # VERİTABANI saati — uygulama sunucusunun saati değil ve aynı kesitten.
+    # `clock_timestamp()` bilinçli olarak `now()` YERİNE: `now()` transaction
+    # BAŞLANGICINA sabittir, yani aynı transaction'da art arda sayılan satırlar
+    # aynı damgayı alır ve uzun transaction'da damga sayım anından eski olur.
+    #
+    # NOT: uzlaştırma bu damgaya **dayanmaz** — "sayımdan sonraki olay" tespiti
+    # `snapshot_movement_id` yüksek-su işaretiyle yapılır. Zaman
+    # karşılaştırmasının eş-damga/mikro saniye yarışları uzlaştırmayı etkilemez.
+    satir.counted_at = kesit.anda
     satir.counted_by_admin_id = admin_id
     # Yeniden sayım belirsizliği giderir: STALE satır COUNTED'a döner.
     satir.status = CountLineStatus.COUNTED.value
@@ -579,6 +667,8 @@ async def set_counted(
     satir.resolution_note = None
     _iz(db, satir, admin_id=admin_id, old_qty=onceki, new_qty=int(counted_qty))
     await db.flush()
+    # SQL ifadesiyle yazılan damgayı Python tarafında da okunur kıl.
+    await db.refresh(satir, ["counted_at"])
     await _audit(
         db, admin_id, "inventory.count_line_set", oturum,
         meta={
@@ -594,11 +684,26 @@ async def set_counted(
 async def resolve_line(
     db: AsyncSession, line_id: int, *, admin_id: int, note: str
 ) -> StockCountLine:
-    """`STALE` satırı **açıklamayla** çözer — miktara DOKUNMADAN.
+    """Belirsizliği **açıklama/denetim kaydı** olarak yazar. Satırı ÇÖZMEZ.
 
-    Bilinçli olarak miktar almaz: rastgele bir sayı girerek `STALE` bayrağını
-    kaldırmak, belirsizliği çözmek değil gizlemek olurdu. Miktar gerçekten
-    yeniden sayılacaksa yol `set_counted`'tır.
+    ## Ne yapar, ne yapmaz
+
+    * Yapar: gerekçeyi, çözen aktörü ve zamanı kalıcı olarak kaydeder;
+      append-only satır olayına yazar; audit'e düşer.
+    * **Yapmaz:** satırı uygulanabilir hâle GETİRMEZ. `RESOLVED` bir satır
+      uygulamayı `STALE` gibi **engellemeye devam eder**.
+
+    Sebebi kesin: satır `STALE` olduysa sayımdan sonra fiziksel etkisi bilinmeyen
+    bir olay geçmiştir; o andan itibaren eski `counted_qty` hangi fiziksel
+    gerçeği anlattığı bilinmeyen bir sayıdır. Serbest metin bir gerekçe onu
+    yeniden güvenilir yapmaz — ve o satırı atlayıp oturumu `APPLIED` yapmak,
+    fiziksel belirsizliği sessizce kapsam dışına atmak olurdu.
+
+    Güvenli tek çıkış `set_counted` ile yeni fiziksel sayımdır: o yol kesiti
+    (bakiye · rezerve · yüksek-su işareti · DB saati) **tek ifadede** tazeler ve
+    satırı `COUNTED`'a döndürür.
+
+    Bilinçli olarak miktar parametresi ALMAZ.
     """
     if not (note or "").strip():
         raise _hata(
@@ -651,9 +756,22 @@ async def _sayimdan_sonraki_olaylar(
     aranmaz: hepsi otomatik uzlaştırılabilir olduğundan `STALE` üretemezler ve
     farkı taşımazlar. `STALE` üretebilen tek kayıtlı kaynak defterdir.
 
-    Tek istisna `SALE_CANCEL`: sipariş işletmeden ÇIKTIKTAN sonra iptal
-    edildiyse kitabın geri gelip gelmediği bilinmez. Bu ayrım `orders` durum
-    geçmişinden okunur ve olay `SALE_CANCEL_SHIPPED` olarak sınıflanır.
+    Tek istisna `SALE_CANCEL`: üretimde iki AYRI akış aynı hareketi yazıyor ve
+    fiziksel anlamları farklı (`order_service._restock` ← `_refund_payment`):
+
+    * `cancel_by_client` → `reason_code='ORDER_CANCELLED'`. Bu yol `SHIPPED` ve
+      `DELIVERED` siparişi **409 ile reddeder** (`order_service.py:1412`), yani
+      mal yapısı gereği hiç çıkmamıştır → otomatik uzlaştırılabilir.
+    * `refund_order` → `reason_code='ORDER_REFUNDED'`. Bu yolda `order.status`
+      üzerinde **hiçbir guard yoktur** (`order_service.py:1385-1394`) ve FSM
+      `SHIPPED → REFUNDED` ile `DELIVERED → REFUNDED`'a izin verir
+      (`order_fsm.py:27-28`). Yani kitap kuryede ya da müşterideyken de stok
+      artabilir.
+
+    Bu yüzden `ORDER_REFUNDED` için **pozitif kanıt** aranır: siparişin durum
+    geçmişinde `SHIPPED` satırı YOKSA *ve* geçmiş boş değilse mal çıkmamış
+    sayılır. Geçmiş hiç yoksa kanıt da yoktur → belirsiz (`SALE_CANCEL_SHIPPED`)
+    → satır `STALE`. Kanıtın yokluğunu "çıkmamış" saymak fail-open olurdu.
     """
     sayilan = [s for s in satirlar if s.counted_qty is not None]
     if not sayilan:
@@ -667,6 +785,7 @@ async def _sayimdan_sonraki_olaylar(
                 StockMovement.product_id,
                 StockMovement.bucket,
                 StockMovement.movement_type,
+                StockMovement.reason_code,
                 StockMovement.ref_id,
             )
             .where(
@@ -679,33 +798,41 @@ async def _sayimdan_sonraki_olaylar(
     if not hareketler:
         return {}
 
-    # Çıkış yapmış siparişler: `SALE_CANCEL`'ın belirsiz olup olmadığını söyler.
+    # `ORDER_REFUNDED` iptalleri için POZİTİF kanıt topla: siparişin durum
+    # geçmişinde `SHIPPED` var mı, geçmiş hiç var mı?
     iptal_ref = [
         int(h.ref_id)
         for h in hareketler
         if h.movement_type == stock_ledger.StockMovementType.SALE_CANCEL.value
+        and h.reason_code == REASON_REFUND_UNGUARDED
         and h.ref_id is not None
     ]
-    cikmis: set[int] = set()
+    cikmamis_kaniti: set[int] = set()
     if iptal_ref:
-        cikmis = {
-            int(r.order_id)
-            for r in (
-                await db.execute(
-                    text(
-                        "SELECT DISTINCT order_id FROM order_status_history "
-                        "WHERE order_id = ANY(:ids) AND new_status = 'SHIPPED'"
-                    ),
-                    {"ids": sorted(set(iptal_ref))},
-                )
-            ).all()
-        }
+        for r in (
+            await db.execute(
+                text(
+                    "SELECT order_id, "
+                    "count(*) FILTER (WHERE new_status = 'SHIPPED') AS cikis "
+                    "FROM order_status_history WHERE order_id = ANY(:ids) "
+                    "GROUP BY order_id"
+                ),
+                {"ids": sorted(set(iptal_ref))},
+            )
+        ).all():
+            # FAIL-SAFE'in mekanizması `GROUP BY`'ın kendisidir: geçmişi hiç
+            # olmayan sipariş bu sonuç kümesinde **hiç görünmez**, dolayısıyla
+            # kanıt kümesine de giremez ve belirsiz kalır. Buraya ayrıca bir
+            # "kayıt > 0" koşulu yazmak ölü koddur — mutasyon provasında
+            # kaldırıldığında hiçbir test kırılmadı, çünkü hiçbir şey yapmıyordu.
+            if int(r.cikis) == 0:
+                cikmamis_kaniti.add(int(r.order_id))
 
     sonuc: dict[int, list[str]] = {}
     for satir in sayilan:
         esik = satir.snapshot_movement_id or 0
         olaylar = [
-            _olay_adi(h, cikmis)
+            _olay_adi(h, cikmamis_kaniti)
             for h in hareketler
             if h.product_id == satir.product_id
             and h.bucket == satir.bucket
@@ -716,16 +843,27 @@ async def _sayimdan_sonraki_olaylar(
     return sonuc
 
 
-def _olay_adi(hareket: Any, cikmis_siparisler: set[int]) -> str:
-    """Defter satırını olay tablosundaki ada eşler."""
+#: `refund_order` yolunun gerekçe kodu — sipariş durumu üzerinde guard'ı YOKTUR
+#: (`order_service.py:1385-1394`), dolayısıyla çıkmış siparişte de yazılabilir.
+REASON_REFUND_UNGUARDED = "ORDER_REFUNDED"
+
+
+def _olay_adi(hareket: Any, cikmamis_kaniti: set[int]) -> str:
+    """Defter satırını olay tablosundaki ada eşler — **fail-safe**.
+
+    `ORDER_CANCELLED` gerekçeli iptal yapısı gereği çıkış öncesidir. Diğer
+    (`ORDER_REFUNDED`) iptalde, malın çıkmadığına dair POZİTİF kanıt yoksa olay
+    belirsiz sayılır. Kanıtın yokluğunu "çıkmamış" saymak, kuryedeki kitabı
+    rafta varmış gibi göstermek olurdu.
+    """
     tip = hareket.movement_type
-    if (
-        tip == stock_ledger.StockMovementType.SALE_CANCEL.value
-        and hareket.ref_id is not None
-        and int(hareket.ref_id) in cikmis_siparisler
-    ):
-        return "SALE_CANCEL_SHIPPED"
-    return tip
+    if tip != stock_ledger.StockMovementType.SALE_CANCEL.value:
+        return tip
+    if hareket.reason_code != REASON_REFUND_UNGUARDED:
+        return tip
+    if hareket.ref_id is not None and int(hareket.ref_id) in cikmamis_kaniti:
+        return tip
+    return "SALE_CANCEL_SHIPPED"
 
 
 async def _stale_isaretle(
@@ -908,24 +1046,38 @@ async def apply_session(
 
     satirlar = await _satirlar(db, session_id)
     await _stale_isaretle(db, satirlar)
-    belirsiz = [s for s in satirlar if s.status == CountLineStatus.STALE.value]
-    if belirsiz:
+    # `STALE` **ve** `RESOLVED` uygulamayı engeller.
+    #
+    # `RESOLVED`, "belirsizliği bir gerekçeyle kayda geçirdim" demektir; fiziksel
+    # gerçeği yeniden ölçmez. Böyle bir satırı atlayıp oturumu `APPLIED` terminal
+    # durumuna taşımak, "kısmi uygulama yok" sözleşmesini deler: fiziksel
+    # belirsizlik içeren bir satır sessizce kapsam dışı bırakılmış olur.
+    # Güvenli tek çıkış `set_counted` ile YENİ fiziksel sayımdır; o yol kesiti,
+    # `counted_at`'i, aktörü ve yüksek-su işaretini tazeler ve satırı
+    # `COUNTED`'a döndürür.
+    engelleyen = [
+        s
+        for s in satirlar
+        if s.status in (CountLineStatus.STALE.value, CountLineStatus.RESOLVED.value)
+    ]
+    if engelleyen:
         raise _hata(
             status.HTTP_409_CONFLICT,
-            "belirsiz satırlar çözülmeden oturum uygulanamaz "
-            f"(satır: {[s.id for s in belirsiz]})",
+            "belirsiz satırlar YENİDEN SAYILMADAN oturum uygulanamaz "
+            f"(satır: {[s.id for s in engelleyen]})",
         )
 
+    # YALNIZ `COUNTED`. `STALE`/`RESOLVED` zaten yukarıda uygulamayı
+    # engelledi; `SKIPPED` ise hiç sayılmamıştır ve fark üretmez.
     uygulanacak = [
         s
         for s in satirlar
-        if s.status
-        in (CountLineStatus.COUNTED.value, CountLineStatus.RESOLVED.value)
-        and s.counted_qty is not None
+        if s.status == CountLineStatus.COUNTED.value and s.counted_qty is not None
     ]
     if not uygulanacak:
         raise _hata(
-            status.HTTP_400_BAD_REQUEST, "uygulanacak sayılmış satır yok"
+            status.HTTP_400_BAD_REQUEST,
+            "uygulanacak sayılmış satır yok (belirsiz satırlar yeniden sayılmalı)",
         )
 
     # Ürünler deterministik sırada (artan id) TEK yerden kilitlenir.
@@ -1054,3 +1206,28 @@ async def _audit(
         reason=reason,
         meta=meta,
     )
+
+
+# ════════════════════════ Hasar işlemleri (yeniden dışa aktarım) ════════════
+#
+# Uygulama `services/inventory_damage.py`'de durur (bu modül zaten uzun ve iki
+# konu ayrı: sayım oturumu ↔ hasar olayı). Ancak paketin dış yüzeyi tek
+# modüldür — çağıranlar ve önceden yazılmış kabul testleri `inventory_service`
+# üzerinden erişir. Yeniden dışa aktarım o yüzeyi korur.
+from services.inventory_damage import (  # noqa: E402
+    damage_disposal,
+    damage_recovery,
+    damage_transfer,
+    list_damage_events,
+    replay_damage_event,
+    supplier_return,
+)
+
+__all__ = [
+    "damage_disposal",
+    "damage_recovery",
+    "damage_transfer",
+    "list_damage_events",
+    "replay_damage_event",
+    "supplier_return",
+]
