@@ -37,6 +37,7 @@ from sqlalchemy import text
 from core.config import settings
 from core.database import AsyncSessionLocal, engine
 from tests.integration.db_guard import assert_test_database
+from tests.service_guard import servis_yok
 from core.payments.fake import FakePaymentProvider
 from models.booking import Booking, BookingStatus
 from models.client import Client
@@ -89,9 +90,10 @@ async def pg():
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
     except _BAGLANTI_HATALARI as exc:
-        pytest.skip(
-            f"Postgres erişilemiyor ({exc.__class__.__name__}); docker compose ayakta mı?"
-        )
+        # Yerelde SKIP (docker compose kurmamış geliştirici bloklanmasın), ama
+        # CI_REQUIRE_SERVICES=1 iken HATA: Postgres servisi düşmüş bir CI koşusu
+        # "entegrasyon testleri geçti" diye okunamaz.
+        servis_yok("Postgres", exc)
     yield engine
     await engine.dispose()
 
@@ -296,41 +298,6 @@ async def factory(pg) -> MoneyFactory:
     yield f
     await f.cleanup()
 
-
-# ═══════════════ İP-3: yetki / kişisel veri / hesap güvenliği ═══════════════
-
-
-@pytest.fixture
-async def ip3(pg):
-    """Gerçek roller + gerçek ilişkiler fabrikası (bkz. `ip3_factory.py`)."""
-    from tests.integration.ip3_factory import IP3Fabrika
-
-    f = IP3Fabrika()
-    try:
-        yield f
-    finally:
-        await f.cleanup()
-
-
-@pytest.fixture
-async def http():
-    """GERÇEK FastAPI uygulaması — gerçek yetki çözümü + hata eşlemesi.
-
-    Servis fonksiyonunu doğrudan çağıran bir test HTTP yetki kanıtı DEĞİLDİR:
-    dependency zinciri (rol → onay durumu → izin), gövde doğrulaması ve
-    exception→status eşlemesi yalnız gerçek istekle görünür. Taşıyıcı
-    `httpx.ASGITransport` — uygulama testin event loop'unda koşar (asyncpg
-    bağlantıları loop'a bağlıdır).
-    """
-    import httpx
-
-    from main import app
-
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://ip3.test"
-    ) as c:
-        yield c
-
 # ═════════════ Tek kullanımlık test veritabanı + hijyen nöbetçisi ═════════════
 #
 # 30 Tem 2026'ya kadar bu testler geliştirme veritabanına (`ceyhandb`) karşı
@@ -361,6 +328,12 @@ _KRITIK_TABLOLAR = (
     "order_status_history",
     "order_returns",
     "order_return_items",
+    # F30 — paketleme. `package_scan_events` append-only'dir: sizan bir satır
+    # teardown'da SİLİNEMEZ, o yüzden nöbetçide olması şart (aksi hâlde iz
+    # tablosu sessizce ve geri dönülemez biçimde şişer).
+    "order_packages",
+    "order_package_items",
+    "package_scan_events",
     "clients",
     "admins",
     # Servisler audit yazabildiği için testler de yazar; korumasız bırakılmaz.
@@ -405,7 +378,10 @@ async def _test_veritabani():
             await conn.execute(text("SELECT 1"))
     except _BAGLANTI_HATALARI as exc:
         await bakim.dispose()
-        pytest.skip(f"Postgres bakım bağlantısı yok ({exc.__class__.__name__})")
+        # Session kapsamlı ve autouse: buradaki bir SKIP BÜTÜN entegrasyon
+        # paketini sessizce atlatır. CI'da bu, "gerçek Postgres'te doğrulandı"
+        # iddiasını kanıtsız bırakır — o yüzden CI_REQUIRE_SERVICES=1 iken kırar.
+        servis_yok("Postgres (bakım bağlantısı)", exc)
     except Exception as exc:  # noqa: BLE001
         # Yapılandırma hatası "altyapı yok" DEĞİLDİR. Session kapsamlı ve
         # autouse olduğu için buradaki bir SKIP bütün entegrasyon suite'ini
@@ -436,6 +412,18 @@ async def _test_veritabani():
                 f"test veritabani migrate edilemedi: {res.stdout} {res.stderr}"
             )
         from core.seed import seed_admin, seed_roles
+
+        # `seed_admin`, ADMIN_EMAIL/ADMIN_PASSWORD boşsa SESSİZCE hiçbir şey
+        # yapmaz. Bu iki ayarın varsayılanı `None` olduğundan (ve CI'da .env
+        # yoktur) paket, yönetici satırı bekleyen 157 testte "seed admin yok"
+        # ile toptan kırılıyordu — yerelde `.env`'i olan geliştiricide ise
+        # geçiyordu, yani sorun ancak CI'da görülecekti.
+        #
+        # Testin fikstürü bir dağıtım ayarına bağlı olmamalı: değer yoksa
+        # test değeri konur. Ayarlı bir ortam (yerel .env) ezilmez.
+        if not (settings.ADMIN_EMAIL and settings.ADMIN_PASSWORD):
+            settings.ADMIN_EMAIL = "ci-admin@test.local"
+            settings.ADMIN_PASSWORD = "ci-admin-parola"
 
         async with AsyncSessionLocal() as sess:
             await seed_roles(sess)
