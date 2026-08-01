@@ -104,24 +104,15 @@ class StubProvider(FakePaymentProvider):
     ``refund_gate`` verilirse refund çağrısı, event set edilene dek bekler — iki
     eşzamanlı transaction'ın "status okundu ama henüz yazılmadı" penceresinde
     buluşmasını DETERMİNİSTİK yapar.
-
-    ``refund_entered`` bunun ters yönüdür: kapıya GİRİLDİĞİ anda set edilir, yani
-    "iade faz-1'i commit'lendi ve akış sağlayıcıda asılı" olayını test tarafına
-    bildirir. Test bunu beklediğinde `asyncio.sleep(...)` ile "herhâlde oraya
-    varmıştır" tahmininde bulunmak zorunda kalmaz — ardışıklık ölçülür, tahmin
-    edilmez. Bir testte birden çok iade olabileceği için event `refund_calls`
-    sayacının yerine geçmez; "en az bir iade kapıya ulaştı" anlamındadır.
     """
 
     def __init__(self) -> None:
         self.refund_calls: list[tuple[str | None, Decimal]] = []
         self.refund_gate: asyncio.Event | None = None
-        self.refund_entered: asyncio.Event = asyncio.Event()
         self.refund_result: bool = True
 
     async def refund(self, *, provider_ref: str | None, amount: Decimal) -> bool:
         self.refund_calls.append((provider_ref, Decimal(str(amount))))
-        self.refund_entered.set()
         if self.refund_gate is not None:
             await self.refund_gate.wait()
         return self.refund_result
@@ -307,13 +298,6 @@ async def factory(pg) -> MoneyFactory:
     yield f
     await f.cleanup()
 
-
-# İP-1a ders para yolu fabrikası ve HTTP istemcisi. Fixture'lar tanımları
-# `ip1a_factory.py`'de durur ama pytest'in onları bulabilmesi için conftest
-# ad alanında olmaları gerekir. Test modüllerine tek tek import edilselerdi,
-# aynı adı test parametresi olarak da kullanmak F811 (gölgeleme) üretirdi.
-from tests.integration.ip1a_factory import ip1a, ip1a_http  # noqa: E402,F401
-
 # ═════════════ Tek kullanımlık test veritabanı + hijyen nöbetçisi ═════════════
 #
 # 30 Tem 2026'ya kadar bu testler geliştirme veritabanına (`ceyhandb`) karşı
@@ -344,6 +328,12 @@ _KRITIK_TABLOLAR = (
     "order_status_history",
     "order_returns",
     "order_return_items",
+    # F30 — paketleme. `package_scan_events` append-only'dir: sizan bir satır
+    # teardown'da SİLİNEMEZ, o yüzden nöbetçide olması şart (aksi hâlde iz
+    # tablosu sessizce ve geri dönülemez biçimde şişer).
+    "order_packages",
+    "order_package_items",
+    "package_scan_events",
     "clients",
     "admins",
     # Servisler audit yazabildiği için testler de yazar; korumasız bırakılmaz.
