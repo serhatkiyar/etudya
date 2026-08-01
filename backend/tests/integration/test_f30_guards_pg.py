@@ -299,6 +299,85 @@ async def test_P2C_geri_donen_paket_TURA_YENIDEN_EKLENEBILIR(fab):
     assert [d.order_id for d in tur.stops] == [oid]
 
 
+# ══════ Commit 4 asgari güvenlik guard'ı · elle "Hazır" ↔ paketleme ═════════
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("durum", ["OPEN", "RETURN_PENDING", "RETURNED"])
+async def test_C4_mark_prepared_ACIK_PAKETI_EZEMEZ(fab, durum):
+    """Elle "Hazır" butonu paketleme istasyonunu EZEMEZ.
+
+    Commit 4 paketleme istasyonunu HTTP'ye açtı; eski `mark_prepared` ucu ise
+    commit 5'e kadar duruyor (sözleşme §3.5/§8). O pencerede iki kapı birden
+    açıktır: yarım kalmış (`OPEN`), araçta bekleyen (`RETURN_PENDING`) ya da
+    henüz yeniden onaylanmamış (`RETURNED`) bir paket varken elle "hazır"
+    demek, **doğrulanmamış bir paketi `eligible_orders`'a sokmak** demektir.
+
+    Bu, denetim raporundaki "geçiş dönemi zimmetsiz gönderim boşluğu"nun
+    commit 4 tarafından canlı hâle getirilen ayağıdır ve asgari guard budur.
+    Boşluğun tamamı (uçların kaldırılması) commit 5'e aittir.
+    """
+    servis = _servis()
+    aid = await fab.admin()
+    kurye = await fab.kurye()
+
+    if durum == "OPEN":
+        oid, paket, _ean = await _acik_paket(fab, servis, aid)
+    else:
+        oid, paket, stop_id, _run = await _sahada_paket(fab, servis, aid, kurye)
+        async with AsyncSessionLocal() as s:
+            await delivery_service.fail_stop(
+                s, stop_id, reason="Kimse yoktu", reason_code="EVDE_YOK"
+            )
+        if durum == "RETURNED":
+            async with AsyncSessionLocal() as s:
+                await servis.return_in(s, paket.id, admin_id=aid)
+
+    # Ön koşullar: sipariş elle hazırlanmaya UYGUN (ödenmiş, fiziksel,
+    # bölge-içi) — 409'un başka bir kontrolden gelmediğinin kanıtı.
+    durum_o, odeme = await fab.siparis_durumu(oid)
+    assert (durum_o, odeme) == ("PAID", "PAID")
+    assert await fab.prepared_at(oid) is None
+
+    with pytest.raises(HTTPException) as hata:
+        async with AsyncSessionLocal() as s:
+            await delivery_service.mark_prepared(s, oid, prepared=True)
+    assert hata.value.status_code == 409
+    detay = str(hata.value.detail)
+    assert paket.code in detay and durum in detay, (
+        f"409 paket guard'ından gelmiyor: {detay}"
+    )
+    assert await fab.prepared_at(oid) is None, "hazır damgası yine de yazılmış"
+
+
+@pytest.mark.asyncio
+async def test_C4_mark_prepared_PAKETSIZ_SIPARISTE_calisir(fab):
+    """Ters prova: guard yalnız PAKETİ OLAN siparişi engellemeli.
+
+    F30 öncesinden gelen (paketi hiç olmayan) sipariş eski akışta hazırlanmaya
+    devam eder — koşulsuz dayatma commit 5'te, elle uçların kaldırılmasıyla
+    AYNI ANDA gelir. Aksi hâlde bu guard mevcut operasyonu kilitlerdi.
+    """
+    pid, _sku, _ean = await fab.barkodlu_urun(stock=10)
+    oid = await fab.fiziksel_siparis(kalemler=[(pid, 1)])
+    async with AsyncSessionLocal() as s:
+        await delivery_service.mark_prepared(s, oid, prepared=True)
+    assert await fab.prepared_at(oid) is not None
+
+
+@pytest.mark.asyncio
+async def test_C4_mark_prepared_TAMAMLANMIS_PAKETTE_calisir(fab):
+    """`PACKED` paket zaten doğrulanmıştır; elle damga onu bozmaz (no-op)."""
+    servis = _servis()
+    aid = await fab.admin()
+    oid, _paket, _ean = await _packed_paket(fab, servis, aid)
+    once = await fab.prepared_at(oid)
+    assert once is not None, "complete prepared_at damgalamadı"
+    async with AsyncSessionLocal() as s:
+        await delivery_service.mark_prepared(s, oid, prepared=True)
+    assert await fab.prepared_at(oid) == once, "elle damga paketleme damgasını ezdi"
+
+
 # ══════════════════ P2-D · undo_scan idempotency ════════════════════════════
 
 
@@ -430,6 +509,136 @@ async def test_P2D_TARAMA_ANAHTARI_GERI_ALMAYA_UYGULANAMAZ(fab):
     async with AsyncSessionLocal() as s:
         taze = await servis.get_package(s, paket.id)
     assert taze.items[0].scanned_qty == 1, "geri alma sessizce yutuldu"
+
+
+# ══════ Commit 4 denetimi · savepoint / tekrar dalı nöbetçisi ══════════════
+
+
+@pytest.mark.asyncio
+async def test_C5_TEKRAR_DALI_ADET_KALICI_KILMAZ(fab):
+    """Anahtarlı tekrar hiçbir adet değişikliğini KALICI kılmaz.
+
+    Commit 4 denetiminin "yanlış savepoint yorumu" bulgusunun nöbetçisi.
+    Denetim sırasında ortaya çıkan asıl gerçek şuydu: `_tarama_uygula`'daki
+    `IntegrityError` kurtarma dalı **hiç çalışmıyordu** (mutasyon provası:
+    oraya `commit` eklemek hiçbir testi kırmadı) — çünkü `Order` satır kilidi
+    eşzamanlı istekleri serileştiriyor ve ikincisi `_idem_tekrari` ön
+    kontrolünde yakalanıyor, INSERT'e hiç varmıyor. Test edilemeyen kurtarma
+    kodu koruma değil gürültü olduğundan kaldırıldı.
+
+    Geriye kalan ve GERÇEKTEN koruyan katman `_idem_tekrari` ön kontrolüdür;
+    burada ölçülen odur. Kaldırılırsa ikinci istek adedi artırmaya çalışır ve
+    `uq_package_scan_idem` ihlaliyle patlar — sessiz çift sayım imkânsızdır,
+    ama kullanıcı 409 yerine ham hata görür.
+    """
+    servis = _servis()
+    aid = await fab.admin()
+    _oid, paket, ean = await _acik_paket(fab, servis, aid, adet=2)
+
+    for _ in range(4):
+        async with AsyncSessionLocal() as s:
+            sonuc = await servis.scan(
+                s, paket.id, code=ean, admin_id=aid, idempotency_key="tek-anahtar"
+            )
+        assert sonuc.result == "OK"
+    assert sonuc.replayed is True
+    # Tekrar yanıtı hangi satırı işaret ettiğini KAYBETMEZ (P2 temizliği):
+    # ekran "hangi kalem okutuldu" bandını tekrar yanıtında da çizebilmeli.
+    assert sonuc.order_item_id == paket.items[0].order_item_id
+
+    async with AsyncSessionLocal() as s:
+        taze = await servis.get_package(s, paket.id)
+        olay = (
+            await s.execute(
+                text(
+                    "SELECT count(*) FROM package_scan_events "
+                    "WHERE package_id = :p AND event_type = 'SCAN'"
+                ),
+                {"p": paket.id},
+            )
+        ).scalar_one()
+    assert taze.items[0].scanned_qty == 1, "tekrar kazanılmamış adedi kalıcı kıldı"
+    assert olay == 1
+
+
+@pytest.mark.asyncio
+async def test_C5_mark_handed_over_TEKRARI_FALSE_DONER(fab):
+    """`mark_handed_over` **kendi** tekrar guard'ını taşır — doğrudan ölçülür.
+
+    `handover_scan` içindeki `if not ...` dalı o akıştan ulaşılamaz (erken
+    dönüş daha önce yakalar), ama fonksiyon public'tir ve commit 6/7'deki saha
+    ekranı ya da ileride bir toplu zimmet onu doğrudan çağırabilir. Guard
+    kaldırılırsa ikinci bir `HANDOVER` olayı yazılır.
+    """
+    servis = _servis()
+    aid = await fab.admin()
+    kurye = await fab.kurye()
+    _oid, paket, _stop, _run = await _sahada_paket(fab, servis, aid, kurye)
+
+    from models.packing import OrderPackage
+
+    async with AsyncSessionLocal() as s:
+        orm = await s.get(OrderPackage, paket.id)
+        ikinci = await servis.mark_handed_over(
+            s, orm, courier_id=kurye, actor=f"courier:{kurye}"
+        )
+        assert ikinci is False, "zaten zimmetli paket ikinci kez zimmetlendi"
+        await s.rollback()
+
+    async with AsyncSessionLocal() as s:
+        adet = (
+            await s.execute(
+                text(
+                    "SELECT count(*) FROM package_scan_events "
+                    "WHERE package_id = :p AND event_type = 'HANDOVER'"
+                ),
+                {"p": paket.id},
+            )
+        ).scalar_one()
+    assert adet == 1
+
+
+@pytest.mark.asyncio
+async def test_C5_ADMIN_ZIMMETI_KURYEYI_TURDAN_DOLDURUR(fab):
+    """ADMIN kurye adına zimmetlerse `handed_to_courier_id` BOŞ KALMAZ.
+
+    Operatör kurye adına okutabilir (sözleşme §6). Kurye kimliği boş kalsaydı
+    geri dönüş kuyruğu "hangi kuryede" sorusunu cevaplayamazdı — TB-7'nin
+    engellemek istediği tam olarak budur.
+    """
+    servis = _servis()
+    aid = await fab.admin()
+    kurye = await fab.kurye()
+    run = await fab.tur(courier_id=kurye)
+    oid, paket, _ean = await _packed_paket(fab, servis, aid)
+    async with AsyncSessionLocal() as s:
+        await delivery_service.add_stops(s, run, [oid])
+
+    async with AsyncSessionLocal() as s:
+        gorunum = await delivery_service.handover_scan(
+            s, paket.qr_payload, courier_id=None, actor=f"admin:{aid}",
+            actor_role=1, actor_id=aid,
+        )
+    assert gorunum.handed_to_courier_id == kurye, "admin zimmetinde kurye kaybolmuş"
+    assert f"admin:{aid}" == gorunum.handed_over_by_actor
+
+    async with AsyncSessionLocal() as s:
+        kuyruk = {k.package_id: k for k in await servis.return_queue(s)}
+    assert paket.id not in kuyruk   # henüz geri beklenmiyor
+    async with AsyncSessionLocal() as s:
+        await delivery_service.start_run(s, run)
+        stop_id = (
+            await s.execute(
+                text("SELECT id FROM delivery_stops WHERE order_id = :o"), {"o": oid}
+            )
+        ).scalar_one()
+    async with AsyncSessionLocal() as s:
+        await delivery_service.fail_stop(
+            s, stop_id, reason="Kimse yoktu", reason_code="EVDE_YOK"
+        )
+    async with AsyncSessionLocal() as s:
+        kuyruk = {k.package_id: k for k in await servis.return_queue(s)}
+    assert kuyruk[paket.id].courier_id == kurye, "geri dönüş kuyruğunda kurye yok"
 
 
 # ══════════════════ P2-F · repack STALE ═════════════════════════════════════
