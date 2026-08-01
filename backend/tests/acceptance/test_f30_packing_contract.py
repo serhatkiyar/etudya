@@ -621,3 +621,175 @@ def test_prepared_at_YAZICILARI_SINIRLI():
                 assert h.attr not in ("prepared_at", "prepared_by"), (
                     "delivery_service hâlâ prepared_at yazıyor"
                 )
+
+
+#: `prepared_at` / `prepared_by`'a yazabilen TEK fonksiyonlar (sözleşme §3.5).
+#: `(modül, fonksiyon)` — modül düzeyinde ya da başka bir fonksiyonda yazmak
+#: yasaktır.
+PREPARED_AT_ALLOWLIST: frozenset[tuple[str, str]] = frozenset(
+    {
+        # Yazanlar: doğrulanmış paket → sipariş hazır.
+        ("services/packing_service.py", "complete"),
+        ("services/packing_service.py", "repack"),
+        # Sıfırlayanlar: paket çözüldü / kuryeden döndü ama yeniden dağıtıma
+        # ONAYLANMADI / sipariş terminal oldu / teslim denemesi başarısız.
+        ("services/packing_service.py", "void"),
+        ("services/packing_service.py", "return_in"),
+        ("services/packing_events.py", "on_order_terminal"),
+        ("services/order_service.py", "roll_promise_after_failed_attempt"),
+    }
+)
+
+#: Taranan üretim ağacı. `tests/` ve `migrations/` dışarıdadır: fikstürler
+#: satırı INSERT sırasında kurucu argümanıyla yazar, bu bir yazıcı DEĞİLDİR.
+_URETIM_DIZINLERI = ("services", "api", "core", "scripts")
+
+
+def _prepared_at_yazicilari() -> set[tuple[str, str]]:
+    """Üretim ağacındaki BÜTÜN `x.prepared_at = ...` / `x.prepared_by = ...`
+    atamalarını `(dosya, kapsayan fonksiyon)` olarak toplar.
+
+    AST okunur: yorum, docstring ve metin eşleşmesi testi kandıramaz. Kapsayan
+    fonksiyon `ast.walk` ile değil **gövde ağacında yürüyerek** bulunur, yani
+    "en yakın fonksiyon" doğru saptanır.
+    """
+    bulunan: set[tuple[str, str]] = set()
+
+    def _gez(dugum, dosya: str, fonksiyon: str) -> None:
+        for cocuk in ast.iter_child_nodes(dugum):
+            ad = fonksiyon
+            if isinstance(cocuk, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                ad = cocuk.name
+            hedefler: list = []
+            if isinstance(cocuk, ast.Assign):
+                hedefler = list(cocuk.targets)
+            elif isinstance(cocuk, (ast.AugAssign, ast.AnnAssign)):
+                hedefler = [cocuk.target]
+            for h in hedefler:
+                if isinstance(h, ast.Attribute) and h.attr in (
+                    "prepared_at",
+                    "prepared_by",
+                ):
+                    bulunan.add((dosya, ad))
+            _gez(cocuk, dosya, ad)
+
+    for dizin in _URETIM_DIZINLERI:
+        kok = BACKEND / dizin
+        if not kok.exists():
+            continue
+        for yol in kok.rglob("*.py"):
+            rel = yol.relative_to(BACKEND).as_posix()
+            _gez(ast.parse(yol.read_text(encoding="utf-8")), rel, "<modül>")
+    return bulunan
+
+
+def test_prepared_at_YAZICILARI_ALLOWLISTTE():
+    """Üretimde `prepared_at`'e yazan HER yer sözleşmedeki listede olmalı.
+
+    Bu, F30'un kapanış nöbetçisidir. Boşluk G1'in tamamı "hazır" damgasının
+    kalem kalem doğrulanmamış bir paketten doğabilmesiydi; damganın kaynağı
+    tek bir yerde sayılı DEĞİLSE kural bir sonraki özellikte sessizce delinir.
+
+    Yeni bir yazıcı eklemek bu testi kırar ve yazarı sözleşmeyi güncellemeye
+    (ya da vazgeçmeye) zorlar — istenen tam olarak budur.
+    """
+    bulunan = _prepared_at_yazicilari()
+    fazla = bulunan - PREPARED_AT_ALLOWLIST
+    assert not fazla, (
+        "sözleşme dışı `prepared_at` yazıcısı: "
+        + ", ".join(f"{d}::{f}" for d, f in sorted(fazla))
+    )
+    # Ters yön: listede olup KOD'da olmayan bir giriş, listenin bayatladığını
+    # gösterir (ör. fonksiyon yeniden adlandırıldı ve nöbetçi körleşti).
+    eksik = PREPARED_AT_ALLOWLIST - bulunan
+    assert not eksik, (
+        "allowlist bayat — bu yazıcılar artık yok: "
+        + ", ".join(f"{d}::{f}" for d, f in sorted(eksik))
+    )
+
+
+def test_mark_prepared_KALDIRILDI():
+    """Elle hazırlama İŞ MANTIĞI da silindi — yalnız uçlar değil.
+
+    Uçları kaldırıp servis fonksiyonunu bırakmak, bir sonraki router'ın onu
+    yeniden yayımlamasını bir satırlık iş hâline getirirdi. Fonksiyon adı
+    üretim ağacının hiçbir yerinde tanımlı olmamalı.
+    """
+    for rel in ("services/delivery_service.py", "api/routers/delivery.py"):
+        agac = _agac(rel)
+        adlar = {
+            d.name
+            for d in ast.walk(agac)
+            if isinstance(d, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+        yasak = adlar & {"mark_prepared", "unmark_prepared", "unprepare_order"}
+        assert not yasak, f"{rel}: elle hazırlama yolu geri gelmiş: {sorted(yasak)}"
+
+
+def test_VOID_YETKI_DOGRULAYICISI_ZORUNLU():
+    """`packing_service.void` `izin_dogrula`yı **zorunlu** parametre olarak ister.
+
+    Commit 5 denetiminin bulgusu: parametrenin varsayılanı `None`'dı ve `None`
+    geldiğinde hiçbir yetki kontrolü yapılmıyordu. Yani `void`, servis
+    düzeyinde **fail-open**'dı: ileride eklenecek ikinci bir router ya da arka
+    plan işi parametreyi geçirmeyi unuttuğunda `PACKED` bir paketi
+    `packing.manage` OLMADAN çözebilir ve bunu kıran hiçbir şey olmazdı.
+
+    Zorunlu hâle getirmek, atlamayı **görünür** kılar: atlamak isteyen çağıran
+    `izin_dogrula=izin_zaten_dogrulandi` yazmak zorundadır ve o ad okunduğu an
+    "burada yetki kontrolü yok" der.
+    """
+    import inspect
+
+    from services import packing_service
+
+    imza = inspect.signature(packing_service.void)
+    p = imza.parameters.get("izin_dogrula")
+    assert p is not None, "izin_dogrula parametresi kaldırılmış"
+    assert p.kind is inspect.Parameter.KEYWORD_ONLY
+    assert p.default is inspect.Parameter.empty, (
+        "izin_dogrula varsayılan değer taşıyor — atlanması sessizleşir "
+        "(fail-open); zorunlu kalmalı"
+    )
+
+
+def test_DENEME_TAVANI_KURALI_AYNI():
+    """`packing_service._deneme_hakki_var` ↔ `delivery_service._within_attempt_cap`.
+
+    İkisi aynı üç-deneme kuralını yazar ve **kopya olmaları zorunludur**:
+    sözleşme §3.7 `packing_service`in `delivery_service`i import etmesini
+    yasaklar (döngü sınırı). Kopya olduğu için ayrışabilirler — bu test
+    ayrışmayı yakalar: aynı ayar altında ürettikleri SQL metni birebir aynı
+    olmalı.
+    """
+    from services import delivery_service, packing_service
+
+    a = str(packing_service._deneme_hakki_var())
+    b = str(delivery_service._within_attempt_cap())
+    assert a == b, f"deneme tavanı kuralı ayrışmış:\n  packing : {a}\n  delivery: {b}"
+
+
+def test_add_stops_KILIT_SIRASI_kanonik():
+    """`add_stops` kanonik sırada kilitler: Order → OrderPackage (→ DeliveryStop).
+
+    Commit 5 denetiminin P1 bulgusu: bu fonksiyon **hiçbir satır kilidi
+    almıyordu** — siparişi ve paketi kilitsiz okuyup karar veriyor, sonra
+    durağı yazıyordu. `packing_service.void` ile yarışta çözülmüş paketli bir
+    `PENDING` durak doğuruyor ve hem turu hem siparişi kilitliyordu.
+
+    ⚠️ Bu **düşük güçlü** bir yapısal testtir (kök `CLAUDE.md` §C) ve bilinçli
+    olarak öyle bırakılmıştır: kilidin yokluğunu kanıtlayacak davranış testi,
+    iki transaction'ın araya girmesini zamanlamayla zorlamak zorunda kalırdı ve
+    kırılgan olurdu. Davranış tarafında ölçülen şey **sonuç invariant'ıdır**
+    (`test_f30_packing_race_pg.py::test_ES_ZAMANLI_void_ile_add_stops_BAYAT_DURAK_BIRAKMAZ`:
+    paket VOID ise bekleyen durak KALMAZ). İkisi birlikte hem yapıyı hem
+    sonucu korur.
+    """
+    from tests.acceptance.lock_contract import canonical_violations, observed_lock_models
+
+    dugum = _dugum(_agac("services/delivery_service.py"), "add_stops")
+    assert dugum is not None
+    modeller = [m for m, _ln in observed_lock_models(dugum)]
+    assert "Order" in modeller, "add_stops siparişi FOR UPDATE ile almıyor"
+    assert "OrderPackage" in modeller, "add_stops paketi kilitsiz okuyor"
+    assert not canonical_violations(dugum)
