@@ -104,15 +104,24 @@ class StubProvider(FakePaymentProvider):
     ``refund_gate`` verilirse refund çağrısı, event set edilene dek bekler — iki
     eşzamanlı transaction'ın "status okundu ama henüz yazılmadı" penceresinde
     buluşmasını DETERMİNİSTİK yapar.
+
+    ``refund_entered`` bunun ters yönüdür: kapıya GİRİLDİĞİ anda set edilir, yani
+    "iade faz-1'i commit'lendi ve akış sağlayıcıda asılı" olayını test tarafına
+    bildirir. Test bunu beklediğinde `asyncio.sleep(...)` ile "herhâlde oraya
+    varmıştır" tahmininde bulunmak zorunda kalmaz — ardışıklık ölçülür, tahmin
+    edilmez. Bir testte birden çok iade olabileceği için event `refund_calls`
+    sayacının yerine geçmez; "en az bir iade kapıya ulaştı" anlamındadır.
     """
 
     def __init__(self) -> None:
         self.refund_calls: list[tuple[str | None, Decimal]] = []
         self.refund_gate: asyncio.Event | None = None
+        self.refund_entered: asyncio.Event = asyncio.Event()
         self.refund_result: bool = True
 
     async def refund(self, *, provider_ref: str | None, amount: Decimal) -> bool:
         self.refund_calls.append((provider_ref, Decimal(str(amount))))
+        self.refund_entered.set()
         if self.refund_gate is not None:
             await self.refund_gate.wait()
         return self.refund_result
@@ -299,39 +308,11 @@ async def factory(pg) -> MoneyFactory:
     await f.cleanup()
 
 
-# ═══════════════ İP-3: yetki / kişisel veri / hesap güvenliği ═══════════════
-
-
-@pytest.fixture
-async def ip3(pg):
-    """Gerçek roller + gerçek ilişkiler fabrikası (bkz. `ip3_factory.py`)."""
-    from tests.integration.ip3_factory import IP3Fabrika
-
-    f = IP3Fabrika()
-    try:
-        yield f
-    finally:
-        await f.cleanup()
-
-
-@pytest.fixture
-async def http():
-    """GERÇEK FastAPI uygulaması — gerçek yetki çözümü + hata eşlemesi.
-
-    Servis fonksiyonunu doğrudan çağıran bir test HTTP yetki kanıtı DEĞİLDİR:
-    dependency zinciri (rol → onay durumu → izin), gövde doğrulaması ve
-    exception→status eşlemesi yalnız gerçek istekle görünür. Taşıyıcı
-    `httpx.ASGITransport` — uygulama testin event loop'unda koşar (asyncpg
-    bağlantıları loop'a bağlıdır).
-    """
-    import httpx
-
-    from main import app
-
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://ip3.test"
-    ) as c:
-        yield c
+# İP-1a ders para yolu fabrikası ve HTTP istemcisi. Fixture'lar tanımları
+# `ip1a_factory.py`'de durur ama pytest'in onları bulabilmesi için conftest
+# ad alanında olmaları gerekir. Test modüllerine tek tek import edilselerdi,
+# aynı adı test parametresi olarak da kullanmak F811 (gölgeleme) üretirdi.
+from tests.integration.ip1a_factory import ip1a, ip1a_http  # noqa: E402,F401
 
 # ═════════════ Tek kullanımlık test veritabanı + hijyen nöbetçisi ═════════════
 #

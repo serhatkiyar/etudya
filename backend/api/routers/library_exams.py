@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import (
     CurrentUser,
-    get_current_active_operator,
     require_roles,
     require_roles_or_admin_permission,
     user_rate_limit,
@@ -76,21 +75,13 @@ _pay_limit = user_rate_limit(
 )
 
 
-def _assert_can_manage(
-    user: CurrentUser, library_id: int, *, not_found_detail: str = "Kütüphane bulunamadı"
-) -> None:
-    """Yalnız admin ya da o kütüphanenin operatörü oturum yönetebilir.
-
-    Yabancı tenant 403 değil **404** alır (İP-3 §1b.4): var olan yabancı kaynak
-    ile hiç olmayan kaynak aynı yanıtı verir — operatör id tarayarak "bu oturum
-    var mı" sorusunu cevaplayamaz. `not_found_detail` kaynağa göre seçilir ki
-    gövde de olmayan-kaynak yanıtıyla birebir aynı kalsın.
-    """
+def _assert_can_manage(user: CurrentUser, library_id: int) -> None:
+    """Yalnız admin ya da o kütüphanenin operatörü oturum yönetebilir."""
     if isinstance(user, Admin):
         return
     if isinstance(user, LibraryOperator) and user.library_id == library_id:
         return
-    raise HTTPException(status.HTTP_404_NOT_FOUND, not_found_detail)
+    raise HTTPException(status.HTTP_403_FORBIDDEN, "Bu kütüphanede yetkin yok")
 
 
 async def _get_session_or_404(db: AsyncSession, session_id: int) -> LibraryExamSession:
@@ -114,34 +105,18 @@ async def list_public_sessions(
 # ── Yönetim: admin veya kütüphane operatörü ──────────────────────────────────────
 
 
-#: Onaya bağlı yönetim yüzeyleri: ortak ACTIVE kapısı (İP-3 §1b). Kapı endpoint
-#: gövdesinden ÖNCE çalışır — onaysız operatör var olmayan kaynağa istekte bile
-#: 403 alır; ADMIN olduğu gibi geçer (izin kararı rotanın kendi dependency'sinde).
-_active_gate = [Depends(get_current_active_operator)]
-
-
-@router.get(
-    "/exam-sessions/manage",
-    response_model=list[ExamSessionOut],
-    dependencies=_active_gate,
-)
+@router.get("/exam-sessions/manage", response_model=list[ExamSessionOut])
 async def list_sessions_manage(
     library_id: int = Query(...),
     user: CurrentUser = Depends(require_roles_or_admin_permission("libraries.manage", RoleType.LIBRARY_OPERATOR)),
     db: AsyncSession = Depends(get_db),
 ):
     _assert_can_manage(user, library_id)
-    # Cevap anahtarı yalnız ADMIN'e (İP-3 §2) — izin kapısı rota dependency'sinde.
-    return await library_exam_service.list_library_sessions_admin(
-        db, library_id, include_answer_key=isinstance(user, Admin)
-    )
+    return await library_exam_service.list_library_sessions_admin(db, library_id)
 
 
 @router.post(
-    "/exam-sessions",
-    response_model=ExamSessionOut,
-    status_code=status.HTTP_201_CREATED,
-    dependencies=_active_gate,
+    "/exam-sessions", response_model=ExamSessionOut, status_code=status.HTTP_201_CREATED
 )
 async def create_session(
     library_id: int = Query(...),
@@ -150,16 +125,10 @@ async def create_session(
     db: AsyncSession = Depends(get_db),
 ):
     _assert_can_manage(user, library_id)
-    return await library_exam_service.create_session(
-        db, library_id, payload, include_answer_key=isinstance(user, Admin)
-    )
+    return await library_exam_service.create_session(db, library_id, payload)
 
 
-@router.patch(
-    "/exam-sessions/{session_id}",
-    response_model=ExamSessionOut,
-    dependencies=_active_gate,
-)
+@router.patch("/exam-sessions/{session_id}", response_model=ExamSessionOut)
 async def update_session(
     session_id: int,
     payload: ExamSessionUpdate,
@@ -167,50 +136,36 @@ async def update_session(
     db: AsyncSession = Depends(get_db),
 ):
     s = await _get_session_or_404(db, session_id)
-    _assert_can_manage(user, s.library_id, not_found_detail="Oturum bulunamadı")
-    return await library_exam_service.update_session(
-        db, session_id, payload, include_answer_key=isinstance(user, Admin)
-    )
+    _assert_can_manage(user, s.library_id)
+    return await library_exam_service.update_session(db, session_id, payload)
 
 
-@router.post(
-    "/exam-sessions/{session_id}/cancel",
-    response_model=ExamSessionOut,
-    dependencies=_active_gate,
-)
+@router.post("/exam-sessions/{session_id}/cancel", response_model=ExamSessionOut)
 async def cancel_session(
     session_id: int,
     user: CurrentUser = Depends(require_roles_or_admin_permission("libraries.manage", RoleType.LIBRARY_OPERATOR)),
     db: AsyncSession = Depends(get_db),
 ):
     s = await _get_session_or_404(db, session_id)
-    _assert_can_manage(user, s.library_id, not_found_detail="Oturum bulunamadı")
-    return await library_exam_service.cancel_session(
-        db, session_id, include_answer_key=isinstance(user, Admin)
-    )
+    _assert_can_manage(user, s.library_id)
+    return await library_exam_service.cancel_session(db, session_id)
 
 
-@router.get(
-    "/exam-sessions/{session_id}/roster",
-    response_model=list[RosterRow],
-    dependencies=_active_gate,
-)
+@router.get("/exam-sessions/{session_id}/roster", response_model=list[RosterRow])
 async def session_roster(
     session_id: int,
     user: CurrentUser = Depends(require_roles_or_admin_permission("libraries.manage", RoleType.LIBRARY_OPERATOR)),
     db: AsyncSession = Depends(get_db),
 ):
     s = await _get_session_or_404(db, session_id)
-    _assert_can_manage(user, s.library_id, not_found_detail="Oturum bulunamadı")
+    _assert_can_manage(user, s.library_id)
     return await library_exam_service.roster(db, session_id)
 
 
 # ── Sonuç girişi + yayınlama (admin / o kütüphanenin operatörü) ──────────────────
 
 
-@router.get(
-    "/exam-sessions/{session_id}/results/reference", dependencies=_active_gate
-)
+@router.get("/exam-sessions/{session_id}/results/reference")
 async def results_reference(
     session_id: int,
     user: CurrentUser = Depends(require_roles_or_admin_permission("libraries.manage", RoleType.LIBRARY_OPERATOR)),
@@ -219,7 +174,7 @@ async def results_reference(
     """Toplu karne yükleme için referans CSV'si (registration_id + öğrenci adı).
     Operatör her karne PDF'ini ilgili kayıt no ile adlandırır."""
     s = await _get_session_or_404(db, session_id)
-    _assert_can_manage(user, s.library_id, not_found_detail="Oturum bulunamadı")
+    _assert_can_manage(user, s.library_id)
     rows = await library_exam_service.roster(db, session_id)
     csv_text = library_exam_service.results_reference_csv(rows)
     return Response(
@@ -234,7 +189,6 @@ async def results_reference(
 @router.put(
     "/exam-sessions/{session_id}/results/{registration_id}/summary",
     response_model=RosterRow,
-    dependencies=_active_gate,
 )
 async def set_result_summary(
     session_id: int,
@@ -245,7 +199,7 @@ async def set_result_summary(
 ):
     """Opsiyonel hızlı özet: toplam net + sıralama (karne başlığından)."""
     s = await _get_session_or_404(db, session_id)
-    _assert_can_manage(user, s.library_id, not_found_detail="Oturum bulunamadı")
+    _assert_can_manage(user, s.library_id)
     user_id, role_id = _entered_by(user)
     return await library_exam_service.set_result_summary(
         db, session_id, registration_id, payload, user_id=user_id, role_id=role_id
@@ -255,7 +209,6 @@ async def set_result_summary(
 @router.post(
     "/exam-sessions/{session_id}/results/{registration_id}/document",
     response_model=RosterRow,
-    dependencies=_active_gate,
 )
 async def upload_result_document(
     session_id: int,
@@ -266,7 +219,7 @@ async def upload_result_document(
 ):
     """Bir öğrencinin bireysel karnesini (PDF/görsel) yükler — birincil sonuç."""
     s = await _get_session_or_404(db, session_id)
-    _assert_can_manage(user, s.library_id, not_found_detail="Oturum bulunamadı")
+    _assert_can_manage(user, s.library_id)
     data = await _read_doc(file)
     user_id, role_id = _entered_by(user)
     return await library_exam_service.set_result_document(
@@ -281,11 +234,7 @@ async def upload_result_document(
     )
 
 
-@router.post(
-    "/exam-sessions/{session_id}/results/bulk",
-    response_model=BulkDocumentOut,
-    dependencies=_active_gate,
-)
+@router.post("/exam-sessions/{session_id}/results/bulk", response_model=BulkDocumentOut)
 async def bulk_upload_documents(
     session_id: int,
     files: list[UploadFile] = File(...),
@@ -294,7 +243,7 @@ async def bulk_upload_documents(
 ):
     """Toplu karne yükleme — her dosya adının başındaki kayıt no ile eşlenir."""
     s = await _get_session_or_404(db, session_id)
-    _assert_can_manage(user, s.library_id, not_found_detail="Oturum bulunamadı")
+    _assert_can_manage(user, s.library_id)
     if not files:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "En az bir dosya seçin.")
     payload: list[tuple[str | None, str | None, bytes]] = []
@@ -306,26 +255,18 @@ async def bulk_upload_documents(
     )
 
 
-@router.post(
-    "/exam-sessions/{session_id}/results/publish",
-    response_model=PublishResultsOut,
-    dependencies=_active_gate,
-)
+@router.post("/exam-sessions/{session_id}/results/publish", response_model=PublishResultsOut)
 async def publish_results(
     session_id: int,
     user: CurrentUser = Depends(require_roles_or_admin_permission("libraries.manage", RoleType.LIBRARY_OPERATOR)),
     db: AsyncSession = Depends(get_db),
 ):
     s = await _get_session_or_404(db, session_id)
-    _assert_can_manage(user, s.library_id, not_found_detail="Oturum bulunamadı")
+    _assert_can_manage(user, s.library_id)
     return await library_exam_service.publish_results(db, session_id)
 
 
-@router.post(
-    "/exam-sessions/{session_id}/answer-key",
-    response_model=ExamSessionOut,
-    dependencies=_active_gate,
-)
+@router.post("/exam-sessions/{session_id}/answer-key", response_model=ExamSessionOut)
 async def upload_session_answer_key(
     session_id: int,
     file: UploadFile = File(...),
@@ -333,7 +274,7 @@ async def upload_session_answer_key(
     db: AsyncSession = Depends(get_db),
 ):
     s = await _get_session_or_404(db, session_id)
-    _assert_can_manage(user, s.library_id, not_found_detail="Oturum bulunamadı")
+    _assert_can_manage(user, s.library_id)
     data = await _read_doc(file)
     return await library_exam_service.set_session_answer_key(
         db,
@@ -341,7 +282,6 @@ async def upload_session_answer_key(
         file_bytes=data,
         original_name=file.filename,
         content_type=file.content_type,
-        include_answer_key=isinstance(user, Admin),
     )
 
 
@@ -409,11 +349,7 @@ async def my_registrations(
 # ── Operatör: QR doğrulama ───────────────────────────────────────────────────────
 
 
-@router.post(
-    "/exam-attendance/verify",
-    response_model=AttendanceResult,
-    dependencies=_active_gate,
-)
+@router.post("/exam-attendance/verify", response_model=AttendanceResult)
 async def verify_attendance(
     payload: QRVerifyIn,
     operator: LibraryOperator = Depends(require_roles(RoleType.LIBRARY_OPERATOR)),
@@ -428,9 +364,7 @@ async def verify_attendance(
 
 
 @router.post(
-    "/exam-registrations/{registration_id}/attend",
-    response_model=AttendanceResult,
-    dependencies=_active_gate,
+    "/exam-registrations/{registration_id}/attend", response_model=AttendanceResult
 )
 async def attend_by_registration(
     registration_id: int,
