@@ -108,15 +108,31 @@ class StubProvider(FakePaymentProvider):
     ``refund_gate`` verilirse refund çağrısı, event set edilene dek bekler — iki
     eşzamanlı transaction'ın "status okundu ama henüz yazılmadı" penceresinde
     buluşmasını DETERMİNİSTİK yapar.
+
+    ``refund_entered`` bunun ters yönüdür: kapıya GİRİLDİĞİ anda set edilir, yani
+    "iade faz-1'i commit'lendi ve akış sağlayıcıda asılı" olayını test tarafına
+    bildirir. Test bunu beklediğinde `asyncio.sleep(...)` ile "herhâlde oraya
+    varmıştır" tahmininde bulunmak zorunda kalmaz — ardışıklık ölçülür, tahmin
+    edilmez (zamanlamaya bahis oynanmaz). Bir testte birden çok iade
+    olabileceği için event `refund_calls` sayacının yerine geçmez; "en az bir
+    iade kapıya ulaştı" anlamındadır.
+
+    Beklerken **süre koyun**: kapıyı açacak yol bozulduğunda (ör. iade çağrısı
+    hiç yapılmadığında) çıplak `await provider.refund_entered.wait()` testi
+    kırmızıya değil sonsuz beklemeye çevirir. İP-1a yarış dosyası bu yüzden
+    sonlu bariyerden geçer (`test_ip1a_races_pg.py::_event_bekle`); yeni test
+    yazarken aynı deseni kullanın.
     """
 
     def __init__(self) -> None:
         self.refund_calls: list[tuple[str | None, Decimal]] = []
         self.refund_gate: asyncio.Event | None = None
+        self.refund_entered: asyncio.Event = asyncio.Event()
         self.refund_result: bool = True
 
     async def refund(self, *, provider_ref: str | None, amount: Decimal) -> bool:
         self.refund_calls.append((provider_ref, Decimal(str(amount))))
+        self.refund_entered.set()
         if self.refund_gate is not None:
             await self.refund_gate.wait()
         return self.refund_result
@@ -301,6 +317,13 @@ async def factory(pg) -> MoneyFactory:
     f = MoneyFactory()
     yield f
     await f.cleanup()
+
+
+# İP-1a ders para yolu fabrikası ve HTTP istemcisi. Fixture'lar tanımları
+# `ip1a_factory.py`'de durur ama pytest'in onları bulabilmesi için conftest
+# ad alanında olmaları gerekir. Test modüllerine tek tek import edilselerdi,
+# aynı adı test parametresi olarak da kullanmak F811 (gölgeleme) üretirdi.
+from tests.integration.ip1a_factory import ip1a, ip1a_http  # noqa: E402,F401
 
 # ═════════════ Tek kullanımlık test veritabanı + hijyen nöbetçisi ═════════════
 #
