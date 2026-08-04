@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from sqlalchemy import Boolean, ForeignKey, Index, String, text
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from core.database import Base
 from models.mixins import (
-    AuthVersionMixin,
     EmailVerificationMixin,
     LastSeenMixin,
     NameMixin,
@@ -21,7 +20,6 @@ class CourierAccount(
     SoftDeleteMixin,
     LastSeenMixin,
     EmailVerificationMixin,
-    AuthVersionMixin,
 ):
     """Kurye giriş hesabı (role_id=5) — LibraryOperator deseninin birebiri.
 
@@ -29,8 +27,9 @@ class CourierAccount(
     (isim/foto/plaka) operasyon kimliğidir, bu tablo yalnız girişi taşır ve
     ``courier_id`` ile profile bağlanır. Admin oluşturur (self-servis yok).
 
-    ``auth_version`` artık ortak mixin'den gelir (İP-3 §6: bütün rollerde
-    denetlenir); kurye burada öncü olmuştu, istisna olmaktan çıktı.
+    ``auth_version``: hesap kapatma/şifre sıfırlama bunu artırır; kurye access
+    token'ı bu sürümü claim olarak taşır — eşleşmeyen token ANINDA ölür (yalnız
+    refresh değil; kurye işten ayrılınca telefonundaki oturum da kapanır).
     """
 
     __tablename__ = "courier_accounts"
@@ -46,6 +45,9 @@ class CourierAccount(
     )
     courier_id: Mapped[int] = mapped_column(
         ForeignKey("couriers.id", ondelete="CASCADE"), nullable=False
+    )
+    auth_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("1")
     )
 
     courier: Mapped["Courier"] = relationship()
