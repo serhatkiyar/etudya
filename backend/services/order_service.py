@@ -439,6 +439,22 @@ async def create_order(
 
     total = (subtotal - discount + shipping).quantize(Decimal("0.01"))
 
+    # ── KDV kırılımı (İP-5) ──
+    # Sipariş anında hesaplanır ve SAKLANIR: ürünün oranı sonradan değişse bile
+    # fatura sipariş anındaki oranla kesilmelidir. Kargonun oranı ayardan gelir
+    # ve ayarlanmamışsa hesaplanmaz — sessizce %0 yazmak, mevzuat kararı
+    # verilmeden kalıcı bir iddia kaydetmek olurdu (sözleşme §2, S-3).
+    kdv = tax.order_breakdown(
+        lines=lines,
+        discount=discount,
+        shipping_fee=shipping,
+        shipping_tax_rate=(
+            None
+            if settings.SHIPPING_TAX_RATE is None
+            else Decimal(str(settings.SHIPPING_TAX_RATE))
+        ),
+    )
+
     order = Order(
         client_id=client.id,
         status="PENDING",
@@ -451,6 +467,15 @@ async def create_order(
         total=total,
         currency=settings.PAYMENT_CURRENCY,
         has_physical=has_physical,
+        net_total=kdv.net_total,
+        tax_total=kdv.tax_total,
+        tax_breakdown=tax.breakdown_to_json(kdv.breakdown),
+        shipping_tax_rate=(
+            None
+            if settings.SHIPPING_TAX_RATE is None
+            else Decimal(str(settings.SHIPPING_TAX_RATE))
+        ),
+        shipping_tax_amount=kdv.shipping_tax,
     )
 
     if has_physical:
@@ -484,7 +509,7 @@ async def create_order(
             districts=settings.DELIVERY_ZONE_DISTRICTS,
         )
 
-    for ln in lines:
+    for ln, satir_vergisi in zip(lines, kdv.line_taxes, strict=True):
         order.items.append(
             OrderItem(
                 product_id=ln["product_id"],
@@ -497,10 +522,13 @@ async def create_order(
                 tutor_id=ln["tutor_id"],
                 # Fatura için vergi snapshot'ı (fiyat KDV dahildir; tax_amount
                 # o tutarın İÇİNDEKİ vergidir — bkz. services/tax.py).
+                #
+                # Değer `order_breakdown`'dan gelir, burada YENİDEN
+                # HESAPLANMAZ: eskiden `line_tax(unit_price, qty, rate)`
+                # çağrılıyordu ve kupon indirimini GÖRMÜYORDU — indirimli
+                # satışta bile liste fiyatının vergisi yazılıyordu.
                 tax_rate=ln.get("tax_rate") or Decimal("0"),
-                tax_amount=tax.line_tax(
-                    ln["unit_price"], ln["quantity"], ln.get("tax_rate") or Decimal("0")
-                ),
+                tax_amount=satir_vergisi,
                 digital_asset_key=ln["digital_asset_key"],
                 digital_asset_name=ln["digital_asset_name"],
             )
@@ -879,12 +907,44 @@ async def _out_of_stock_refund(
 ) -> None:
     """Ödeme alındı ama stok (kilit altında) yetersiz → tam iade + iptal.
 
-    Bu noktada henüz PAID'e geçilmedi: kupon tüketilmedi, stok düşülmedi — bu yüzden
-    geri-yükleme/kupon-serbest gerekmez, yalnız sağlayıcı iadesi + CANCELLED.
+    Bu noktada henüz PAID'e geçilmedi: kupon tüketilmedi, stok düşülmedi.
+
+    ## Merkezi para sözleşmesi (TB-15(a))
+
+    Bu yol eskiden İP-2a'nın üç bileşenini de ATLIYORDU ve üç zarar
+    üretiyordu:
+
+    1. `orders.refunded_amount` **0 kalıyordu** → `revenue_service` iade
+       sütununu bu kolondan okuduğu için oversell iadeleri ciro raporunda
+       hiç görünmüyordu.
+    2. `refund_reserved` hiç artmıyordu → iade tavanı (M1) bu yolda
+       uygulanmıyordu.
+    3. Sağlayıcı düşünce sipariş REFUNDING'de kalıyor, reconciler onu
+       **Order** olarak devralıp `settle_refunded_order` → `_restock`
+       çalıştırıyordu; oysa burada hiç `SALE` yazılmamıştır → **hiç
+       satılmamış mal için `SALE_CANCEL`** (hayali stok artışı).
+
+    Artık akış diğer iade yollarıyla AYNI: `reserve_refund` (tavan kapısı) →
+    `begin_refund` (niyet, commit) → `perform_refund` (sağlayıcı) →
+    `settle_refunded_order` (ortak telafi kuyruğu). (3) numaralı zarar ayrıca
+    `_restock`'un "defterde SALE yoksa geri yükleme yok" koşuluyla kapatıldı —
+    reconciler devralsa bile aynı koruma geçerlidir.
 
     İade yine iki fazlıdır (niyet önce commit edilir): tahsil edilmiş paranın
     iadesi süreç ölürse kaybolmamalı. Kaynak durum PAID değil PENDING/FAILED'dır.
     """
+    tutar = Decimal(str(order.total))
+    # Tavan kapısı: diğer iade yollarıyla aynı kapı. Bu yol siparişin TAMAMINI
+    # iade ettiği için rezervasyon normalde her zaman başarılıdır; başarısızsa
+    # aynı sipariş için uçuşta başka bir iade var demektir ve ikinci bir
+    # sağlayıcı çağrısı yapmak aşırı iade riskidir.
+    if not await reserve_refund(db, order, tutar):
+        logger.error(
+            "order %s: oversell iadesi için tavan rezerve edilemedi "
+            "(total=%s, rezerve=%s) — para hareketi yapılmadı, elle inceleyin",
+            order.id, order.total, order.refund_reserved,
+        )
+        return
     if not await escrow.begin_refund(
         db, order, escrow.ORDER_SPEC, from_statuses=["PENDING", "FAILED"]
     ):
@@ -895,18 +955,32 @@ async def _out_of_stock_refund(
         )
         return
     if not await escrow.perform_refund(db, order, escrow.ORDER_SPEC):
-        # REFUNDING'de bırakıldı; reconciler devralır. Sipariş yine iptal edilir.
+        # REFUNDING'de bırakıldı; reconciler devralır ve telafiyi O tamamlar
+        # (aynı `settle_refunded_order` kuyruğu). Sipariş yine iptal edilir.
         logger.error(
             "order %s: oversell iadesi sağlayıcıda tamamlanamadı — REFUNDING",
             order.id,
         )
-    await order_fsm.transition_order(
-        db,
-        order,
-        "CANCELLED",
-        changed_by="system:oversell",
-        reason="Stok yetersiz: " + ", ".join(shortages),
-    )
+        await order_fsm.transition_order(
+            db,
+            order,
+            "CANCELLED",
+            changed_by="system:oversell",
+            reason="Stok yetersiz: " + ", ".join(shortages),
+        )
+    else:
+        # Ortak telafi kuyruğu: `refunded_amount` (tek yazıcı M6), kupon
+        # serbest bırakma, stok geri yükleme ve terminal geçiş. Bu yolda kupon
+        # hiç sayılmadı ve stok hiç düşülmedi; ikisi de idempotent no-op olur.
+        await settle_refunded_order(
+            db,
+            order,
+            amount=tutar,
+            reason_code="ORDER_CANCELLED",
+            terminal_status="CANCELLED",
+            changed_by="system:oversell",
+            reason="Stok yetersiz: " + ", ".join(shortages),
+        )
     await notification_service.notify(
         db,
         user_id=order.client_id,
@@ -1457,15 +1531,36 @@ async def _restock(db: AsyncSession, order: Order, *, reason_code: str) -> None:
     geri_yuklenen = await stock_ledger.restored_quantity_by_order_item(
         db, [item.id for item in physical]
     )
+    # "Satılan" DEFTERDEN okunur, `order_items.quantity`'den DEĞİL (TB-15(a)).
+    #
+    # Kalem adedini satılmış saymak, siparişin PAID olduğu varsayımını taşır.
+    # Oversell iadesinde bu varsayım bozulur: sipariş hiç PAID olmadı, hiç
+    # `SALE` yazılmadı — ama `order_items` satırları var. Eski hâlde telafi
+    # kancası o adetler için `SALE_CANCEL` yazıyor ve HİÇ SATILMAMIŞ mal için
+    # stok artıyordu (hayali stok). Tavan kontrolü bunu göremez.
+    satilan_defterde = await stock_ledger.sold_quantity_by_order_item(
+        db, [item.id for item in physical]
+    )
     specs: list[dict] = []
     for item in physical:
-        kalan = int(item.quantity) - int(geri_yuklenen.get(item.id, 0))
+        satilan = int(satilan_defterde.get(item.id, 0))
+        if satilan <= 0:
+            # Bu kalem HİÇ satılmadı (SALE hareketi yok) → geri yüklenecek bir
+            # şey de yok. Sessiz geçmiyoruz: bu dal ancak anormal bir yolda
+            # (oversell iadesi, ödenmeden iptal) çalışır ve izi kalmalı.
+            logger.info(
+                "order %s kalem %s: defterde SALE yok — restock YAPILMADI "
+                "(hiç satılmamış mal için SALE_CANCEL yazılmaz)",
+                order.id, item.id,
+            )
+            continue
+        kalan = satilan - int(geri_yuklenen.get(item.id, 0))
         if kalan <= 0:
             # Bu kalem zaten (kısmen/tamamen iade yoluyla) geri yüklenmiş.
             logger.info(
                 "order %s kalem %s: geri yüklenecek adet kalmadı "
                 "(satılan %s, geri yüklenen %s)",
-                order.id, item.id, item.quantity, geri_yuklenen.get(item.id, 0),
+                order.id, item.id, satilan, geri_yuklenen.get(item.id, 0),
             )
             continue
         specs.append(
@@ -1483,9 +1578,9 @@ async def _restock(db: AsyncSession, order: Order, *, reason_code: str) -> None:
                 ),
                 "note": (
                     None
-                    if kalan == item.quantity
+                    if kalan == satilan
                     else (
-                        f"kısmi iade sonrası kalan: satılan {item.quantity}, "
+                        f"kısmi iade sonrası kalan: satılan {satilan}, "
                         f"önceden geri yüklenen {geri_yuklenen.get(item.id, 0)}"
                     )
                 ),
