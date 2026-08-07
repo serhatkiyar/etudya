@@ -16,8 +16,7 @@ from models.library import Library, LibraryStatus
 from models.payment import Payment, PaymentStatus
 from models.report import Report, ReportStatus
 from models.review import Review
-from core.stock_policy import stok_kovasi_yuklemi
-from models.store import Order, OrderReturn, OrderStatus, Product
+from models.store import Order, OrderReturn, OrderStatus, Product, ProductKind, ProductStatus
 from models.tutor import Tutor, TutorEducation, TutorStatus
 from schemas.admin import (
     AdminBookingOut,
@@ -165,14 +164,11 @@ async def get_dashboard(db: AsyncSession, *, range_name: str) -> AdminDashboardO
         _count_scalar(
             OrderReturn, OrderReturn.status == "PENDING", soft_delete=False
         ).label("pending_returns"),
-        # Sayaç ile kartın AÇTIĞI liste (`?stok=kritik`) tek bir yüklemi
-        # paylaşır: eşik de kapsam da `core.stock_policy`'de. Burada elle
-        # yazmak, ikisinin ayrı ayrı kaymasına izin verirdi — nitekim P1-1'de
-        # tam olarak bu oldu: sayaç `ACTIVE` filtreliyordu, liste
-        # filtrelemiyordu; kart 5 derken liste 7 kayıt gösteriyordu.
         _count_scalar(
             Product,
-            stok_kovasi_yuklemi("kritik"),
+            Product.kind == ProductKind.PHYSICAL,
+            Product.status == ProductStatus.ACTIVE,
+            Product.stock <= 5,
         ).label("low_stock_products"),
         _count_scalar(Library, Library.status == LibraryStatus.PENDING).label(
             "pending_libraries"
