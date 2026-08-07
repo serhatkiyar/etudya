@@ -16,15 +16,32 @@
 // Kanıt sınıfı: gerçek DOM + gerçek HTTP isteği. `EarningTransaction`
 // fixture'ı `backend/schemas/payment.py` alan adlarıyla birebirdir.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { configure, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/api/axios";
 import { useAuthStore } from "@/store/authStore";
 
 import type { AxiosRequestConfig } from "axios";
 import type { ComponentType } from "react";
+
+// ── Süre bütçesi ────────────────────────────────────────────────────────────
+//
+// Bu dosya gerçek sayfa ağaçlarını (DashboardShell + üst bar + hook'lar)
+// jsdom'da render eder; esbuild transform'u tek başına birkaç saniye sürer ve
+// projenin 5 sn'lik varsayılan test bütçesi paralel koşuda aşılıyor — ölçülen
+// davranış yüzünden DEĞİL, derleme süresi yüzünden.
+//
+// `vi.setConfig` YALNIZ bu dosyayı etkiler; `vitest.config.ts`'teki global
+// ayar (İP-12'nin dokunduğu yer) olduğu gibi kalır.
+vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
+
+// RTL'in kendi bekleme süresi (`findBy*`) test bütçesinden AYRIDIR ve
+// varsayılanı 1 sn'dir: yavaş bir koşuda sorgu daha patlamadan iddia
+// zamanaşımına uğrayıp "element yok" diyordu. Bekleme süresi uzatılıyor;
+// iddiaların kendisi değişmiyor.
+configure({ asyncUtilTimeout: 5_000 });
 
 /* ══════════════ Sahte sunucu ══════════════ */
 
@@ -97,10 +114,20 @@ function operatorOturumu() {
 
 const EKRAN = import.meta.glob(["./Balance.tsx"]);
 
-async function sar() {
+// Modül yüklemesi (Balance -> DashboardShell -> header/hook ağacı) tek seferlik
+// birkaç saniyelik bir maliyet. İlk testin içinde kalırsa o test, ölçtüğü
+// davranış yüzünden değil TRANSFORM süresi yüzünden 5 sn sınırına takılıyordu.
+// Yükleme buraya alındı: süre hiçbir testin bütçesine yazılmıyor ve vitest
+// timeout ayarına dokunmuyoruz (o ayar İP-12'nin işi).
+let Bilesen: ComponentType;
+
+beforeAll(async () => {
   const yukle = EKRAN["./Balance.tsx"];
   if (!yukle) throw new Error("HENÜZ YAZILMADI: src/pages/Balance.tsx");
-  const Bilesen = ((await yukle()) as { default: ComponentType }).default;
+  Bilesen = ((await yukle()) as { default: ComponentType }).default;
+});
+
+async function sar() {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
   });
@@ -137,7 +164,12 @@ function temelUclar(islemler: Yanit) {
   sunucu("/library-operators/me", {
     data: { id: OPERATOR_ID, email: "op@k.example.com", full_name: "Operatör Test", library_id: LIBRARY_ID, is_active: true, created_at: "2026-01-01T00:00:00Z", library_name: "Test Kütüphanesi" },
   });
-  sunucu("/libraries/12/earnings/transactions", islemler);
+  // DİKKAT sıra: `sunucu` rotaları unshift'ler (son kaydedilen önce eşleşir) ve
+  // eşleşme substring'dir. "/libraries/12/earnings" deseni
+  // "/libraries/12/earnings/transactions" yolunu da yakalar; bu yüzden ÖZEL
+  // olan sonra kaydedilir. (İlk yazımda ters sıradaydı: işlem dökümü isteği
+  // ÖZET yanıtını alıyor, ekran `transactions.map` üzerinde patlıyordu — node
+  // kırmızıydı ama yanlış sebeple.)
   sunucu("/libraries/12/earnings", {
     data: {
       currency: "TRY",
@@ -150,6 +182,7 @@ function temelUclar(islemler: Yanit) {
       refunded_total: "0.00",
     },
   });
+  sunucu("/libraries/12/earnings/transactions", islemler);
   sunucu("/libraries/admin/12/payout", { data: { payout_status: "ACTIVE", iban_masked: "TR** **** 1234" } });
   sunucu("/messages/unread-count", { data: { inbox: 0, sent: 0 } });
   sunucu("/notifications/unread-count", { data: { count: 0 } });
@@ -164,9 +197,9 @@ describe("E-1 · Bakiyem hatası 'işlem yok' diye okunmuyor", () => {
 
     await sar();
 
-    const uyari = await screen.findByTestId("islem-hata");
-    expect(uyari).toHaveAttribute("role", "alert");
-    expect(screen.queryByText(/Henüz bir işlem yok/i)).not.toBeInTheDocument();
+    const sarmal = await screen.findByTestId("islem-hata");
+    expect(within(sarmal).getByRole("alert")).toBeTruthy();
+    expect(screen.queryByText(/Henüz bir işlem yok/i)).toBeNull();
   });
 
   it("E-5 · boş liste ile hata FARKLI metin gösterir", async () => {
@@ -195,7 +228,7 @@ describe("K · 200 satır tavanı görünür", () => {
     await sar();
 
     const uyari = await screen.findByTestId("islem-tavan-uyarisi");
-    expect(uyari).toHaveTextContent(/200/);
+    expect(uyari.textContent ?? "").toMatch(/200/);
   });
 
   it("K-2 · tavana dayanmayan listede uyarı YOK", async () => {
@@ -205,7 +238,7 @@ describe("K · 200 satır tavanı görünür", () => {
     await sar();
 
     await screen.findByText(/İşlem Dökümü/i);
-    expect(screen.queryByTestId("islem-tavan-uyarisi")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("islem-tavan-uyarisi")).toBeNull();
   });
 });
 
@@ -218,9 +251,9 @@ describe("Y-6 · ödeme metni gerçeği söylüyor", () => {
 
     const aciklama = await screen.findByTestId("bakiye-odeme-aciklamasi");
     // Kurulu mekanizma: admin'in tuttuğu defter + banka havalesi.
-    expect(aciklama).toHaveTextContent(/havale/i);
+    expect(aciklama.textContent ?? "").toMatch(/havale/i);
     // Yanlış vaat: pazaryeri alt üye işyeri kurulmadan iyzico IBAN'a para geçmez.
-    expect(within(aciklama).queryByText(/iyzico/i)).not.toBeInTheDocument();
+    expect(within(aciklama).queryByText(/iyzico/i)).toBeNull();
     expect(aciklama.textContent ?? "").not.toMatch(/iyzico/i);
   });
 });
