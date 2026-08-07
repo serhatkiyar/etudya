@@ -169,9 +169,8 @@ export async function approveTutor(id: number): Promise<void> {
   await apiClient.post(`/admin/tutors/${id}/approve`);
 }
 
-/** Red gerekçesi ZORUNLUDUR (backend `TutorRejectIn`; denetim izine yazılır). */
-export async function rejectTutor(id: number, reason: string): Promise<void> {
-  await apiClient.post(`/admin/tutors/${id}/reject`, { reason });
+export async function rejectTutor(id: number): Promise<void> {
+  await apiClient.post(`/admin/tutors/${id}/reject`);
 }
 
 export async function suspendTutor(id: number): Promise<void> {
