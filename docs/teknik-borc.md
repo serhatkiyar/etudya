@@ -39,6 +39,63 @@ notunu bırakmak, yapılmış bir işi yapılmamış gibi anlatır).
      provası P9 conftest satırını sökünce T-1a kırılıyor. Detay:
      `docs/ip5-kdv-fatura-sozlesme.md` §8. -->
 
+<!-- Kapanma notu (İP-12 FAZ 0): **TB-23** ("Vitest 5000 ms varsayılan
+     timeout'unun marjı yok") KAPANDI ve dosyanın kendi kuralı gereği SİLİNDİ.
+     Onunla birlikte aynı kökün iki türev kaydı da silindi: **TB-19/9**
+     (`PackageLabel` flake'i) ve **TB-14/8** (`inventoryScreens` flake'i) —
+     TB-23'ün "sonraki adım" satırı bu birlikte kapanmayı zaten öngörüyordu.
+     Kapatan değişiklik: `frontend/vitest.config.ts` → `testTimeout: 9000`.
+     Değer ölçümle seçildi: boşta makinede `--testTimeout=60000` ile koşulan
+     tam suite her testin GERÇEK süresini verdi (en yavaş 2409 ms), ardından
+     yeni ayarla beş tam koşum yapıldı — **5/5 kez 74 dosya / 756 test** ve
+     en yavaş testin tepe değeri 2959 ms (her koşumda aynı test: TB-19/9'un
+     kaydettiği `PackageLabel` print CSS testi). 9000 ms o tepenin 3.04 katı.
+     TB-23'ün önerdiği 15000-20000 ms bilerek ALINMADI: 20000, en yavaş testin
+     8.3 katı olurdu ve 2.4 s'lik bir testin 15 s'ye çıkmasını — gerçek bir
+     performans regresyonunu — sessizce yutardı. Dört dosyanın da yeni bütçede
+     kullandığı pay: PackageLabel %33, packingScreens %25, inventoryScreens
+     %20, packingLabel %20 (eski 5000 ms'de bu %44-59'du; TB-23'ün "bütçenin
+     yarısını yiyor" tespiti). Ölçüm boşta makinede yapıldı — ölçümden önce
+     çalışan scraper/uvicorn/vite süreçleri durduruldu, çünkü yüklü makinede
+     ölçülen "en yavaş test" testi değil makine durumunu ölçer. Not: TB-23'ün
+     (2) numaralı sonraki adımı — "bu testlerin neden saniyeler sürdüğünü
+     ayrıca incelemek" — YAPILMADI ve kapsam dışıdır; bütçe gerçeğe
+     yaklaştırıldı, testler hızlandırılmadı. Eski atıflar:
+     `ip5-kdv-fatura-sozlesme.md:504` ve `:594` hâlâ [[TB-14]]/8'e işaret
+     ediyor (tarihsel kayıt, dokunulmadı — TB-3 kapanışındaki desenin aynısı;
+     o belge İP-5 turunun ölçümünü anlatıyor ve o tur bu düzeltmeden önceydi).
+     -->
+
+## TB-22 · İP-5 P2 listesi (KDV boru hattı + fatura ucu — sekiz kayıt, öncelik sırasıyla)
+
+| | |
+|---|---|
+| **Bulundu** | İP-5 (KDV kırılımı + fatura ucu) bağımsız audit'i, 7 Ağu 2026 — audit YEŞİL (`9529265` üzerinde dar teyitle), merge `6b67381` |
+| **Audit'in tek P1'i KAPANDI** | "Model ↔ migration sapması" — `aa404fe` (`fix(ip5): tax-health kismi indexini order modeline hizala`) ile giderildi. Merge sonrası **sıfırdan izole DB'de** doğrulandı: `alembic check` → `No new upgrade operations detected.` |
+| **Neden ertelendi** | Hiçbiri para kaybı, yetki açığı ya da ölü akış değil. Audit turunda kapsam dışı üretim koduna dokunmak, denetimden geçmiş kırmızı matrisi ve kabul sözleşmesini kaydırırdı |
+
+| # | Kayıt | Yer | Etki / sonraki adım |
+|---|---|---|---|
+| 1 | **TAM iade sonrası fatura HTTP'den ALINAMIYOR** | `backend/services/invoice_service.py:209` ↔ `:291` "refund" bloğu | Kapı `payment_status != "PAID"` ise 409 veriyor; tam iadede durum `REFUNDED` olduğu için uç faturayı hiç döndürmüyor. Sonuç: `:291`'deki iade bloğu **yalnız kısmi iadede** görülebiliyor. İade aritmetiği **doğru** (T-11 geçti) — yani kusur hesapta değil, erişimde. Müşteri tam iade almış bir siparişin belgesini indiremiyor. **Ürün kararı**: iade edilmiş siparişin faturası gösterilsin mi (muhasebe açısından genelde evet, iade satırıyla birlikte)? Karar verilirse kapıya `REFUNDED` eklenir |
+| 2 | **`reserve_refund` başarısızlığında sipariş SARKIYOR** | `backend/services/order_service.py:956-961` (`_out_of_stock_refund`) | Tavan rezerve edilemezse fonksiyon `logger.error` yazıp `return` ediyor: iade yok, iptal yok, müşteriye bildirim yok. `payment_status` `REFUNDING`'e geçmediği için **reconciler de devralmıyor** — sipariş hiçbir otomatik yolun görmediği bir boşlukta kalıyor ve tek iz bir log satırı. [[TB-20]]/4'ün (İP-4 kuyruğunda görünmeyen emanetler) mağaza tarafındaki kardeşi. **Testi yok**. Sonraki adım: ya siparişi `MANUAL_REVIEW`'a alıp operasyon kuyruğuna düşürmek, ya da bu dalın gerçekten ulaşılamaz olduğunu kanıtlamak |
+| 3 | **`products.tax_rate` hâlâ `server_default=text("0")`** | `backend/models/store.py:228` | P1-7'nin **kök nedeni** duruyor: Pydantic katmanını atlayan her yazıcı (betik, elle SQL, gelecekteki toplu içe aktarım) sessizce **%0 KDV** alır ve bu "hesaplandı, sıfır çıktı"dan ayırt edilemez. İP-5 aynı hatayı `orders` tarafında **tekrarlamamayı** bilinçli karar olarak yazdı (migration docstring'i) — ama ürün tarafındaki kaynağı temizlemedi. Sonraki adım: `server_default`'ı kaldırıp `nullable=True` yapmak (`0` ile "girilmedi" ayrılsın) + mevcut satırların oranını elle girmek (aşağıdaki ayar kaydına bakınız) |
+| 4 | **`useOrderInvoice`'ta `meta: { silentError: true }` yok** | `frontend/src/hooks/useStore.ts:112-119` ↔ `frontend/src/lib/queryClient.ts:19-25` | Hook'un **kendi docstring'i** 404 ve 409'u "BEKLENEN" ilan ediyor ve `retry: false` yapıyor; ama global yakalayıcının `IGNORED_STATUSES` kümesi `{401, 403, 404}` — **409 listede yok**. Sonuç: kırılımı olmayan bir siparişin faturasını açmak kullanıcıya hata toast'ı gösteriyor **ve Sentry'ye raporlanıyor** (gürültü). Konvansiyon zaten mevcut ve iki yerde kullanılıyor (`useDelivery.ts:215`, `useFeatureFlags.ts:25`). Sonraki adım: tek satır `meta: { silentError: true }` + toast'ın çıkmadığını gösteren DOM testi |
+| 5 | **`tax-health` sayacı kapının TÜM reddetme koşullarını kapsamıyor** | `backend/services/invoice_service.py:322-333` ↔ kapı `:214` | Sayaç SQL'i yalnız `tax_breakdown IS NULL` sayıyor; kapı ayrıca `tax_total is None` **veya** `net_total is None` ise de 409 veriyor (ve `not order.tax_breakdown` olduğu için **boş JSONB `{}`** de reddediliyor, ama `IS NULL` onu saymıyor). Yani "kaç siparişte fatura kesilemez" sorusunun cevabı **eksik sayılıyor**; sayaç sıfır görünürken uç reddetmeye devam edebilir. Bu, ayarların girilip girilmediğini izlemek için var olan bir sayaç — güven vermesi tam olarak yanlış yer. Sonraki adım: SQL'i kapının üç koşuluna birebir hizalamak + ikisinin aynı kümeyi verdiğini ölçen PG testi |
+| 6 | **Altı argümansız `quantize` — yuvarlama modu bağlam varsayılanına düşüyor** | `order_service.py:269, 286, 288, 370, 440` · `invoice_service.py:259` | Üsler veriliyor (`Decimal("0.01")`) ama `rounding=` verilmiyor → Decimal bağlamının varsayılanı **`ROUND_HALF_EVEN`** geçerli oluyor. Paket "tek standart HALF_UP" ilan ediyor; bu ilan **koda değil belgeye** yazılı kalıyor. **Bugün etkisiz** ve bu ölçüldü: `Numeric(10,2)` girdileri zaten iki basamaklı olduğu için 69.120 senaryoda sapma çıkmadı; çağrıların çoğu da `ac35055`'ten miras. Risk gelecekte: iki basamaktan uzun bir ara değer (ör. yeni bir indirim/oran hesabı) bu yollara girerse bankacı yuvarlaması sessizce devreye girer. Sonraki adım: altısına da açık `rounding=ROUND_HALF_UP` + "argümansız quantize yok" yapısal nöbetçisi |
+| 7 | **Sabit "iyzico ile ödeme" metni iki ekranda duruyor** | `frontend/src/pages/store/OrderDetailPage.tsx:199` · `frontend/src/pages/store/CheckoutPage.tsx:360` | `ac35055`'ten miras. İP-5 aynı sabit metni **fatura belgesinden** temizledi (`OrderInvoiceModal.tsx:17` gerekçeyi anlatıyor: fake sağlayıcıyla ödenmiş sipariş de "iyzico ile ödendi" diyordu) ama bu iki ekranda bırakıldı. Geliştirmede yanlış bilgi; ileride ikinci bir sağlayıcı eklenirse üretimde de yanlış olur. Sonraki adım: ödeme sağlayıcısını sunucudan gelen veriden yazmak (fatura belgesinde kurulan desen) |
+| 8 | **Sözleşme §7'deki bir ifade fazla geniş** | `docs/ip5-kdv-fatura-sozlesme.md:389` | "hiçbir tarihsel veriye bakmıyor" deniyor; oysa `order_status_history` **okunuyor** (kendi izi). Aynı paragraf doğrusunu da söylüyor, yani çelişki değil **ifade abartısı** — ama sözleşme sonraki turların dayanağı olduğu için düzeltilmeli. Kod doğru, **belge** gevşek. Sonraki adım: ifadeyi "sipariş kalemlerinin tarihsel vergi oranlarına bakmıyor" gibi dar ve doğru bir hâle getirmek |
+
+### İP-5'in bıraktığı ÜRÜN KARARI / OPERASYON kayıtları (kod borcu değil)
+
+Bunlar eksik iş değil, **bilinçli olarak insana bırakılmış** üç karardır. Kod
+her üçünü de güvenli tarafta bekletiyor (fatura uydurmuyor, uç kapalı).
+
+| Ayar | Bugünkü durum | Neden bekliyor / ne gerekiyor |
+|---|---|---|
+| `SHIPPING_TAX_RATE` | **Boş** | Kargo bedeline uygulanacak KDV oranı **mali müşavir onayı** bekliyor. Boş kaldığı sürece `shipping_fee > 0` olan siparişler `ix_orders_tax_breakdown_missing` kuyruğunda birikir ve fatura ucu onları 409 ile reddeder (uydurma belge üretmez). `GET /store/admin/tax-health` → `shipping_rate_undefined` sayacı bu kümeyi gösterir |
+| `INVOICE_ENABLED` | **Kapalı** | Fatura **baskı çıktısı gerçek tarayıcıda doğrulanmadan** açılmamalı (kök `CLAUDE.md` §F: "gerçek baskı/PDF çıktısı" mock'la sınanamaz; F30 etiket baskısında aynı sınıf hata bir kez yaşandı). Açılmadan önce: gerçek Chrome'da yazdırma önizlemesi + taşma/sayfa kırılımı kontrolü |
+| Mevcut 6 ürünün `tax_rate`'i | **Elle girilmeli** | `server_default=text("0")` (yukarıda #3) yüzünden katalogdaki ürünler %0 görünüyor. Yeni siparişlerin kırılımı bu orandan hesaplandığı için ayar girilene dek yeni siparişler de "vergisiz" kaydedilir. **Bu üçünün sırası önemli**: önce ürün oranları, sonra `SHIPPING_TAX_RATE`, en son `INVOICE_ENABLED` |
+
 ## TB-20 · İP-1b P2 listesi (kütüphane kontenjan + para güvenliği — on iki kayıt, öncelik sırasıyla)
 
 | | |
@@ -62,7 +119,7 @@ notunu bırakmak, yapılmış bir işi yapılmamış gibi anlatır).
 | 11 | **TB-B · Çapraz tablo kod tekilliği yalnız ÜRETİCİDE** | `backend/core/codes.py` ↔ `backend/services/library_capacity.py` | DB kısıtları tablo başına tekillik veriyor (`uq_exam_reg_*`, `uq_study_res_*`); **iki tablo arasında** aynı `short_code`'un doğmasını engelleyen tek şey üretici taraftaki kontrol. Birleşik QR ucu (`/exam-attendance/verify`) token'ı önce denemede, sonra çalışma rezervasyonunda aradığı için çakışma belirsizlik üretir. Sonraki adım: ya çapraz tablo kontrolünü DB'ye taşımak (ortak kod tablosu / kısmi index) ya da kodları tür önekiyle ayırmak |
 | 12 | **`ruff.toml` per-file-ignore merkezi defterde kayıtlı değildi** | `backend/ruff.toml:63` — `"scripts/ip1b_ddl_drill.py" = ["T201"]` | İstisna **doğru gerekçeli ve dar** (CLI aracı, konsol çıktısı provanın kanıtı; dosya + kural bazında, `scripts/` dizinine toplu muafiyet YOK) ve sözleşmede yazılıydı — ama merkezi borç defterinde değildi. Lint istisnalarının tek yerden görülebilmesi için kayda geçiyor. Sonraki adım yok; bu satır kaydın kendisidir |
 
-## TB-19 · İP-4 nihai bağımsız audit'inin P2 listesi (on kayıt — öncelik sırasıyla)
+## TB-19 · İP-4 nihai bağımsız audit'inin P2 listesi (on kaydın DOKUZU — öncelik sırasıyla)
 
 | | |
 |---|---|
@@ -83,7 +140,6 @@ notunu bırakmak, yapılmış bir işi yapılmamış gibi anlatır).
 | 6 | **`/admin/escrow/stuck` sayfalanmıyor — [[TB-17]]/2'nin ölçülmüş hâli** | `backend/services/admin_operations_service.py::list_stuck_escrow` | TB-17/2 boşluğu adlandırmıştı; audit ayrıntıyı ölçtü: beş escrow modeli **tavansız** taranıyor, deneme (attempt) süzgeci **Python tarafında** uygulanıyor (yani DB'den dönen satır sayısı süzgeçten bağımsız) ve sorguyu destekleyen **index yok**. Kuyruk büyüdüğünde maliyet doğrusal değil bileşik artar. Sonraki adım: `limit/offset` + süzgeci SQL'e taşımak + kısmi index; TB-17/2 bu kayıtla birlikte kapanır |
 | 7 | **`_ENTITY_ADI` ↔ `StuckEntity` elle senkron tutuluyor** | `backend/services/admin_operations_service.py` ↔ `backend/schemas/admin_operations.py` | Yeni bir escrow varlığı eklendiğinde iki yeri birlikte güncellemek gerekiyor; unutulursa etiket eksik kalır. İP-4 bunun için fail-loud davranış ekledi (`5bf327b`) — yani hata artık görünür — ama **eşleşmeyi ölçen koruyucu test yok**. Sonraki adım: enum üyelerinin tamamının haritada karşılığı olduğunu doğrulayan birim testi |
 | 8 | **`COMMERCE_MANAGER` grant'ını koruyan nöbetçi test yok** | `backend/migrations/versions/ip4_operasyon_izinleri.py` ↔ `backend/core/admin_permissions.py` | Migration görev ayrılığını kuruyor: `operations.view` → SUPER_ADMIN + COMMERCE_MANAGER, `operations.manage` → yalnız SUPER_ADMIN (retry geri alınamaz dış yan etki tetikler). Bu dağılımı **hiçbir test doğrulamıyor**; ileride biri `manage`'i de ticaret yöneticisine verirse sessizce geçer. Sonraki adım: gerçek PG'de rol→izin matrisini doğrulayan entegrasyon testi (merge duman testinde elle doğrulandı: 3 satır, doğru) |
-| 9 | **`PackageLabel` Vitest flake'i — tam suite yükünde düşüyor** | `frontend/src/**` `PackageLabel.test.tsx` | Tek başına koşarken geçiyor, tam suite yükü altında ara sıra düşüyor. **İP-4 kaynaklı değil** — audit tabanda (`e726b9b`) da doğruladı. [[TB-14]]/8'deki `inventoryScreens` flake'iyle aynı sınıf ama **AYRI** kayıt: farklı dosya, farklı teşhis. (Merge duman testinde bu tur GÖRÜLMEDİ: 73 dosya / 744 test yeşil.) Sonraki adım: teşhis — paylaşılan zamanlayıcı/`waitFor` yarışı mı, yoksa suite'ler arası sızan durum mu |
 | 10 | **Sözleşme belgesinde iki küçük doğruluk kusuru** | `docs/ip4-admin-operasyon-sozlesme.md` | (a) B-1c / B-2b etiketleri gövdedeki maddelerle birebir örtüşmüyor; (b) "`waitFor` yalnız bir yerde kullanıldı" ifadesi kod tabanında doğrulanmıyor. Kod doğru, **belge** yanlış — ve bu belge kabul sözleşmesi olduğu için sonraki turların dayanağı. Sonraki adım: iki ifadeyi kodla eşitlemek |
 
 ## TB-18 · `test_production_guard` ortam değişkeninden yalancı kırmızı veriyor
@@ -138,12 +194,13 @@ notunu bırakmak, yapılmış bir işi yapılmamış gibi anlatır).
 |---|---|
 | **Bulundu** | İP-2a nihai bağımsız audit'i (4 Ağu 2026); merge sonrası main kodunda yeniden doğrulandı |
 | **Yer** | `backend/services/order_service.py::complete_checkout` "ölü varlık" dalı (~`:626-665`) |
-| **(a) `_out_of_stock_refund` merkezi sözleşme dışında** | **KAPANDI — İP-5** (`3a23f03`). Akış artık `reserve_refund` → `begin_refund` → `perform_refund` → `settle_refunded_order`. Ayrıca ikinci ve bağımsız bir katman eklendi: `_restock` "satılan" adedi `stock_ledger.sold_quantity_by_order_item` ile **defterden** okuyor, `order_items.quantity`'den değil — böylece reconciler devralsa bile hiç satılmamış mal için `SALE_CANCEL` yazılmıyor. Gerçek PG ile ölçüldü (O-1…O-4 + O-4b nöbetçisi), mutasyon provaları P7/P8 yakaladı. Detay: `docs/ip5-kdv-fatura-sozlesme.md` §7 |
+| **(a) `_out_of_stock_refund` merkezi sözleşme dışında** | **KAPANDI — İP-5** (`3a23f03` + `cf3615b`). Akış artık `reserve_refund` → `begin_refund` → `perform_refund` → `settle_refunded_order`. "Hiç satılmamış mala `SALE_CANCEL`" zararı iki katmanla kapatıldı: **açık parametre** (`settle_refunded_order(restock=False)` — canlı çağrıda bilgi tam) ve **kalıcı iz** (`_restock` → `_oversell_iptali_mi`, `order_status_history.changed_by = 'system:oversell'` — reconciler devraldığında parametre kaybolmuştur). Gerçek PG ile ölçüldü (O-1…O-4 + O-4b nöbetçisi), mutasyon provaları P7/P8 yakaladı. Detay: `docs/ip5-kdv-fatura-sozlesme.md` §7 |
+| **(a) — geri alınan ara çözüm** | İlk uygulama "`_restock` satılan adedi `stock_ledger.sold_quantity_by_order_item` ile **defterden** okusun" diyordu. **GERİ ALINDI** (`cf3615b`) ve yardımcı silindi. Ölçüm çürüttü: geliştirme veritabanındaki 20 PAID fiziksel siparişin **19'unda** `SALE` hareketi yok (defter `stok_hareket_defteri_sku` onlardan SONRA kuruldu); `paid_at` 7 dolu / 12 NULL, `order_status_history`'de PAID kaydı 3 var / 16 yok. O kural, defter öncesi GERÇEK bir siparişin iptalinde stoğu geri döndürmezdi — **gerçek stok kaybı**. Kayıt burada duruyor çünkü kural makul görünüyor ve tekrar önerilebilir |
 | **(b) `complete_checkout` geç-tahsilat dalı ikinci `refunded_amount` yazıcısı** | `apply_refunded_amount` "TEK yazıcı (M6)" diyor, ama "ölü varlık" dalı `refunded_amount`'a **mutlak atama** yapıyor (`refunded_amount: order_total`) — artırımlı değil, `LEAST(..., total)` tavanı yok, `refund_reserved` güncellenmiyor. Satır `refunded_amount=total, refund_reserved=0` gibi kendi içinde tutarsız kalıyor (`escrow.order_inflight_refund` bu ikiliyi birlikte okur) |
 | **(b) bugünkü gerçek risk** | Düşük, kayıp güncelleme DEĞİL: dal yalnız `from_statuses=["PENDING","FAILED"]` claim'iyle koşuyor, fonksiyon girişi PAID/REFUNDING/REFUNDED'ı zaten erken döndürüyor ve kısmi RMA siparişin PAID olmasını gerektiriyor → o noktada `refunded_amount` pratikte 0. Yani **sözleşme ihlali / regresyon riski** |
 | **Sonraki adım** | (b) ölü-varlık dalını `apply_refunded_amount`'a çevirmek + "kod tabanında `refunded_amount`'a yazan tek yer" yapısal nöbetçisi |
 
-## TB-14 · İP-2a P2 listesi (audit'te açık bırakılan sekiz kaydın YEDİSİ — öncelik sırasıyla)
+## TB-14 · İP-2a P2 listesi (audit'te açık bırakılan sekiz kaydın ALTISI — öncelik sırasıyla)
 
 | | |
 |---|---|
@@ -165,7 +222,6 @@ belgelerde geçiyor ve kaydırmak onları sessizce yanlış kayda bağlardı.
 | 5 | **`notifications` / `outbox_events` test hijyen boşluğu** | `tests/integration/conftest.py::_KRITIK_TABLOLAR` | İP-2a'nın kendi deltası ölçülmedi; genel boşluk zaten [[TB-8]] altında açık. Burada yalnız İP-2a paketinin de aynı iki tabloda delta bırakıp bırakmadığının ölçülmemiş olması kayda geçiyor |
 | 6 | **`f30_factory` sabit `auth_version=1`** | `backend/tests/integration/f30_factory.py` | İP-3 `auth_version` sözleşmesinden sonra fabrika değeri sabit; hesabın gerçek `auth_version`'ı 1 değilse token sözleşmesi testte yanlış tarafından doğrulanır (bugün geçiyor çünkü fabrika hesapları hep 1'de). Kırılganlık: sürüm artıran bir davranış eklenince sessizce yalancı yeşil |
 | 7 | **`mutation_drill.py` üç eksik** | `backend/scripts/mutation_drill.py` | (a) mutasyon geri alındıktan sonra dosyanın **SHA-256 ile** eski hâline döndüğü doğrulanmıyor; (b) mutasyondan önce **yeşil taban çizgisi** alınmıyor (zaten kırmızı bir testi "mutasyonu yakaladı" sayabilir); (c) hedef AST node'unun **beklenen düğümle eşleştiği** doğrulanmıyor (yanlış yeri mutasyona uğratıp "yakalandı" diyebilir). Kök `CLAUDE.md` §D bu sürücüyü resmî araç olarak anıyor — güvenilirliği doğrudan test kalitesi iddiasını taşıyor |
-| 8 | **frontend `inventoryScreens` flake** | `frontend/src/**` Vitest | Ara sıra kırılıyor; teşhis edilmedi. Yeşil/kırmızı sinyalini bulandırır ([[TB-10]] ile aynı sınıf) |
 
 ## TB-13 · KVKK silme: kurye PROFİLİ (vesikalık/plaka/telefon) ve silme audit kaydı — ürün kararı bekliyor
 
