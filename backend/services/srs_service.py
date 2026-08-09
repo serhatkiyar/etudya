@@ -120,6 +120,28 @@ def _engine_state(progress: SrsProgress | None) -> object:
     return engine.SrsCardState(**{n: values[n] for n in field_names if n in values})
 
 
+def _gecen_calisma_gunu(
+    progress: SrsProgress | None, now: datetime.datetime
+) -> int:
+    """Son cevaptan bu yana geçen ÇALIŞMA günü sayısı (H3 tek tabanı).
+
+    Motor takvim aritmetiği yapmaz; geçen gün sayısını burası verir ve tabanı
+    kuyruğunkiyle aynı tutar (`dayboundary.study_day` = TR yereli − 4 saat).
+    Takvim farkı (`(now - last_review).days`) kullanılsaydı Pazartesi 20:00'de
+    cevaplanıp Salı 09:00'da tekrar cevaplanan kart "aynı gün" sayılırdı —
+    kuyruk ise onu ertesi günün kartı olarak gösterir.
+    """
+    if progress is None or progress.last_review_at is None:
+        return 0
+    return max(
+        0,
+        (
+            dayboundary.study_day(now)
+            - dayboundary.study_day(progress.last_review_at)
+        ).days,
+    )
+
+
 def _effective_limits(chain: list[SrsDeck]) -> tuple[int, int]:
     """Zincirin efektif (yeni, tekrar) limitleri — L-3 kalıtımı çekirdekte."""
     new_limit, review_limit = queuerules.effective_limits(
@@ -788,8 +810,10 @@ async def browse_cards(
     suspended: bool | None = None,
     page: int = 1,
     page_size: int = 50,
-) -> tuple[list[dict], int]:
-    """Sunucu sayfalı kart listesi. `state`/`due_at`/`suspended` İSTEYENİN
+) -> tuple[list[dict], int, int, int]:
+    """Sunucu sayfalı kart listesi + kapsam sayaçları (kalem, toplam, askıda, leech).
+
+    Sunucu sayfalı kart listesi. `state`/`due_at`/`suspended` İSTEYENİN
     KENDİ progress'idir; satırı olmayan kart NEW görünür (K-6: başkasının
     ilerlemesi hiçbir satıra girmez)."""
     if state is not None and state not in PROGRESS_STATES:
@@ -809,7 +833,7 @@ async def browse_cards(
         )
         scope_ids = [r[0] for r in rows]
         if not scope_ids:
-            return [], 0
+            return [], 0, 0, 0
 
     prog = aliased(SrsProgress)
     conds = [
@@ -882,9 +906,28 @@ async def browse_cards(
                 "state": p.state if p is not None else "NEW",
                 "due_at": p.due_at if p is not None else None,
                 "suspended": bool(p is not None and p.suspended_at is not None),
+                "is_leech": bool(p is not None and p.is_leech),
             }
         )
-    return items, int(total)
+    # Kapsam sayaçları: filtrelerden bağımsız, YALNIZ isteyenin kendi satırları.
+    sayac = (
+        await db.execute(
+            select(
+                func.count().filter(SrsProgress.suspended_at.isnot(None)),
+                func.count().filter(SrsProgress.is_leech.is_(True)),
+            )
+            .select_from(SrsProgress)
+            .join(SrsCard, SrsCard.id == SrsProgress.card_id)
+            .where(
+                SrsProgress.user_id == user.id,
+                SrsProgress.role_id == user.role_id,
+                SrsProgress.deleted_at.is_(None),
+                SrsCard.deleted_at.is_(None),
+                SrsCard.deck_id.in_(scope_ids),
+            )
+        )
+    ).one()
+    return items, int(total), int(sayac[0]), int(sayac[1])
 
 
 # ── Toplu işlemler ───────────────────────────────────────────────────────────
@@ -1055,6 +1098,46 @@ async def _count_cards(
     return int((await db.execute(stmt)).scalar_one())
 
 
+async def _son_cevaplanan_not(
+    db: AsyncSession, user: CurrentUser
+) -> int | None:
+    """Kullanıcının EN SON cevapladığı kartın not kimliği (geri alınmamış log).
+
+    Q-10 kardeş ayırmasının çapası. Tek satırlık bir sorgu: sıralamaya
+    girdiği için kuyruk çağrısı başına bir kez okunur.
+    """
+    stmt = (
+        select(SrsCard.note_id)
+        .select_from(SrsReviewLog)
+        .join(SrsProgress, SrsProgress.id == SrsReviewLog.progress_id)
+        .join(SrsCard, SrsCard.id == SrsProgress.card_id)
+        .where(
+            SrsReviewLog.user_id == user.id,
+            SrsReviewLog.role_id == user.role_id,
+            SrsReviewLog.undone_at.is_(None),
+        )
+        .order_by(SrsReviewLog.id.desc())
+        .limit(1)
+    )
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+def _kardes_ayirma(son_note_id: int | None):
+    """Q-10: son cevaplanan notun kardeşleri sıranın SONUNA düşer.
+
+    Sözleşme §4.1 "sibling bury YOK" der — kardeşler aynı GÜN gelebilir; bu
+    kural onu değiştirmez, yalnız peş peşe gelmelerini engeller. Peş peşe
+    gelen ters kart (`BASIC_REVERSED`) ya da aynı metnin cloze'u, öğrenciye
+    kartın öğrettiğini değil üç saniye önceki ekranı hatırlatır; ölçülen
+    hatırlama değeri bozulur.
+
+    Başka aday yoksa kardeş yine gelir (kuyruğu boşaltmak daha kötü olurdu).
+    """
+    if son_note_id is None:
+        return []
+    return [(SrsNote.id == son_note_id).asc()]
+
+
 async def _pick_card(
     db: AsyncSession,
     user: CurrentUser,
@@ -1062,6 +1145,7 @@ async def _pick_card(
     now: datetime.datetime,
     cond_fn,
     order_fn,
+    son_note_id: int | None = None,
 ):
     prog = aliased(SrsProgress)
     stmt = (
@@ -1075,7 +1159,7 @@ async def _pick_card(
             _available(prog, now),
             cond_fn(prog),
         )
-        .order_by(*order_fn(prog))
+        .order_by(*_kardes_ayirma(son_note_id), *order_fn(prog))
         .limit(1)
     )
     return (await db.execute(stmt)).first()
@@ -1151,7 +1235,9 @@ def _card_payload(
     now: datetime.datetime,
 ) -> dict:
     front, back = _card_faces(note, card.template_ord)
-    previews = engine.preview_intervals(_engine_state(progress), now)
+    previews = engine.preview_intervals(
+        _engine_state(progress), elapsed_days=_gecen_calisma_gunu(progress, now)
+    )
     return {
         "id": card.id,
         "note_id": note.id,
@@ -1181,6 +1267,9 @@ async def study_queue(db: AsyncSession, user: CurrentUser, deck_id: int) -> dict
     def _order_id(_p):
         return (SrsCard.id.asc(),)
 
+    # Q-10: son cevaplanan notun kardeşi, başka aday varken sıraya girmez.
+    son_note = await _son_cevaplanan_not(db, user)
+
     row = await _pick_card(
         db,
         user,
@@ -1188,6 +1277,7 @@ async def study_queue(db: AsyncSession, user: CurrentUser, deck_id: int) -> dict
         now,
         lambda p: and_(p.state.in_(("LEARNING", "RELEARNING")), p.due_at <= now),
         _order_due,
+        son_note,
     )
     if row is None and rem_review > 0:
         row = await _pick_card(
@@ -1197,6 +1287,7 @@ async def study_queue(db: AsyncSession, user: CurrentUser, deck_id: int) -> dict
             now,
             lambda p: and_(p.state == "REVIEW", p.due_at <= now),
             _order_due,
+            son_note,
         )
     if row is None and rem_new > 0:
         row = await _pick_card(
@@ -1206,6 +1297,7 @@ async def study_queue(db: AsyncSession, user: CurrentUser, deck_id: int) -> dict
             now,
             lambda p: or_(p.id.is_(None), p.state == "NEW"),
             _order_id,
+            son_note,
         )
     if row is None:
         # Learn-ahead (Anki 20 dk): başka iş yoksa yaklaşan öğrenme kartı.
@@ -1216,6 +1308,7 @@ async def study_queue(db: AsyncSession, user: CurrentUser, deck_id: int) -> dict
             now,
             lambda p: and_(p.state.in_(("LEARNING", "RELEARNING")), p.due_at <= ahead),
             _order_due,
+            son_note,
         )
     card_dict = None
     if row is not None:
@@ -1348,14 +1441,19 @@ async def answer(
         }
 
     prev_lapses = progress.lapses
-    outcome = engine.review(_engine_state(progress), rating, now)
+    outcome = engine.review(
+        _engine_state(progress),
+        rating,
+        elapsed_days=_gecen_calisma_gunu(progress, now),
+    )
     new_state = outcome.state
     progress.state = _phase_value(new_state.phase)
     progress.step = new_state.step
     progress.stability = new_state.stability
     progress.difficulty = new_state.difficulty
-    progress.due_at = getattr(new_state, "due", None)
-    progress.last_review_at = getattr(new_state, "last_review", now) or now
+    # Vade damgası burada konur: motor takvim bilmez (H3).
+    progress.due_at = now + datetime.timedelta(minutes=outcome.interval_minutes)
+    progress.last_review_at = now
     progress.reps = int(getattr(new_state, "reps", progress.reps + 1))
     progress.lapses = int(getattr(new_state, "lapses", progress.lapses))
     # Leech (Q-8): yeni lapse eşiğe değdiyse işaretle + otomatik askıya al.
