@@ -39,85 +39,18 @@ notunu bırakmak, yapılmış bir işi yapılmamış gibi anlatır).
      provası P9 conftest satırını sökünce T-1a kırılıyor. Detay:
      `docs/ip5-kdv-fatura-sozlesme.md` §8. -->
 
-<!-- Kapanma notu (İP-12 FAZ 0): **TB-23** ("Vitest 5000 ms varsayılan
-     timeout'unun marjı yok") KAPANDI ve dosyanın kendi kuralı gereği SİLİNDİ.
-     Onunla birlikte **TB-19/9** (`PackageLabel` flake'i) de silindi.
-     **DÜZELTME (İP-12 audit'i):** `inventoryScreens` flake'i de aynı turda
-     "kapandı" diye silinmişti ama bu ERKEN bir karardı — audit 7 koşumun
-     1'inde düşüşü tekrar gördü. Kayıt [[TB-14]]/8 olarak GERİ KONDU ve
-     "kapandı" yerine "azaldı ama sürüyor" olarak yazıldı.
-     Kapatan değişiklik: `frontend/vitest.config.ts` → `testTimeout: 9000`.
-     Değer ölçümle seçildi: boşta makinede `--testTimeout=60000` ile koşulan
-     tam suite her testin GERÇEK süresini verdi (en yavaş 2409 ms), ardından
-     yeni ayarla beş tam koşum yapıldı — **5/5 kez 74 dosya / 756 test** ve
-     en yavaş testin tepe değeri 2959 ms (her koşumda aynı test: TB-19/9'un
-     kaydettiği `PackageLabel` print CSS testi). 9000 ms o tepenin 3.04 katı.
-     TB-23'ün önerdiği 15000-20000 ms bilerek ALINMADI: 20000, en yavaş testin
-     8.3 katı olurdu ve 2.4 s'lik bir testin 15 s'ye çıkmasını — gerçek bir
-     performans regresyonunu — sessizce yutardı. Dört dosyanın da yeni bütçede
-     kullandığı pay: PackageLabel %33, packingScreens %25, inventoryScreens
-     %20, packingLabel %20 (eski 5000 ms'de bu %44-59'du; TB-23'ün "bütçenin
-     yarısını yiyor" tespiti). Bu paylar İP-12'nin 5 koşumunda ölçüldü;
-     `inventoryScreens` için yetersiz kaldığı audit turunda görüldü (bkz.
-     [[TB-14]]/8). Ölçüm boşta makinede yapıldı — ölçümden önce
-     çalışan scraper/uvicorn/vite süreçleri durduruldu, çünkü yüklü makinede
-     ölçülen "en yavaş test" testi değil makine durumunu ölçer. Not: TB-23'ün
-     (2) numaralı sonraki adımı — "bu testlerin neden saniyeler sürdüğünü
-     ayrıca incelemek" — YAPILMADI ve kapsam dışıdır; bütçe gerçeğe
-     yaklaştırıldı, testler hızlandırılmadı. Eski atıflar:
-     `ip5-kdv-fatura-sozlesme.md:504` ve `:594` hâlâ [[TB-14]]/8'e işaret
-     ediyor (tarihsel kayıt, dokunulmadı — TB-3 kapanışındaki desenin aynısı;
-     o belge İP-5 turunun ölçümünü anlatıyor ve o tur bu düzeltmeden önceydi).
-     -->
-
-## TB-26 · Ürün kapak görselleri `library-photos/` önekini kütüphane fotoğraflarıyla paylaşıyor
+## TB-23 · Vitest 5000 ms varsayılan timeout'unun marjı yok — ÜÇ ayrı "flake" kaydının ortak kökü
 
 | | |
 |---|---|
-| **Bulundu** | kitapsec kapak backfill turu, 8 Ağu 2026 |
-| **Yer** | `backend/scripts/backfill_kitapsec_covers.py` (ve öncesinde `store_service.set_cover`/`add_images`) — ikisi de `storage.upload_library_photo`'yu çağırıp nesneleri `library-photos/` önekine yazıyor. Ürün kapağı için ayrı bir önek/bucket yok |
-| **Ölçüm** | 4.681 ürün kapağı yüklendi; MinIO'da `library-photos/` önekinde toplam **4.744 nesne** (129,1 MB) — aradaki ~63 nesne platformun gerçek kütüphane fotoğrafları. Bugün karışma **zararsız**: her nesne kendi UUID adını taşıyor, çakışma riski yok, silme/liste sorguları her iki tür veriyi de aynı anda döndürmüyor (referans DB'den geliyor) |
-| **Etki** | İleride ürün görsellerini kütüphane fotoğraflarından ayrı yönetmek gerekirse (toplu temizlik, farklı yaşam döngüsü/saklama politikası, CDN önbellek kuralı, ayrı bucket lifecycle) bu ayrıştırma bugünden yapılmadığı için sonradan **taşıma maliyeti** doğar (`scripts/migrate_storage_visibility.py`'deki gibi bir geçiş betiği gerekir) |
-| **Sonraki adım** | Ürün kapakları için `products/` öneki (ya da ayrı bucket) — hem yeni yüklemeler hem geriye dönük 4.681 nesne için taşıma betiği. Şimdilik ürün kararı bekliyor, aciliyeti yok |
-
-## TB-25 · `storage.upload_library_photo` her çağrıda yeni aioboto3 Session/istemci kuruyor
-
-| | |
-|---|---|
-| **Bulundu** | kitapsec kapak backfill turu, 8 Ağu 2026 (ölçümlü) |
-| **Yer** | `backend/core/storage.py::_s3_client` ↔ `upload_library_photo`/`_put_webp` — her çağrı `aioboto3.Session().client(...)` ile YENİ bir istemci kurup kapatıyor |
-| **Ölçüm** | `scripts/backfill_kitapsec_covers.py`: her görsel kendi `upload_library_photo` çağrısını yaptığı ilk sürümde 200 görsellik parti **225 saniye**; script içinde tur boyunca TEK paylaşılan istemciye geçilince (`_upload_via_shared_client`) aynı parti **28 saniye** — **8x**. Suçlu ne Pillow'daki yeniden boyutlandırma ne yerel ağ: `aioboto3.Session()` her kurulumda botocore'un servis modellerini (JSON) diskten yeniden okuyor |
-| **Etki** | Tek tek admin yüklemelerinde (bir kapak, bir avatar) gecikme tek istekte gizli kalıyor, fark edilmiyor. Admin toplu kapak/görsel yüklerse ya da çoklu görsel işleyen başka bir akış eklenirse aynı yavaşlık sessizce geri gelir. Üretim kodu (`core/storage.py`) bu turda DÜZELTİLMEDİ — çözüm yalnız `scripts/backfill_kitapsec_covers.py` içinde, script'e özel bir yardımcıyla geçici olarak uygulandı |
-| **Sonraki adım** | `core/storage.py`'da modül düzeyinde paylaşılan bir istemci/bağlantı havuzu (ya da `aioboto3.Session()`'ı bir kez kurup yeniden kullanan bir singleton) — tüm `upload_*`/`_put_webp` çağrıları oradan geçmeli. Ölçüm bu turun script'i referans alınarak tekrarlanabilir |
-
-## TB-24 · İP-12 P2 listesi (mağaza panel yüzeyi — on iki kayıt, öncelik sırasıyla)
-
-| | |
-|---|---|
-| **Bulundu** | İP-12 (mağaza panel yüzeyi: ürün listesi/arama/stok kovaları + sipariş listesi + `ProductPicker`) bağımsız audit'i, 8 Ağu 2026 — audit YEŞİL (`167dffd` üzerinde dar teyitle), merge `92bc1c1` |
-| **Merge sonrası doğrulandı** | Sıfırdan izole DB'de (`adana_post_ip12_merge_test`) `alembic upgrade head` + `alembic check` → `No new upgrade operations detected.`; tek head `ip12_urun_arama_vektoru` |
-| **Neden ertelendi** | Hiçbiri para kaybı, yetki açığı ya da ölü akış değil. Audit turunda kapsam dışı üretim koduna dokunmak, denetimden geçmiş kırmızı matrisi ve kabul sözleşmesini kaydırırdı (`feedback_delivery_gates`: kabul testleri sessizce değişmez) |
-
-| # | Kayıt | Yer | Etki / sonraki adım |
-|---|---|---|---|
-| 1 | **Sipariş listesinde sayfalama YOK** | `frontend/src/pages/dashboards/AdminStore.tsx:1065-1076` (`kesilmisOlabilir`) ↔ `backend/api/routers/store.py:443` (`list_orders_admin`, `limit` tavanı 200) | İP-12 listenin kesildiğini **söyleyen** bir uyarı ekledi (sessiz kesilme kalktı), ama uyarıyı gören yöneticinin yapabileceği bir şey yok: 100'den sonraki siparişlere panelden **erişim yolu yok**. Uç `offset` alıyor, yüzey kullanmıyor. Sonraki adım: sayfalama (ya da "daha fazla yükle") + son sayfanın gerçekten son olduğunu ölçen DOM testi |
-| 2 | **`?stok=var` sınır kör noktası — fixture'da `stock == 5` ürün yok** | `backend/tests/integration/ip12_factory.py` ↔ `core/stock_policy.py:82-89` | `var` kovası `stock > LOW_STOCK_THRESHOLD` diyor; eşiğin **tam üstündeki** değer (5) hiçbir senaryoda üretilmiyor. Yüklem yanlışlıkla `>=` yapılsa testler yine yeşil kalır — off-by-one görünmez. Eşiğin kendisi bilinçli bir ürün kararı (`stock_policy` docstring'i: "5 kaldı" uyarısı alınmalı) ve tam o karar test edilmiyor. Sonraki adım: fixture'a `stock=5` ürün + üç kovanın sınırdaki davranışını ayrı ayrı ölçen senaryo |
-| 3 | **`?stok=kritik` açıldığında 0 stoklular üstte değil** | `frontend/src/pages/admin/AdminDashboardPage.tsx:113` (link `?stok=kritik`, `sirala` taşımıyor) | Kart ile listenin **kümesi** artık aynı (P1-1 kapandı), ama **sırası** anlamlı değil: yeniden sipariş alarmından gelen yönetici önce tükenmişleri görmeli. Bugün varsayılan sıra geliyor, tükenmişler listenin ortasına dağılıyor. Sonraki adım: linke `sirala=stock` (artan) eklemek + gerçekten gönderilen query parametresini ölçen test (DOM'da sıra değil, **istekte** parametre) |
-| 4 | **Public uçta `sku`/`stock` liste düzeyinde anonim dönüyor** | `backend/schemas/store.py::ProductSearchOut:55-73` | `in_stock` bayrağı zaten var ve müşteri için yeterli; kalan adet ile stok kodu iç operasyon verisidir. Sızıntı bugün "yalnız" rekabet istihbaratı (rakip katalog derinliğini ve ikmal ritmini ölçebilir) — yetki açığı değil, o yüzden P2. Sonraki adım: public projeksiyondan `sku`/`stock` çıkarmak (admin şeması ayrı kalır) + anonim çağrının alanları DÖNMEDİĞİNİ ölçen HTTP testi |
-| 5 | **Kısmi ISBN öneki index kullanmıyor** | `backend/models/store.py:362` (`ix_products_isbn`, düz btree) ↔ arama dalı `services/store_service.py` | Tam eşleşme index'ten yararlanıyor, kısmi/önek araması (yöneticinin fiilen yaptığı şey — barkodun son hanelerini yazmak) sequential scan'e düşüyor. Katalog küçükken görünmez; büyüdüğünde arama kutusu yavaşlar. Sonraki adım: `text_pattern_ops` önek index'i ya da mevcut trigram yoluna ISBN'i katmak — hangisinin kazandığı **ölçülerek** seçilmeli (`EXPLAIN` + gerçek satır sayısı) |
-| 6 | **`test_a3b` flake — teşhis EDİLMEDİ** | `backend/tests/integration/test_ip12_urun_listesi_pg.py::test_a3b` | Hipotez "tsquery belirsizliği" idi ve audit bunu **çürüttü**: 8 SKU genişliği + 3 ISBN ile senaryonun deterministik olduğu ölçüldü. Geriye altyapı/yük hipotezi kaldı ve o **kanıtlanmadı** — yani bugün kök neden bilinmiyor. Kayıt bu yüzden "flaky test" değil "**teşhis edilmemiş** flaky test" olarak duruyor; [[TB-14]]/8 ile aynı sınıfa girip girmediği belli değil. Sonraki adım: düşüşü yakalayan koşumda tam çıktı + o anki makine yükü kaydı; hipotez kanıtlanana kadar test **susturulmamalı** |
-| 7 | **Model ↔ migration `Computed` ifadesi iki kopya; `alembic check` karşılaştırmıyor** | `backend/models/store.py` (`search_vector` `Computed`) ↔ `migrations/versions/ip12_urun_arama_vektoru.py` | Aynı uzun `to_tsvector(... isbn ... sku ...)` ifadesi iki dosyada elle yazılı. Autogenerate generated-kolon **ifadesini** diff'lemediği için biri değişip diğeri kalırsa `alembic check` YEŞİL kalır ve sapma yalnız arama sonuçlarında (sessizce) görünür. Bu turda ikisinin aynı olduğu canlı DB'den `pg_get_expr` ile doğrulandı — ama bu bir **elle** kontroldü. Sonraki adım: ifadeyi tek bir Python sabitinden üretip her iki tarafın oradan okuduğunu ölçen yapısal nöbetçi |
-| 8 | **`ix_products_title_trgm` sapması `env.py` `_trgm` muafiyetiyle gizleniyor** | `backend/migrations/env.py:42-50` (`_EXPRESSION_INDEX_SUFFIXES = ("_trgm",)`) | Muafiyet meşru bir sebeple var (ifade-tabanlı indeksleri autogenerate zaten üretemiyor), ama yan etkisi şu: adı `_trgm` ile biten bir indeks **tamamen** kaybolsa ya da ifadesi değişse `alembic check` bunu göremez. Yani bu indeks sınıfı için migration↔model sözleşmesi denetimsiz. Sonraki adım: muafiyeti "diff'ten çıkar" yerine "**varlığını** ayrıca doğrula" hâline getirmek (canlı DB'de beklenen `_trgm` indekslerini listeleyen PG testi) |
-| 9 | **`offset` üst sınırsız; `publisher`/`author` filtreleri uzunluk sınırsız** | `backend/api/routers/store.py:183-184, 224-225, 446-447, 556-557` | `limit` her yerde `le=` ile tavanlı, `offset` yalnız `ge=0`. Çok büyük offset Postgres'e "satırları say ve at" dedirtir (derin sayfalama maliyeti); serbest metin filtrelerinde uzunluk sınırı olmaması da aynı sınıftan ucuz bir kötüye kullanım yüzeyi. Kimlik doğrulamalı uçlar olduğu için P2. Sonraki adım: `offset` tavanı (ya da keyset sayfalama) + filtre alanlarına `max_length` |
-| 10 | **`CountSessionsPage` URL güncellemesi `replace: true`** | `frontend/src/pages/admin/inventory/CountSessionsPage.tsx:243` | Filtre değişimi geçmişe kayıt bırakmıyor; kullanıcı geri tuşuyla önceki filtreye dönemez, doğrudan sayfadan çıkar. Panelin başka yerlerindeki filtre davranışıyla tutarsız. Küçük ama gerçek bir gezinme kusuru. Sonraki adım: `replace`'i yalnız ilk normalize etmede kullanmak, kullanıcı kaynaklı değişimde `push` |
-| 11 | **`ProductPicker` hatayı "sonuç yok" gösteriyor; boş terimde de istek atıyor** | `frontend/src/components/admin/ProductPicker.tsx:52-58` ve `:85-92` | İki ayrı kusur, aynı bileşende: (a) `isLoading` değilse ve liste boşsa "Eşleşen ürün bulunamadı." yazılıyor — **istek patladığında da** aynı metin çıkıyor, yani ağ/yetki hatası "böyle bir ürün yok" gibi okunuyor (kök `CLAUDE.md`: hata ≠ boş ekran). (b) `useAdminProducts(gecikmeli ? {...} : { limit: 10 })` — terim boşken de sorgu koşuyor; sonuç hiç gösterilmiyor (`adaylar` boş dizi) ama ağ turu gerçek. Sonraki adım: `isError` dalı + boş terimde `enabled: false` |
-| 12 | **A8 ve B1–B5 kapsam dışı bırakıldı** | `docs/ip12-magaza-panel-sozlesme.md` | A8 (sipariş listesi **tarih ön ayarları**) ve B1–B5 bilinçli olarak paketin dışında tutuldu — eksik iş değil, **verilmemiş karar**. Kayıt burada duruyor ki "yapıldı sanılan ama hiç başlanmamış" iş olmasın. Sonraki adım: bir sonraki mağaza turunda kapsama alınıp alınmayacağına karar vermek |
-
-### İP-9'a devredilen not (bu paketin borcu değil, altyapı)
-
-| # | Kayıt | Yer | Etki / sonraki adım |
-|---|---|---|---|
-| 13 | **Redis düştüğünde entegrasyon suite'i pratikte kullanılamaz hâle geliyor** | `backend/core/ratelimit.py` (fail-open) ↔ `tests/integration/` | Rate-limit katmanı tasarım gereği **fail-open**'dır ve bu doğrudur — ama fail-open yalnız *sonucu* kurtarıyor, *maliyeti* kurtarmıyor: Redis kapalıyken her çağrı yeniden bağlantı deniyor ve suite sürünüyor. İP-12 audit'inde ölçüldü: `adana-ozel-ders-redis-1` 10 saat düşük kaldı ve suite **~60 dakika ilerlemedi** — testler kırmızı da vermedi, yalnız asıldı; teşhis o yüzden geç oldu. Bu bir üretim hatası değil, **geliştirici verimliliği ve yanlış teşhis** riski. Sonraki adım (İP-9): bağlantı hatasından sonra kısa devre kesici (`core/routing`'deki desenin aynısı) + suite başında Redis erişilebilirliğini söyleyen tek satırlık uyarı |
+| **Bulundu** | İP-5 merge duman testi, 7 Ağu 2026 — kök neden bu turda **ölçüldü** |
+| **Yer** | `frontend/vitest.config.*` (açık `testTimeout` yok → varsayılan 5000 ms) · en dar marjlılar: `src/pages/admin/packing/packingScreens.acceptance.test.tsx` · `src/components/admin/packing/PackageLabel.test.tsx` · `src/pages/admin/packing/packingLabel.acceptance.test.tsx` |
+| **Ölçüm** | Aynı çalışma ağacında, aynı makinede, arka arkaya: **(1)** tam suite → 4 düştü; **(2)** tam suite → 2 düştü (**küme değişti**); **(3)** yalnız düşen iki dosya izole → **32/32 geçti**; **(4)** tam suite `--testTimeout=20000` → **74 dosya / 756 test, HEPSİ GEÇTİ**. Düşüşlerin tamamı `Test timed out in 5000ms`; **tek bir assertion hatası yok** |
+| **Kök neden** | Bu testler boştaki makinede bile bütçenin yarısını yiyor (ör. "bekleyen siparişi alıcı ve kalem sayısıyla gösterir" izole koşumda **2455 ms**/5000 ms). Yük altında `environment` (jsdom kurulumu) süresi ölçülen turlarda 477 s → 1477-1940 s'ye çıktı ve suite 43-53 s yerine 187-198 s sürdü; bu marjda 5000 ms yetmiyor. Yani sorun testlerin mantığında değil, **bütçenin makine yüküne duyarlı olmasında** |
+| **Neden "flake" etiketi yanıltıcıydı** | Üç ayrı kayıt aynı kökü üç ayrı gizem gibi taşıyordu: [[TB-19]]/9 (`PackageLabel`) ve [[TB-14]]/8 (`inventoryScreens`). Her biri "ara sıra kırılıyor, teşhis edilmedi" diyordu. Teşhis artık var; `packingScreens` ve `packingLabel` de aynı sınıfa katılıyor |
+| **Etki** | Yeşil/kırmızı sinyali makine yüküne bağlı. İki yönlü zarar: (a) yüklü makinede **yalancı kırmızı** → merge kapıları gereksiz duruyor (bu tur tam olarak bu yaşandı); (b) kritik olan bu — düşüşler "bilinen flake" diye geçiştirilmeye alışılırsa **gerçek bir regresyon** aynı kılıkta kaybolur |
+| **Neden ertelendi** | Düzeltme `vitest.config` veya test dosyalarını değiştirmeyi gerektirir; ikisi de İP-5'in kabul yüzeyinin dışında ve merge turunda kabul testlerine dokunmak `feedback_delivery_gates`'in "kabul testleri sessizce değişmez" kuralını ihlal ederdi |
+| **Sonraki adım** | Sırasıyla: (1) global `testTimeout`'u gerçekçi bir değere çekmek (ölçüme göre 15000-20000 ms tüm suite'i yeşile alıyor) — **en ucuz ve en dürüst çözüm**, çünkü hiçbir davranışı gizlemez, yalnız bütçeyi gerçeğe yaklaştırır; (2) bu üç testin neden saniyeler sürdüğünü ayrıca incelemek (gereksiz `waitFor` zinciri / ağır render); (3) düzeltme yapıldığında [[TB-19]]/9 ve [[TB-14]]/8 bu kayıtla **birlikte** silinir |
 
 ## TB-22 · İP-5 P2 listesi (KDV boru hattı + fatura ucu — sekiz kayıt, öncelik sırasıyla)
 
@@ -172,7 +105,7 @@ her üçünü de güvenli tarafta bekletiyor (fatura uydurmuyor, uç kapalı).
 | 11 | **TB-B · Çapraz tablo kod tekilliği yalnız ÜRETİCİDE** | `backend/core/codes.py` ↔ `backend/services/library_capacity.py` | DB kısıtları tablo başına tekillik veriyor (`uq_exam_reg_*`, `uq_study_res_*`); **iki tablo arasında** aynı `short_code`'un doğmasını engelleyen tek şey üretici taraftaki kontrol. Birleşik QR ucu (`/exam-attendance/verify`) token'ı önce denemede, sonra çalışma rezervasyonunda aradığı için çakışma belirsizlik üretir. Sonraki adım: ya çapraz tablo kontrolünü DB'ye taşımak (ortak kod tablosu / kısmi index) ya da kodları tür önekiyle ayırmak |
 | 12 | **`ruff.toml` per-file-ignore merkezi defterde kayıtlı değildi** | `backend/ruff.toml:63` — `"scripts/ip1b_ddl_drill.py" = ["T201"]` | İstisna **doğru gerekçeli ve dar** (CLI aracı, konsol çıktısı provanın kanıtı; dosya + kural bazında, `scripts/` dizinine toplu muafiyet YOK) ve sözleşmede yazılıydı — ama merkezi borç defterinde değildi. Lint istisnalarının tek yerden görülebilmesi için kayda geçiyor. Sonraki adım yok; bu satır kaydın kendisidir |
 
-## TB-19 · İP-4 nihai bağımsız audit'inin P2 listesi (on kaydın DOKUZU — öncelik sırasıyla)
+## TB-19 · İP-4 nihai bağımsız audit'inin P2 listesi (on kayıt — öncelik sırasıyla)
 
 | | |
 |---|---|
@@ -193,6 +126,7 @@ her üçünü de güvenli tarafta bekletiyor (fatura uydurmuyor, uç kapalı).
 | 6 | **`/admin/escrow/stuck` sayfalanmıyor — [[TB-17]]/2'nin ölçülmüş hâli** | `backend/services/admin_operations_service.py::list_stuck_escrow` | TB-17/2 boşluğu adlandırmıştı; audit ayrıntıyı ölçtü: beş escrow modeli **tavansız** taranıyor, deneme (attempt) süzgeci **Python tarafında** uygulanıyor (yani DB'den dönen satır sayısı süzgeçten bağımsız) ve sorguyu destekleyen **index yok**. Kuyruk büyüdüğünde maliyet doğrusal değil bileşik artar. Sonraki adım: `limit/offset` + süzgeci SQL'e taşımak + kısmi index; TB-17/2 bu kayıtla birlikte kapanır |
 | 7 | **`_ENTITY_ADI` ↔ `StuckEntity` elle senkron tutuluyor** | `backend/services/admin_operations_service.py` ↔ `backend/schemas/admin_operations.py` | Yeni bir escrow varlığı eklendiğinde iki yeri birlikte güncellemek gerekiyor; unutulursa etiket eksik kalır. İP-4 bunun için fail-loud davranış ekledi (`5bf327b`) — yani hata artık görünür — ama **eşleşmeyi ölçen koruyucu test yok**. Sonraki adım: enum üyelerinin tamamının haritada karşılığı olduğunu doğrulayan birim testi |
 | 8 | **`COMMERCE_MANAGER` grant'ını koruyan nöbetçi test yok** | `backend/migrations/versions/ip4_operasyon_izinleri.py` ↔ `backend/core/admin_permissions.py` | Migration görev ayrılığını kuruyor: `operations.view` → SUPER_ADMIN + COMMERCE_MANAGER, `operations.manage` → yalnız SUPER_ADMIN (retry geri alınamaz dış yan etki tetikler). Bu dağılımı **hiçbir test doğrulamıyor**; ileride biri `manage`'i de ticaret yöneticisine verirse sessizce geçer. Sonraki adım: gerçek PG'de rol→izin matrisini doğrulayan entegrasyon testi (merge duman testinde elle doğrulandı: 3 satır, doğru) |
+| 9 | **`PackageLabel` Vitest flake'i — tam suite yükünde düşüyor** | `frontend/src/**` `PackageLabel.test.tsx` | Tek başına koşarken geçiyor, tam suite yükü altında ara sıra düşüyor. **İP-4 kaynaklı değil** — audit tabanda (`e726b9b`) da doğruladı. [[TB-14]]/8'deki `inventoryScreens` flake'iyle aynı sınıf ama **AYRI** kayıt: farklı dosya, farklı teşhis. (Merge duman testinde bu tur GÖRÜLMEDİ: 73 dosya / 744 test yeşil.) Sonraki adım: teşhis — paylaşılan zamanlayıcı/`waitFor` yarışı mı, yoksa suite'ler arası sızan durum mu |
 | 10 | **Sözleşme belgesinde iki küçük doğruluk kusuru** | `docs/ip4-admin-operasyon-sozlesme.md` | (a) B-1c / B-2b etiketleri gövdedeki maddelerle birebir örtüşmüyor; (b) "`waitFor` yalnız bir yerde kullanıldı" ifadesi kod tabanında doğrulanmıyor. Kod doğru, **belge** yanlış — ve bu belge kabul sözleşmesi olduğu için sonraki turların dayanağı. Sonraki adım: iki ifadeyi kodla eşitlemek |
 
 ## TB-18 · `test_production_guard` ortam değişkeninden yalancı kırmızı veriyor
@@ -275,7 +209,7 @@ belgelerde geçiyor ve kaydırmak onları sessizce yanlış kayda bağlardı.
 | 5 | **`notifications` / `outbox_events` test hijyen boşluğu** | `tests/integration/conftest.py::_KRITIK_TABLOLAR` | İP-2a'nın kendi deltası ölçülmedi; genel boşluk zaten [[TB-8]] altında açık. Burada yalnız İP-2a paketinin de aynı iki tabloda delta bırakıp bırakmadığının ölçülmemiş olması kayda geçiyor |
 | 6 | **`f30_factory` sabit `auth_version=1`** | `backend/tests/integration/f30_factory.py` | İP-3 `auth_version` sözleşmesinden sonra fabrika değeri sabit; hesabın gerçek `auth_version`'ı 1 değilse token sözleşmesi testte yanlış tarafından doğrulanır (bugün geçiyor çünkü fabrika hesapları hep 1'de). Kırılganlık: sürüm artıran bir davranış eklenince sessizce yalancı yeşil |
 | 7 | **`mutation_drill.py` üç eksik** | `backend/scripts/mutation_drill.py` | (a) mutasyon geri alındıktan sonra dosyanın **SHA-256 ile** eski hâline döndüğü doğrulanmıyor; (b) mutasyondan önce **yeşil taban çizgisi** alınmıyor (zaten kırmızı bir testi "mutasyonu yakaladı" sayabilir); (c) hedef AST node'unun **beklenen düğümle eşleştiği** doğrulanmıyor (yanlış yeri mutasyona uğratıp "yakalandı" diyebilir). Kök `CLAUDE.md` §D bu sürücüyü resmî araç olarak anıyor — güvenilirliği doğrudan test kalitesi iddiasını taşıyor |
-| 8 | **frontend `inventoryScreens` flake'i — AZALDI ama SÜRÜYOR** | `frontend/src/pages/admin/inventory/inventoryScreens.acceptance.test.tsx` | **Kayıt bir kez erken kapatıldı ve geri kondu.** İP-12 FAZ 0 `testTimeout`'u 5000 → 9000 ms'ye çekti ve 5 koşumun 5'inde yeşil gördüğü için kaydı "kapandı" sayıp sildi. İP-12 audit'i **7 koşumun 1'inde** düşüşü tekrar gördü: ağır yük altında `ProductPicker`'ın debounce + istek zinciri `findBy` penceresine yetişemiyor (A12 ile eklenen seçici, bu dosyadaki hasar akışlarında artık bir ağ turu daha ekliyor). Yani kök neden TB-23'ün ölçtüğü "bütçe dar" sınıfından; bütçe genişledi, olasılık düştü ama SIFIRLANMADI. Ölçüm: 9000 ms bütçede bu dosyanın en ağır testi ~1786 ms (payı %20) — boşta. Sonraki adım: seçicinin bekleme zincirini testte deterministik hâle getirmek (sahte zamanlayıcı ya da debounce'u test ortamında kısaltmak); bütçeyi daha da büyütmek ÇÖZÜM DEĞİL, gerçek yavaşlama regresyonunu gizler |
+| 8 | **frontend `inventoryScreens` flake** | `frontend/src/**` Vitest | Ara sıra kırılıyor; teşhis edilmedi. Yeşil/kırmızı sinyalini bulandırır ([[TB-10]] ile aynı sınıf) |
 
 ## TB-13 · KVKK silme: kurye PROFİLİ (vesikalık/plaka/telefon) ve silme audit kaydı — ürün kararı bekliyor
 
