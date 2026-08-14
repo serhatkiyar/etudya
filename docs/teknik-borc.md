@@ -37,72 +37,12 @@ dalındaydı ve yeni kayıtlar 29'dan başlamalıydı. Bu yüzden komut artık *
 başına döküm** verir: çıktıda kendi dalınızı görürsünüz, en yüksek numaranın
 kime ait olduğu belirsiz kalmaz.
 
-**DÖRT KURAL (14 Ağu 2026'dan itibaren yürürlükte).** Numara artık dal içinde
-kesinleşmez; merge turunda tahsis edilir.
-
-**(1) Ölçümden önce `git fetch --all` koşulur.** Yukarıdaki komut yerel
-`refs/remotes` kopyasını okur; fetch edilmemişse uzak dallarda çoktan alınmış
-numaralar görünmez ve ölçüm bayat veriyle yapılır. ⚠️ **Bu tek başına
-YETMEZ** — fetch yalnız bayat veri kaynaklı yanlış ölçümü kapatır, eşzamanlı
-iki dalın aynı numarayı almasını ENGELLEMEZ. Kuralın yarışı çözen ayağı (3)'tür.
-
-**(2) Dal içinde geçici etiket kullanılır: `TB-?A`, `TB-?B`, `TB-?C`…** Kayıt
-normal biçimde ve tam olarak yazılır; yalnız kimliği geçicidir. Sözleşme
-metinleri, kod yorumları ve test docstring'leri **bu etiketi taşır**
-(`[[TB-?A]]`). Harf dal içinde benzersizdir, dallar arasında değil — iki dal
-aynı anda `TB-?A` kullanabilir, çakışmazlar çünkü hiçbiri gerçek numara
-değildir.
-
-**(3) Numara merge turunda tahsis edilir**, main'in **o anki** durumuna
-bakılarak. Merge commit'i iki şeyi taşır: **etiket→numara eşlemesi** ve
-**ölçüm çıktısı**. Tahsis anı ile main'e yazma anı aynı turda olduğu için
-araya başka bir dal giremez.
-
-Gerekçe: numara **paylaşılan bir kaynaktır** ve paylaşılan kaynak ancak
-paylaşılan noktada (main) çakışmasız dağıtılabilir. Bu, "ödeme kolu bayrağını
-üretimde fail-closed oku" kararıyla aynı mantıktır: kararı, veriye en yakın ve
-**tek** olan yerde ver.
-
-**(4) Dal içi atıflar merge turunda güncellenir.** Bu bir maliyettir ve
-saklanmaz — ama **bugünkü maliyetin aynısıdır**. Fark şu: iş artık çakışma
-çıktıktan *sonra* değil, *önce* yapılır. Dört çakışmanın dördünde de aynı
-yeniden numaralama işi yapıldı; tek değişen, ne zaman yapıldığı.
-
-Merge sırasında çakışma yine de çıkarsa (ör. iki dal aynı turda merge
-edilirse) **main kanoniktir**: gelen dalın kaydı yeniden numaralanır ve
-eski→yeni eşlemesi buraya yorum olarak yazılır. **Hiçbir kayıt silinmez.**
-
-### Kural neden değişti: dördüncü çakışma yapısaldı
-
-Dört çakışma yaşandı ve **üçü okuma hatasıydı, dördüncüsü değildi**:
-
-| # | Çakışma | Sınıf |
-|---|---|---|
-| 1 | main ↔ İP-3 (TB-7…TB-10) | Okuma hatası — ölçüm yapılmadı |
-| 2 | main ↔ `ip16-flashcard` ↔ `ip16-audit-kapanis` (TB-24) | Okuma hatası — üç dal bağımsız tahsis etti |
-| 3 | `magaza-tasarim` ↔ `ip16-flashcard` (TB-27/28) | Okuma hatası — komut koşuldu ama çıktı `tail -1` ile yanlış okundu |
-| 4 | `sm2-kaldirma` ↔ eşzamanlı dal (TB-36) | **YAPISAL** |
-
-İlk üçü, kurala daha sıkı uyularak önlenebilirdi — ve önlem olarak komut
-"dal başına döküm" verecek şekilde değiştirildi. Dördüncüsü öyle değildir:
-SM-2 kaldırma paketi kuralı **harfiyen** uyguladı (komutu koştu, çıktıyı dal
-başına okudu, en yüksek numarayı — 35 — doğru tespit etti, TB-36'yı aldı,
-ölçüm çıktısını commit mesajına yazdı) ve **yine çakıştı**, çünkü eşzamanlı
-bir dal aynı pencerede aynı ölçümü yapıp aynı numarayı aldı ve main'e önce
-girdi.
-
-Kusur ölçümde değil kuralın yapısındaydı: "ölçüm anında en yüksek + 1", iki
-dal aynı anda ölçtüğünde ikisine de aynı sonucu verir. Klasik bir yarış
-durumudur (TOCTOU): ölçüm ile tahsis arasında hiçbir kilit yoktur ve dallar
-birbirini göremez. **Kural değişikliğinin gerekçesi budur** — ilk üç çakışma
-değil, dördüncüsü.
-
-Değerlendirilip SEÇİLMEYEN alternatif: dallara peşin numara bloğu (her yeni dal
-10'luk aralık alır). Çakışmayı kaldırır ama defterde kalıcı boşluklar bırakır
-ve blok tükendiğinde aynı yarışa döner.
-
-Karar verilene kadar yürürlükteki kural yukarıdaki **üç maddedir**; bu bölüm
-yalnız ölçümü ve öneriyi kaydeder.
+Üç kural: (1) numara **hiçbir dalda** kullanılmamış olmalı; (2) numara
+alındıktan sonra kaydı yazan commit'te ölçüm çıktısı commit mesajına yazılır
+(sonraki tur "gerçekten ölçüldü mü" diye sormak zorunda kalmasın); (3) bir dal
+merge edilirken çakışma çıkarsa **main kanoniktir**, gelen dalın kaydı yeniden
+numaralanır ve eski→yeni eşlemesi buraya yorum olarak yazılır (hiçbir kayıt
+silinmez).
 
 ---
 
@@ -159,7 +99,7 @@ yalnız ölçümü ve öneriyi kaydeder.
      Uçtan uca doğrulama: kaydın kendi ölçüm vakası `IP16-21` yeniden koşuldu →
      "YAKALANDI (7 test kırıldı)", yedisi de KURULUM HATASI etiketli.
      Kaydın 2. adımı (geçmiş "YAKALANMADI" kayıtlarını tara) da yapıldı:
-     `docs/` altında üç kayıt var; `ip16-aralikli-tekrar-sozlesme.md`'deki IP16-21
+     `docs/` altında üç kayıt var; `ip16-flashcard-sozlesme.md`'deki IP16-21
      zaten bu kusurun kurbanı olarak işaretlenmişti, `IP16-27` ve
      `ip1a-…::A2` gerçekten zayıf testti ve ikisi de o turda düzeltildi.
      Geriye düzeltilmesi gereken yanlış kayıt KALMADI.
@@ -221,64 +161,6 @@ yalnız ölçümü ve öneriyi kaydeder.
      (`TB-36 → TB-44 → TB-?A`). O TB-44 hiçbir zaman başlık olarak
      tahsis edilmemişti; buradaki TB-44 ile ilgisi yoktur. -->
 
-<!-- Numaralandırma notu (SM-2 kaldırma paketi, merge turu — 14 Ağu 2026):
-
-     Bu iki kayıt dal içinde geçici etiketle (TB-?A / TB-?B) durdu; numara
-     kuralın dördüncü maddesi gereği MERGE TURUNDA ölçülerek verildi.
-
-     Ölçüm (`git fetch --all` sonrası, tüm yerel + uzak dallar): en yüksek
-     `^## TB-<n>` başlığı **45** (`main=45 origin/main=45`; sonraki
-     `research/focus-study-rooms=36`, `sm2-kaldirma=31` — kendi kayıtları
-     etiket olduğu için numaraya girmiyor, kuralın beklenen davranışı).
-
-       TB-?A  (`ip16_srs_izin_kodu_hizalama` rol bağı taşıması) → **TB-47**
-       TB-?B  (`app.routes` yol araması sessizce boş döner)      → **TB-46**
-
-     Numaraların etiket sırasına ters düşmesi bilinçlidir ve İP-17 merge
-     turundaki gerekçenin aynısıdır: bu dosya AZALAN numara sırasında tutulur,
-     iki kayıt da aynı turda açıldı, blokları yerinden oynatmamak için üstteki
-     daha yüksek numarayı aldı.
-
-     ⚠️ TB-44 KARIŞIKLIĞI (İP-17 merge notunun uyardığı nokta — teyit edildi):
-     bu dalın önceki notu TB-44'ü bir kimlik geçmişi olarak anıyordu
-     (`TB-36 → TB-44 → TB-?A`). O TB-44 hiçbir zaman başlık olarak tahsis
-     EDİLMEDİ; yalnız bu dal içinde geçici olarak kullanıldı ve kural
-     değişince etikete döndü. Bugün defterdeki **TB-44 İP-17'nindir**
-     ("Yeni kart sıralaması (`_order_id`) nöbetsiz") ve bu paketle ilgisi
-     yoktur. Kimlik geçmişi kaydı bu yüzden buradan kaldırılmadı, ama
-     numarayla değil ETİKETLE anılıyor: bu paketin kayıtları TB-46 ve TB-47'dir.
-
-     Kimlik geçmişleri (tam):
-       TB-47 : TB-36 (çakıştı) → TB-44 (dal içi, terk edildi) → TB-?A → TB-47
-       TB-46 : TB-34 (dal içi, terk edildi) → TB-?B → TB-46
--->
-
-## TB-47 · `ip16_srs_izin_kodu_hizalama`'nın rol bağı taşıması NÖBETSİZ — sökülünce hiçbir test kırılmıyor
-
-| | |
-|---|---|
-| **Bulundu** | SM-2 kaldırma paketinin audit hazırlığı, mutasyon provası **D6** (13 Ağu 2026). Kaldırma paketinin kendi işi değil; komşu paketin kodu prova sırasında ölçüldü |
-| **Yer** | `backend/migrations/versions/ip16_srs_izin_kodu_hizalama.py` — bayat kodların rol bağlarını taşıyan `INSERT` (`:95-112`) ↔ aynı dosyadaki `ROLE_GRANTS` döngüsü (`:122-141`) |
-| **Durum** | Migration iki iş yapar: (1) bayat izin kodlarını (`srs.platform.*`) siler, (2) o kodların **rol bağlarını güncel koda (`srs_platform.*`) taşır**. İP-16 sözleşmesi ikisinin **birlikte** yapıldığını, yalnız kimliği değiştirmenin yetmeyeceğini açıkça söyler. Ama (2) için nöbetçi YOK |
-| **Ölçüm (D6)** | Taşıma `INSERT`'i etkisizleştirildi (`WHERE eski.code = '__mutasyon_yok__'` — SQL geçerli kalır, hiçbir satır üretmez). `pytest tests/integration/test_ip16_migration_pg.py` → **7 passed**. Mutasyon YAKALANMADI |
-| **Neden yakalanmıyor** | `ROLE_GRANTS` döngüsü doğru kodları `SUPER_ADMIN` ve `EDUCATION_MANAGER`'a **koşulsuz** veriyor. `test_B7_BAYAT_IZIN_KODLARI_UPGRADE_ILE_DUZELIR` rol iddiasını tam bu iki rol üzerinden kuruyor (`"SUPER_ADMIN" in roller and "EDUCATION_MANAGER" in roller`), dolayısıyla taşıma hiç çalışmasa da yeşil kalıyor. Test, taşımayı değil `ROLE_GRANTS`'ı ölçüyor |
-| **Etki** | Taşımanın gerçek işlevi **katalog dışı** rol bağlarıdır: panelden elle bir role `srs.platform.view` verilmişse, `ROLE_GRANTS` onu geri getirmez — yalnız taşıma getirir. Taşıma sessizce bozulursa (ya da bir refactor'da düşerse) o rol izni **kalıcı olarak kaybolur** ve migration yine "başarılı" döner. Bu, İP-16'nın B7 tuzağının aynı ailesinden: sessiz kayıp |
-| **Kapsam** | Bu kayıt SM-2 kaldırma paketinin kapsamı DIŞINDADIR. Kaldırma paketi `git diff main...HEAD` ile ölçtü: B7 test gövdelerinde **tek satır** değişiklik yapmadı (dokunulan yerler yalnız `birlesik_agac` fixture'ı ve iki B1 düğümü). Boşluk İP-16 merge edildiğinde de oradaydı; prova onu yalnızca görünür kıldı |
-| **Sonraki adım** | B7'ye bir düğüm eklenmeli: bayat dünya kurulurken izin **`ROLE_GRANTS`'ta olmayan bir role** de bağlanır (ör. `SUPPORT`/özel bir rol), `upgrade head` sonrası o bağın **güncel koda taşındığı** ölçülür. D6 mutasyonu o düğümü kırmalıdır — eklendikten sonra prova tekrarlanıp yakalandığı gösterilmelidir |
-
-## TB-46 · `app.routes` üzerinden yol araması SESSİZCE boş döner — kaldırma testleri yalancı yeşil olur
-
-| | |
-|---|---|
-| **Bulundu** | SM-2 kelime kartı kaldırma paketi, kırmızı matris turu (13 Ağu 2026). Yeni yazılan bir "bu uçlar artık yok" testi, kaldırma HİÇ YAPILMAMIŞKEN yeşil döndü |
-| **Yer** | FastAPI `include_router` — `app.routes` / `APIRouter.routes` üzerinde `path` araması yapan her test |
-| **Durum** | `include_router` route'ları düzleştirmez; tembel bir `_IncludedRouter` nesnesi bırakır (`path == ""`) ve alt-router yolları ancak istek çözümlenirken açılır. `app.routes` bu depoda **9 girdi** döner (openapi/docs/health + bir `_IncludedRouter`); yüzlerce gerçek uç orada GÖRÜNMEZ |
-| **Etki** | Yön kritik: bir uç için `assert yol in app.routes` yazan test **yanlış kırmızı** verir (bu bir kez yaşandı, İP-16 commit 1), `assert yol not in app.routes` yazan test ise **yalancı yeşil** verir — ve bu ikincisi tehlikelidir, çünkü kaldırma yapılmadan da geçer. Yani "bu sistem kaldırıldı" iddiasının kanıtı olarak sunulabilir ve hiçbir şey ölçmemiş olur |
-| **Neden bu kayıt açıldı** | Tuzak zaten ÜÇ yerde yorum olarak belgeliydi (`tests/integration/test_ip16_privacy_pg.py` D-6c/D-7, `tests/acceptance/test_f30_packing_contract.py::_router_yollari`, `tests/integration/test_ip3_operator_active_gate_pg.py`). Buna rağmen dördüncü kez aynı yere düşüldü. **Belge yetmiyor**: yorum, o dosyayı okuyanı korur, yeni dosya yazanı korumaz |
-| **Kural** | Route tablosu iddiaları **OpenAPI şemasından** okunur (`app.openapi()["paths"]`), `app.routes`'tan değil. Yokluk iddialarına ayrıca bir doluluk nöbetçisi konur (ör. komşu bir önekin yollarının VAR olduğu), yoksa boş/kapalı şema iddiayı kendiliğinden geçirir — `ENVIRONMENT=production` OpenAPI'yi kapatır |
-| **Sonraki adım** | Yorumla yetinmeyen bir nöbetçi: `app.routes`/`.routes` üzerinde path araması yapan test kaynaklarını AST ile tarayıp reddeden bir meta-test (düşük güçlü ama bu tuzağın tekrarını gerçekten kesen tek şey), ya da testlere ortak bir `router_yollari()` yardımcısı verip doğrudan erişimi bırakmak |
-| **Şimdilik koruma** | Kaldırma paketinin kendi düğümü OpenAPI'ye çevrildi ve doluluk nöbetçisi eklendi (`backend/tests/test_flashcards_kaldirildi.py::test_R2_*`) |
-
 ## TB-45 · Yeşil taban çizgisi nöbetçisi ORTAK sürücüde YOK — kırmızı tabanda "YAKALANDI" denebiliyor
 
 | | |
@@ -300,7 +182,7 @@ yalnız ölçümü ve öneriyi kaydeder.
 | **Durum** | Sıra tersine çevrildiğinde **hiçbir test kırılmıyor**. Sözleşme "yeni kartlar `card_id` artan = ekleniş sırası" diyor ama bunu ölçen bir düğüm yok |
 | **Ölçüm (denetçinin)** | `_order_id` tersine çevrildi → **76 test seçildi, 0 kırıldı**. Ölçüm kazası olmadığı **karşılaştırma provasıyla** gösterildi: birincil sıra bozulduğunda (`due_at.asc()` → `.desc()`, denetçinin D-5 provası) **aynı 76 testten 1'i** kırıldı. Yani koşum düzeneği çalışıyor, boşluk gerçek |
 | **Etki** | Bugün davranış doğru, yalnız korumasız: yeni kart sırasını bozan bir değişiklik sessizce geçer. Kullanıcıya etkisi "yeni kartlar rastgele/ters sırada geliyor" olur — deste tasarımı sıraya bağlıysa (alfabe, konu sırası, kolaydan zora) öğrenme akışı bozulur ama hiçbir test bunu söylemez |
-| **Sınıf** | İP-17'nin `IP17-5` provasında bulunan **Q-9 tie-breaker boşluğuyla aynı sınıf** (bkz. `ip16-aralikli-tekrar-sozlesme.md` §4.4): sözleşme sıralama kuralını yazmış, test kurulumu o kuralın devreye girdiği durumu hiç üretmemiş. İkisi de İP-16 kapsamından geliyor, İP-17 yalnız birini kapattı |
+| **Sınıf** | İP-17'nin `IP17-5` provasında bulunan **Q-9 tie-breaker boşluğuyla aynı sınıf** (bkz. `ip16-flashcard-sozlesme.md` §4.4): sözleşme sıralama kuralını yazmış, test kurulumu o kuralın devreye girdiği durumu hiç üretmemiş. İkisi de İP-16 kapsamından geliyor, İP-17 yalnız birini kapattı |
 | **Neden ertelendi** | Denetim "merge edilebilir" verdi ve bu bir P2; kapatmak İP-17'nin kırmızı matrisine yeni düğüm eklemek demek, o da audit'ten geçmiş matrisi merge öncesi kaydırırdı |
 | **Sonraki adım** | Q-9 düğümüne **ikinci bir yeni kart** ekle (bugün tek yeni kart var, tek kartla sıra gözlenemez) ve sunulma sırasının `card_id` artan olduğunu doğrula; ardından `_order_id`'yi tersine çeviren bir mutasyon provasıyla nöbetçiliğini kanıtla |
 
@@ -552,6 +434,31 @@ products` ile `UPDATE orders` sırası).
 | **Neden ertelendi** | Doğru çözümün iki parçası var: (1) damganın repoda karşılığı olduğunu doğrulamak (ucuz: `alembic_version.version_num` ∈ `versions/*.py` revision kimlikleri; bilinmeyen damgada fail-fast + beklenen revizyonu söyle — guard bunun YANINA, sonrasına değil); (2) şemanın damgayla uyuştuğunu CI'da **kapı** yapmak (`alembic check`). İkincisi bugün çapraz-dal sapması yüzünden kırmızı verir, yani dal durumu temizlenmeden kapıya çevrilemez. İP-16'nın kapsamı aralıklı tekrardır |
 | **Sonraki adım** | (1) `ensure_schema`'ya damga-repo doğrulaması + bilinmeyen damgada fail-fast; `--purge` guard'ını yalnız **bilinen** squash-öncesi revizyon listesine daralt; (2) taze DB'de `alembic upgrade head && alembic check` CI kapısı; (3) `down_revision` değiştiren her commit'in "eski zincirle kurulmuş DB'ler yeniden kurulmalı" notunu taşıması sözleşme kuralı olsun; (4) `AUTO_CREATE_DB=false` maddesini lansman kontrol listesine ekle |
 | **AYRI İŞ PAKETİ — "doğrula modu" (9 Ağu 2026'da önerildi, BİLİNÇLİ OLARAK ERTELENDİ)** | Yukarıdaki (1)-(4) hâlâ geçerli; bu satır onları **sıraya** koyar ve bir madde ekler. **(A) `ensure_schema` "kur" modundan "doğrula" moduna geçsin:** açılışta `alembic current` ile `heads` karşılaştırılsın, eşit değilse uygulama **açılmasın** ve `alembic upgrade head` koşulması söylensin. Maliyeti tek sorgu. Kritik tasarım kararı: bu doğrulama **`AUTO_CREATE_DB`'den BAĞIMSIZ, her zaman** koşmalı — bugün bayrak kapalıyken hiçbir kontrol yok, yani şema kayması *sessizce* değil *hiç* fark edilmiyor. **(B) `--purge` guard'ını bilinen revizyon listesine daralt** (= mevcut (1)'in ikinci yarısı). **(C) `AUTO_CREATE_DB=false` dev varsayılanı olsun**, temiz kurulum `docker-compose`'da backend'den ÖNCE koşan ayrı bir `migrate` adımına bağlansın. **SIRA ÖNEMLİ: (A) → (C).** (C)'yi (A)'sız uygulamak durumu BUGÜNKÜNDEN KÖTÜLEŞTİRİR: bu depoda sekiz worktree ve farklı migration head'li dallar var; otomatik hizalama kalkar ama yerine hiçbir uyarı gelmez, dal değiştirip `upgrade head` koşmayı unutan geliştiricinin uygulaması sessizce eski şemayla açılır. (A) tek başına da anlamlı bir ilk adımdır; (C) onsuz yapılmamalıdır. Bu paket İP-16 veya operasyon turunun kapsamı değildi, ayrı bir tur ister |
+
+## TB-28 · Entegrasyon testleri **canlı Redis'e** (db 0) yazıyor — izolasyon yok
+
+| | |
+|---|---|
+| **Bulundu** | presence flush kapanış turu, 9 Ağu 2026 |
+| **Yer** | `backend/tests/integration/conftest.py` (ve tüm `*_factory.py`) — `POSTGRES_DB` tek kullanımlık test veritabanına yönlendirilir ama **`REDIS_URL` hiçbir yerde ezilmez**; `httpx.ASGITransport` gerçek `app`'i dependency override olmadan sürdüğü için her kimlik doğrulamalı istek `get_current_active_user` → `presence.touch` zincirinden geçer |
+| **Ölçüm** | Geliştirme Redis'inde (db 0) `presence:dirty` **7.488 kayda** ulaşmıştı. Kuyruktaki kimlikler kanıt: `clients:3939`, `clients:2632` — oysa geliştirme veritabanındaki en büyük `clients.id` **1398**'dir (14 canlı satır). Yani kayıtların bir kısmı **başka veritabanlarından** gelmiş: `clients_id_seq` tepe değerleri `adana_f29_test` 7089, `adana_ip2b_test` 5656, `ip1a_test` 4471, `ceyhandb` 4451 |
+| **Etki** | (1) Test verisi geliştirme Redis'ini kirletiyor — §G'nin "bir testin ürettiği veri başka teste kalmaz" sözü Redis tarafında **hiç** geçerli değil; (2) paylaşılan anahtar alanı yalnız presence değil: `core/ratelimit` kovaları, `core/token_denylist` jti'leri, `core/courier_position` konumları da aynı db 0'da — bir test koşumu geliştiricinin oturumunu denylist'leyebilir ya da rate-limit kovasını doldurabilir; (3) ters yönde flaky: geliştirme sırasında dolan bir kova, testte fail-open olmayan bir yolu beklenmedik biçimde etkileyebilir |
+| **Neden ertelendi** | Bu turun kapsamı presence flush'ının kendisiydi. Presence testleri kendi izolasyonunu **çözdü** (`test_presence_flush_pg.py::redis_izole` ayrı bir Redis veritabanına, db 15'e bağlanır), ama bunu suite geneline yaymak conftest'e `REDIS_URL` ezmesi + `flushdb` teardown'ı eklemek ve her fabrikanın Redis dokunuşunu gözden geçirmek demek — ayrı ve ölçülmesi gereken bir iş |
+| **Sonraki adım** | (1) `tests/integration/conftest.py`'de session kapsamlı bir fixture ile `settings.REDIS_URL`'i ayrı bir Redis veritabanına (ör. db 14) çevir; (2) suite başında/sonunda o db'yi `FLUSHDB` et; (3) hijyen nöbetçisinin Redis karşılığını ekle (suite sonunda beklenmeyen anahtar kalmışsa kırmızı); (4) geliştirme Redis'inde kalan çöpü tek seferlik temizle |
+| **Kabul ölçütü** | Tam `tests/integration` koşumu sonrası **db 0'da** `presence:dirty`, `rl:*`, `denylist:*`, `courier:*` anahtar sayılarının **değişmemesi** (koşum öncesi/sonrası ölçülerek) |
+
+## TB-27 · `last_seen_at` iki ayrı yoldan yazılıyor; presence yolunun izlenmesi yalnız log
+
+| | |
+|---|---|
+| **Bulundu** | presence flush düzeltmesinin kapanış turu, 9 Ağu 2026 |
+| **Yer** | `backend/api/deps.py::get_current_active_user:81-87` ↔ `backend/core/presence.py::flush_to_db` ↔ `backend/api/routers/auth.py:203` |
+| **Durum** | Üç yazma yolu var ve yalnız biri kasıtlı: (a) login `auth.py:203`'te doğrudan atar ve commit eder; (b) `deps.py` ORM nesnesine `user.last_seen_at = now` yazar — yorum "DO NOT commit to DB synchronously" der, **ama** aynı istek yazan bir uçsa `get_db`/servis commit'i bu alanı da **yan etkiyle kalıcı yapar**; (c) asıl yol, Redis kuyruğundan toplu flush |
+| **Etki** | `last_seen_at`'in anlamı uca göre değişiyor: yazan uçlara giden kullanıcıda anlık, salt-okunur gezinen kullanıcıda flush aralığı kadar gecikmeli. Daha önemlisi bu yan etki, **presence yolu 71 gün boyunca hiç çalışmazken bile** verinin "makul" görünmesini sağladı — bozukluğu maskeledi (bkz. bu turun bulgusu: 30 May–9 Ağu arası flush SQL'i her turda `integer = text` ile patlıyordu) |
+| **Bu turda kapananlar** | Flush SQL'i düzeldi (CAST), tablo adı allowlist'e alındı, `HGETALL`+`DEL` yarışı değer karşılaştırmalı silmeyle kapandı, bozuk anahtar artık turu düşürmüyor, kuyruk `PRESENCE_DIRTY_MAX_ENTRIES` (50k) üstünde kritik loglanıyor. Kanıt: `tests/integration/test_presence_flush_pg.py` (7 test, gerçek PG + gerçek Redis) + mutasyon provaları PR1–PR4 |
+| **Açık kalan** | (1) `deps.py`'deki örtük yan etki — sözleşme netleştirilmeli (ya bilinçli "yazan uçta anlık" diye belgelensin, ya da nesneye hiç yazılmasın); (2) kuyruk şişmesi yalnız **log** üretiyor — `/health` teşhis ucunda ya da bir alarmda görünmüyor, yani nöbetçi hâlâ birinin logu okumasına bağlı; (3) 30 May–9 Ağu arası `last_seen_at` verisi **geri doldurulamaz** (Redis kuyruğu düşürüldü, o dönemin gezinme izi yok) — bu tarih aralığındaki "son görülme" değerleri yalnız login/yazma anlarını yansıtır |
+| **Sonraki adım** | (a) `deps.py` sözleşmesini seç ve testle sabitle; (b) `presence:dirty` boyutunu `/health` çıktısına (üretimde ayrıntısız) ekle; (c) `last_seen_at` okuyan yüzeylerin listesi bu kayıtta: `clients.py::ClientPublicOut`, `admin_service.py:318` (kullanıcı dizini + `/yonetim` kullanıcı detayında "Son görülme"), `search_service.py:64` (`TutorOut`, frontend'de **tüketilmiyor**), `client_service.py:61` (öğrenci listesi **sıralama anahtarı** — flush ölüyken sıra login zamanına göre oluşuyordu), frontend `StudentProfile.tsx` (`/ogrenciler/:id` — eğitmen panelinden, mesajlardan ve soru listesinden link alır; "Çevrimiçi" rozeti + "son görülme", 120 sn eşiği). `ClientCard.tsx` aynı rozeti taşır ama **hiçbir yerden import edilmiyor** (ölü bileşen; `useClientSearch` hook'u da tüketilmiyor) |
+
 
 ## TB-26 · Ürün kapak görselleri `library-photos/` önekini kütüphane fotoğraflarıyla paylaşıyor
 
