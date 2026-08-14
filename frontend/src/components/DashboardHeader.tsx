@@ -12,7 +12,6 @@ import { useMessagesUnreadCount } from "@/hooks/useMessages";
 import { roleHome } from "@/lib/roles";
 import { resolveSurface } from "@/lib/navPrefs";
 import { ROUTES } from "@/lib/routes";
-import { ROLE_IDS } from "@/types";
 import type { NavItem } from "@/lib/nav";
 
 const navIconClass = ({ isActive }: { isActive: boolean }) =>
@@ -145,9 +144,13 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
     ? "sticky top-0 z-40 border-b border-slate-100 bg-white/80 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/80"
     : "border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900";
   const innerPad = "px-4 md:px-8 pt-5 pb-2";
+  // md+'de tam yatay wordmark; altında yalnız yazısız simge (mobilde yer açmak için).
   const logoClass = transparent
-    ? "h-8 sm:h-10 w-auto object-contain"
-    : "h-7 sm:h-8 w-auto object-contain";
+    ? "hidden md:block md:h-9 w-auto object-contain"
+    : "hidden md:block md:h-8 w-auto object-contain";
+  const logoCompactClass = transparent
+    ? "h-8 w-auto object-contain md:hidden"
+    : "h-7 w-auto object-contain md:hidden";
 
   return (
     <>
@@ -160,7 +163,7 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
             className="group flex shrink-0 items-center gap-2 transition hover:opacity-90"
             aria-label="Ana sayfa"
           >
-            <NavbarWidget logoClass={logoClass} />
+            <NavbarWidget logoClass={logoClass} logoCompactClass={logoCompactClass} />
           </Link>
         </div>
 
@@ -237,23 +240,16 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
 
         {/* Mobil: bildirim + hamburger */}
         <div className="flex flex-1 items-center justify-end gap-1 sm:hidden">
-          {/* Favoriler ÖĞRENCİYE aittir (`STUDENT_NAV`). Bu kısayol role
-              bakmadan basılıyordu: eğitmenin ve kütüphane operatörünün mobil
-              üst barında, kendilerine ait olmayan ve boş açılan bir ekrana
-              giden ikon duruyordu. Operatörün işi fiziksel olarak mobildir
-              (QR kapıda okutulur), yani yanlış ikonu en çok o görüyordu. */}
-          {user?.role_id === ROLE_IDS.CLIENT && (
-            <NavLink
-              to={ROUTES.favorites}
-              title="Favorilerim"
-              aria-label="Favorilerim"
-              className="inline-flex shrink-0 items-center justify-center rounded-lg p-2 text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              <span className="relative">
-                <Icon name="favorites" className="h-6 w-6" />
-              </span>
-            </NavLink>
-          )}
+          <NavLink
+            to={ROUTES.favorites}
+            title="Favorilerim"
+            aria-label="Favorilerim"
+            className="inline-flex shrink-0 items-center justify-center rounded-lg p-2 text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <span className="relative">
+              <Icon name="favorites" className="h-6 w-6" />
+            </span>
+          </NavLink>
           <NotificationsBell />
           <button
             type="button"
@@ -287,6 +283,12 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
         </div>
       </div>
       </div>{/* /innerPad */}
+
+      {center && (
+        <div className="flex justify-center overflow-x-auto px-4 pb-3 lg:hidden" style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}>
+          {center}
+        </div>
+      )}
 
       {bottom && (
         <div
