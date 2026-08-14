@@ -192,7 +192,7 @@ denemesinde patlar (yanlış index adı, ters FK sırası, eksik kolon).
 
 ## 5. Yol boyunca bulunan iki gizli borç
 
-### 5.1 `app.routes` tuzağı → **TB-?B**
+### 5.1 `app.routes` tuzağı → **TB-46**
 
 Matrisin R2 düğümünün ilk hâli route tablosunu `app.routes` üzerinden okuyordu
 ve kırmızı fazın ilk koşusunda **16 kırmızının yanında tek yeşil** olarak
@@ -305,7 +305,7 @@ olarak dokunmuş durumda**. İkisi de sessiz bozulma riski taşır:
 
 `docs/teknik-borc.md`'ye üç dal birden dokunuyor. **Bu paketin kayıtları artık
 numaralı DEĞİLDİR** — defterin dört maddelik yeni kuralı gereği dal içinde
-geçici etiket taşırlar (`TB-?A`, `TB-?B`) ve numara **merge turunda** tahsis
+geçici etiket taşırlar (`TB-47`, `TB-46`) ve numara **merge turunda** tahsis
 edilir. Bu yüzden bu dosyanın `teknik-borc.md` ile numara çakışması artık
 yapısal olarak mümkün değildir; merge turunda yapılacak iş §10.2'de listelidir.
 
@@ -325,16 +325,52 @@ Canlı üretim kodunda **sıfır**. Kalan hitler ve nedenleri:
 
 ## 7. Doğrulama kapıları
 
-### 7.1 Otomatik
+### 7.1 Otomatik — **main merge'i sonrası** (İP-14 · İP-17 · İP-18 dahil)
 
-| Kapı | Sonuç |
-|---|---|
-| `pytest` (integration/verify hariç) | **954 passed** |
-| `pytest tests/integration` | **1294 passed · 0 failed · 16 skipped** |
-| frontend `vitest run` (tam) | **844 passed · 82/82 dosya** |
-| `ruff check backend/` | temiz |
-| frontend `tsc -b` | temiz |
-| Matris | 16 + 2 backend düğüm · 7 frontend düğüm |
+Ölçüm `main = 63440f6` birleştirildikten sonra, **tek kullanımlık** bir
+veritabanında yapıldı (`adana_sm2_test`). Geliştirme kataloğu `ceyhandb`'ye
+KOŞULMADI ([[TB-35]]); `POSTGRES_USER`/`POSTGRES_PASSWORD` ve
+`PAYMENT_PROVIDER=fake` elle verildi ([[TB-21]]: aksi hâlde entegrasyon
+testleri `.env`'den iyzico alıp gerçek sandbox'a çıkıyor).
+
+| Kapı | Taban (main, İP-17 sonrası) | Bu dal | Delta |
+|---|---|---|---|
+| `pytest tests/integration` | 1323 · 16 skip | **1325 passed · 16 skip** | **+2** |
+| `pytest` (integration/verify hariç) | 946 | **962 passed** | **+16** |
+| `pytest tests/verify` (CI deseni) | — | **132 passed** | — |
+| `pytest tests/acceptance` | — | **197 passed** | — |
+| `pytest -k "ip16 or ip17"` | — | **76 passed** | — |
+| `pytest -k ip18` | — | **22 passed** | — |
+| `pytest -k ip14` | — | **7 passed** | — |
+| frontend `vitest run` | 890 · 85 dosya | **897 passed · 86 dosya** | **+7 · +1** |
+| `eslint src` | 0 hata · 34 uyarı | **0 hata · 32 uyarı** | **−2 uyarı** |
+| `ruff check backend/` | temiz | temiz | — |
+| frontend `tsc -b` | temiz | temiz | — |
+
+#### Delta neden NEGATİF değil — beklenti düzeltmesi
+
+Merge turuna girerken beklenti "kaldırma paketi sayıları **düşürecek** (silinen
+testler)" idi. **Düşürmedi; ölçüm bunun tersini gösteriyor** ve sebebi
+kaldırılan sistemin kendisidir:
+
+- **Backend tarafında silinen test YOKTUR** — eski SM-2 paketinin hiç testi
+  yoktu. Bu, kaldırmadan önce de bilinen bir şeydi:
+  `docs/DENETIM-RAPORU-2026-07-31.md` onu "testsiz backend router: `flashcards`
+  (10 uç)" diye kaydetmişti. Yani 273 satırlık `_apply_sm2` algoritması ve 10
+  uç, tek bir nöbetçi olmadan silindi.
+- **Frontend tarafında da test dosyası silinmedi.** Eski sistemin kendi test
+  dosyası yoktu; yalnız `lib/routes.test.ts` içinde 5 assertion vardı ve onlar
+  **silinmedi, değiştirildi** (yerlerine yaşayan rotaların — `srsDeck` vb. —
+  eşdeğer iddiaları kondu). Ölçüldü: `it(` düğüm sayısı **9 → 9**.
+- Ölçüm: `git diff --name-status ed4ff95..HEAD -- backend/tests frontend/src`
+  → silinen (`D`) test dosyası **yok**.
+
+Dolayısıyla bütün delta **eklemedir**: +16 (R1/R2/R4) · +2 (R3/R3b) · +7
+(frontend yokluk matrisi) · +1 dosya. Tek azalan sayı **eslint uyarısıdır**
+(34 → 32): silinen `Flashcards.tsx`/`FlashcardDeck.tsx` iki uyarı taşıyordu.
+
+Bu, kaldırmanın en dürüst özetidir: **çıkan kodun hiç nöbetçisi yoktu, giren
+nöbetçilerin hepsi yeni.**
 
 ### 7.2 Gerçek tarayıcı duman turu (Chrome + DevTools Protocol)
 
@@ -367,10 +403,28 @@ satırın ilk hâli `GET /srs/decks/platform` (platform galerisi) ve
 `POST /srs/decks/{id}/copy` (kopyalama) yüzeylerini saymıyordu. Satır
 düzeltildi; şimdi 19 yolun tamamı karşılanıyor.
 
-### 7.4 Geliştirme veritabanı
+### 7.4 Migration zinciri — taze tek kullanımlık DB (merge sonrası, elle)
 
-`ceyhandb` yükseltildi: damga `sm2_flashcard_kaldirma`, kalan flashcard tablosu
-**0**, `srs_*` tablo sayısı **8**.
+R3/R3b düğümleri bunu zaten koşar; merge turunda zincir ayrıca **elle** ve
+görünür çıktıyla doğrulandı (tek kullanımlık `adana_zincir_<hex>_test`):
+
+| Adım | Ölçüm |
+|---|---|
+| `upgrade head` | SM-2 tabloları **(yok)** · `srs_*` **8** tablo |
+| `downgrade -1` | `flashcard_decks, flashcards` **geri geldi** · satır sayısı **flashcards=0, decks=0** |
+| `upgrade head` | SM-2 tabloları **(yok)** |
+| `alembic check` | **"No new upgrade operations detected."** |
+
+İkinci satır, revizyon docstring'indeki "downgrade şemayı geri kurar ama
+**veriyi geri getirmez**" cümlesinin canlı ölçümüdür.
+
+### 7.5 Geliştirme veritabanı
+
+`ceyhandb` kaldırma turunda yükseltilmişti: damga `sm2_flashcard_kaldirma`,
+kalan flashcard tablosu **0**, `srs_*` **8**. Merge turunda `ceyhandb`'ye
+**dokunulmadı** ([[TB-35]]); ayrıca `adana_verify` üzerinde CI deseni koşarken
+migration gerçekten uygulandı (`ip16_srs_izin_kodu_hizalama →
+sm2_flashcard_kaldirma`) ve `tests/verify` 132 passed verdi.
 
 ---
 
@@ -446,7 +500,7 @@ assertion'ları taşıma çalışmasa da geçiyor. Taşımanın gerçek işlevi 
 **katalog dışı** rol bağları içindir (panelden elle verilmiş bir izin) — ve o
 yol test edilmiyor.
 
-**Kayıt açıldı: [[TB-?A]]** (numara tahsis komutu yeniden koşuldu; ölçüm
+**Kayıt açıldı: [[TB-47]]** (numara tahsis komutu yeniden koşuldu; ölçüm
 aşağıda §8.7). **Bu boşluk bu paketten gelmiyor:** `git diff main...HEAD` ile ölçüldü — B7
 test gövdelerinde **tek satır** değişiklik yok; değiştirdiğim yerler yalnız
 fixture (satır 51, 124-128) ve iki B1 düğümü. Boşluk İP-16 merge edildiğinde de
@@ -511,7 +565,7 @@ tablo var ama şema başka türlü bozuk olabilir) için de geçerlidir.
 ### 8.6 Denetçiye kısa liste
 
 1. **D6'nın yakalanmayan mutasyonu** — İP-16'nın izin taşıma kodu nöbetsiz
-   (§8.2). Kapsam dışı, **[[TB-?A]] olarak kaydedildi**; kapatma önerisi
+   (§8.2). Kapsam dışı, **[[TB-47]] olarak kaydedildi**; kapatma önerisi
    (katalog dışı bir role bağlanan izin ile B7 düğümü) kayıtta duruyor.
 2. **B1'in benzersiz değeri ölçülmedi** (§8.2 D1) — conftest gölgeliyor.
 3. **R4 zayıf sınıf** (§8.1) — yalnız adın gittiğini kanıtlar.
@@ -529,7 +583,7 @@ tablo var ama şema başka türlü bozuk olabilir) için de geçerlidir.
   ama ölçülmemiştir.
 - **Kaldırma sonrası performans/boyut ölçümü yapılmadı** (bundle küçülmesi vb.).
   Kapsam dışı.
-- TB-?B'nin kalıcı çözümü (`app.routes` üzerinde path araması yapan test
+- TB-46'nin kalıcı çözümü (`app.routes` üzerinde path araması yapan test
   kaynaklarını reddeden meta-test, ya da ortak `router_yollari()` yardımcısı)
   **yazılmadı**; borç defterinde "sonraki adım" olarak duruyor.
 - Bu paket **bağımsız üretim audit'ine gidecektir**; merge kararı ayrıca
@@ -540,10 +594,10 @@ tablo var ama şema başka türlü bozuk olabilir) için de geçerlidir.
 ## 10. Ek: numara tahsisinin hikâyesi (ve kuralın neden değiştiği)
 
 Bu bölüm tarihsel kayıttır: aşağıdaki numaralar **artık geçerli değildir**,
-paketin kayıtları bugün `TB-?A` ve `TB-?B` geçici etiketlerini taşır (§10.2).
+paketin kayıtları bugün `TB-47` ve `TB-46` geçici etiketlerini taşır (§10.2).
 
 Eski kural gereği numara alınmadan önce tüm dallarda ölçülürdü; çıktı kayıt
-commit'ine yazılırdı. `app.routes` kaydı (bugünkü `TB-?B`) alınırken yapılan
+commit'ine yazılırdı. `app.routes` kaydı (bugünkü `TB-46`) alınırken yapılan
 ölçüm bu tur için tekrarlandı — ve **manzara değişmişti**:
 
 | Dal | Numaralar (kuyruk) |
@@ -604,8 +658,8 @@ Bu paketin iki borç kaydı **numarasızdır**. Merge turunda sırayla:
 
    | Etiket | Kayıt | Kimlik geçmişi |
    |---|---|---|
-   | `TB-?A` | `ip16_srs_izin_kodu_hizalama` rol bağı taşıması nöbetsiz | TB-36 → TB-44 → `TB-?A` |
-   | `TB-?B` | `app.routes` üzerinden yol araması sessizce boş döner | TB-34 → `TB-?B` |
+   | `TB-47` | `ip16_srs_izin_kodu_hizalama` rol bağı taşıması nöbetsiz | TB-36 → TB-44 → `TB-47` |
+   | `TB-46` | `app.routes` üzerinden yol araması sessizce boş döner | TB-34 → `TB-46` |
 
 4. Atıfları güncelle — **tam liste** (madde 4):
 
@@ -613,9 +667,9 @@ Bu paketin iki borç kaydı **numarasızdır**. Merge turunda sırayla:
    |---|---|
    | `docs/teknik-borc.md` | iki başlık + taşıma notu |
    | `docs/sm2-kaldirma-sozlesme.md` | §5.1 başlığı, §8.2, §8.6, §9 |
-   | `backend/tests/test_flashcards_kaldirildi.py` | `test_R2_*` sınıflandırma satırındaki `[[TB-?B]]` |
+   | `backend/tests/test_flashcards_kaldirildi.py` | `test_R2_*` sınıflandırma satırındaki `[[TB-46]]` |
 
 5. Merge commit'ine **etiket→numara eşlemesini** ve **ölçüm çıktısını** yaz.
 
-Kontrol: merge sonrası `grep -rn "TB-?A\|TB-?B"` **sıfır** sonuç vermeli.
+Kontrol: merge sonrası `grep -rn "TB-47\|TB-46"` **sıfır** sonuç vermeli.
 
