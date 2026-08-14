@@ -57,20 +57,21 @@ for (const ad of ["localStorage", "sessionStorage"] as const) {
   }
 }
 
-// ── `window.matchMedia` ────────────────────────────────────────────────────
+// ## `window.matchMedia` — jsdom'da HİÇ YOK
 //
-// jsdom bu API'yi HİÇ sağlamaz (tanımlı değil, boş da değil). `themeStore`
-// modül yüklenirken `matchMedia(...).addEventListener` çağırdığı için, onu
-// içeren her zincir — `DashboardShell → DashboardHeader → PersonalizeModal` —
-// testte **render edilmeden** patlıyordu: "window.matchMedia is not a
-// function". Bu yüzden repoda bugüne dek panel kabuğunu (üst bar + nav) gerçek
-// DOM'da render eden bir test yoktu; İP-14'ün navigasyon düğümleri (N-*) tam
-// olarak orayı ölçtüğü için eksiklik burada, ortak kurulumda kapatılır.
+// jsdom bu API'yi uygulamıyor; `window.matchMedia(...)` bir TypeError verir.
+// `themeStore` modül seviyesinde çağırdığı için ("system" tercihi OS temasını
+// canlı izler), ona dolaylı olarak bağlanan HER bileşen testte import
+// aşamasında patlıyordu — DashboardShell → DashboardHeader → PersonalizeModal
+// zinciri yüzünden bu, panel sayfalarının tamamı demektir. Suite yüklenemediği
+// için sonuç "0 test" olur; bu, "test zayıf" ile karıştırılmaması gereken
+// "test hiç koşmadı" hâlidir (kök CLAUDE.md §D'nin --collect-only nöbetçisiyle
+// aynı gerekçe) ve yeşil bir toplamın içinde sessizce kaybolabilir.
 //
-// Uygulama bilinçli olarak "eşleşme yok" (`matches: false`) döner: tema
-// tercihi "system" iken varsayılan AÇIK tema olur ve testler OS ayarına göre
-// değişmez. Dinleyici kaydı sessizce yutulur — store gerçek bir değişim
-// beklemez.
+// Stub bilinçli olarak `matches: false` döner: "system" tercihi testlerde
+// AÇIK temaya çözülür. Karanlık mod paritesini ölçen bir test yazılırsa bu
+// değeri kendi içinde ezmelidir — global varsayılan sessizce tema seçmesin
+// diye burada tek yerde ve görünür durur.
 if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
