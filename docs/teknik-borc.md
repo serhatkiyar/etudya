@@ -89,6 +89,23 @@ silinmez).
      sozlesmesi.md:229`, `ip1a-ders-para-sozlesme.md:676` (tarihsel, dokunulmadı).
      **TB-2** silinmedi ama YARIYA DARALDI — güncel gövdesine bakınız. -->
 
+<!-- Kapanma notu (İP-17, vade granülerliği turu): **TB-29** ("Mutasyon sürücüsü
+     `ERROR` ile düşen testleri kırılmadı sayıyor") KAPANDI ve dosyanın kendi
+     kuralı gereği SİLİNDİ. Kapatan kod: `scripts/mutation_drill.py::_kirilanlar`
+     artık `FAILED` satırlarının yanında `ERROR …::düğüm` satırlarını da
+     topluyor ve onları "(KURULUM HATASI — test hiç koşmadı)" etiketiyle AYRI
+     gösteriyor (kaydın istediği 3. adım); `mutation_drill_ip16`'daki yerel
+     gölge silindi, modül üstteki fonksiyonu doğrudan import ediyor.
+     Uçtan uca doğrulama: kaydın kendi ölçüm vakası `IP16-21` yeniden koşuldu →
+     "YAKALANDI (7 test kırıldı)", yedisi de KURULUM HATASI etiketli.
+     Kaydın 2. adımı (geçmiş "YAKALANMADI" kayıtlarını tara) da yapıldı:
+     `docs/` altında üç kayıt var; `ip16-flashcard-sozlesme.md`'deki IP16-21
+     zaten bu kusurun kurbanı olarak işaretlenmişti, `IP16-27` ve
+     `ip1a-…::A2` gerçekten zayıf testti ve ikisi de o turda düzeltildi.
+     Geriye düzeltilmesi gereken yanlış kayıt KALMADI.
+     ⚠️ Bu değişiklik yedi paketin ölçüm aracını değiştirir; ileride eski bir
+     kapanış raporundaki "YAKALANMADI" satırı okunurken tarihine bakılmalıdır. -->
+
 <!-- Kapanma notu (İP-5, `bda2edf`): **TB-21** ("Entegrasyon testleri
      `.env`'den `PAYMENT_PROVIDER` alıyor") KAPANDI ve dosyanın kendi kuralı
      gereği SİLİNDİ. Kapatan kod iki katmanlıdır: kök `conftest.py`
@@ -129,6 +146,53 @@ silinmez).
      ediyor (tarihsel kayıt, dokunulmadı — TB-3 kapanışındaki desenin aynısı;
      o belge İP-5 turunun ölçümünü anlatıyor ve o tur bu düzeltmeden önceydi).
      -->
+
+## TB-43 · `apply_refunded_amount`'ın `LEAST(…, total)` tavanı ve `refunded_at` COALESCE koruması NÖBETSİZ
+
+| | |
+|---|---|
+| **Bulundu** | İP-18 dar teyit turu (14 Ağu 2026); denetçi ölçtü, bağımsız olarak doğrulandı |
+| **Yer** | `backend/services/order_service.py::apply_refunded_amount` — `UPDATE orders SET refunded_amount = LEAST(refunded_amount + :a, total), refunded_at = COALESCE(refunded_at, now())` |
+| **Ölçüm** | İki korumanın İKİSİ de sökülünce (tavan `LEAST` kaldırıldı, `COALESCE` düz `now()` yapıldı) **56 para testinin hiçbiri kırılmıyor** |
+| **Neden İP-18 kapsamı dışı** | Fonksiyon tanımı tabanla (`c8b05d2`) **bayt-özdeş**. Bağımsız olarak doğrulandı: `ast.get_source_segment` ile çıkarılıp SHA-256'lanan gövde iki tarafta da `f35ffa2006e7…` (aynı yöntemle `reserve_refund` = `9cb77e97a801…`, `reservable_refund` = `03794adefc5a…`, üçü de özdeş). Yani önceden var olan bir borçtur; İP-18 bu fonksiyonu **çağıran** yolu değiştirdi, fonksiyonun kendisini değil |
+| **Neden İP-18 nöbetçileri yakalamıyor** | D12 tam iadeyi ölçer (`refunded_amount == refund_reserved == total`); sıfırdan tam tutara giden tek adımda `LEAST` tavanı zaten devreye girmez ve `refunded_at` de zaten NULL'dur, yani `COALESCE` ile düz `now()` aynı sonucu verir. Korumaların ayırt edici olduğu hâl **kısmi iade + ikinci hareket**tir ve o, İP-18'in değil İP-2a'nın (RMA) alanıdır |
+| **Gerçek risk** | Orta. `LEAST` düşerse kümülatif kısmi iadeler `refunded_amount`'ı `total`'ın ÜSTÜNE çıkarabilir (ciro raporu negatif net ciro gösterir; `escrow.order_inflight_refund` `total - kesin` hesabını negatife düşürür). `COALESCE` düşerse **ilk** iade zamanı her yeni kısmi iadede ezilir — iade penceresi/denetim izi için kullanılan damga kayar |
+| **Sonraki adım** | İP-2a alanında iki düğüm: (1) `refunded_amount + tutar > total` olacak şekilde ikinci bir kısmi iade → kolon `total`'ı AŞMAMALI; (2) iki ardışık kısmi iade → `refunded_at` **ilk** iadenin damgasını korumalı. İkisi de `tests/integration/test_ip2a_partial_math_pg.py`'ye aittir |
+
+## TB-42 · Mutasyon sürücüsünün `ERROR` gölgelemesi kısmen kör — düğüm ayracı olmayan koleksiyon hatasını saymıyor
+
+| | |
+|---|---|
+| **Bulundu** | İP-18 bağımsız audit'i (14 Ağu 2026) |
+| **Yer** | `backend/scripts/mutation_drill.py::_kirilanlar` — **ORTAK sürücü**. Kayıt açıldığında kusur `mutation_drill_ip18.py` ve `_ip16.py`'deki yerel gölgelerdeydi; İP-17 turunda TB-29 ortak sürücüde kapatılınca iki gölge de silindi (İP-17 merge adaptasyonu) ve kusur tek yerde toplandı. Yani artık düzeltilecek TEK nokta var |
+| **Durum** | Gölgeleme yalnız içinde `::` geçen `ERROR` satırlarını sayar. Pytest, KOLEKSİYON düzeyinde patlayan bir dosyayı `ERROR tests/x.py - NameError: …` biçiminde, yani **düğüm ayracı olmadan** raporlar; o satır sayılmaz ve mutasyon "YAKALANMADI" görünebilir |
+| **Neden `::` şartı kaldırılamaz** | Yakalanan log çıktısı da `ERROR ` ile başlar (`ERROR    adana.escrow:escrow.py:518 …`). Onu da saymak, ERROR log yazan HER mutasyonu "yakalandı" gösterirdi — ölçüm aracını **yalancı yeşil üreticisine** çevirirdi |
+| **Yön** | Güvenli: eksik sayar, fazla saymaz. Yani bugünkü "11/11 yakalandı" sonucu bu kusurdan **şişmiş değildir** |
+| **Bugünkü durum** | Kusur duruyor. İP-18 turunda docstring'in fazla geniş iddiası daraltıldı; İP-17 merge adaptasyonunda kusur tek noktaya indirildi (gölgeler silindi). Davranış değişmedi |
+| **Sonraki adım** | İki deseni ayırt eden eşleştirici (`^ERROR (\S+\.py)(::\S+)? ` + logger satırlarının çoklu boşluk/`ad:dosya:satır` şeklini dışlama) ve bunun **kendi pozitif kontrolü**. Ortak `mutation_drill.py` üzerinde yapılır — TB-29 kapandığı için ikinci bir yerde daha düzeltmek GEREKMEZ |
+
+## TB-41 · İP-18 AST nöbetçisi kandırılabilir — `values` sözlüğü değişkene alınırsa görmüyor
+
+| | |
+|---|---|
+| **Bulundu** | İP-18 bağımsız audit'i (14 Ağu 2026); denetçi çalışan bir kaçış üretti |
+| **Yer** | `backend/tests/test_ip18_odeme_kosulu.py::_paid_yazan_dogrudan_claimler` |
+| **Kaçış** | Dedektör yalnız `escrow.claim(..., values={...})` biçimini, yani **satır içi sözlük değişmezini** tarar. `values` bir DEĞİŞKENE alınırsa (`deger = {"payment_status": "PAID", …}; await escrow.claim(..., values=deger)`) hem AST nöbetçisi hem de **21 davranış testi** geçti — yani boğaz noktası sessizce atlanabiliyor |
+| **Neden davranış testleri de geçti** | Kaçış claim'in *koşulunu* değil *bulunabilirliğini* bozuyor; kaçan çağrı hâlâ doğru koşulu taşıyorsa davranış aynı kalır. Yani bu, davranış nöbetçisiyle kapatılamayan **saf yapısal** bir boşluktur |
+| **İP-18 turunda yapılan** | Nöbetçiye **pozitif kontrol** eklendi (`test_yesil_ast_nobetcisi_pozitif_kontrol`: bilinen kötü örneği gerçekten buluyor mu) ve negatif kontrol (boğaz noktasının kendisi + iade yönü claim'i muaf). Bu, [[TB-38]]/(b)'nin "dedektör bozuksa sonsuza dek yeşil kalır" hâlini kapatır ama **kaçışı kapatmaz** |
+| **Sonraki adım** | (1) `values`'ı bir ada bağlanmış sözlüğe kadar izleyen basit yerel veri akışı (aynı fonksiyon gövdesinde `Name → Dict` çözümü); (2) daha sağlamı: kuralı tersine çevir — `escrow.claim`'in `Order` modeliyle çağrılması `_siparis_para_claimi` DIŞINDA topyekûn yasaklansın (iade yönü claim'leri de boğaz noktasından geçsin), o zaman `values` içeriğini okumaya hiç gerek kalmaz |
+
+## TB-40 · Kilit sırası nöbetçisi (D9) kandırılabilir — `FOR UPDATE OF o` deseni hem davranış hem kaynak sözleşmesini geçiyor
+
+| | |
+|---|---|
+| **Bulundu** | İP-18 bağımsız audit'i (14 Ağu 2026); denetçi çalışan bir kaçış üretti ("mutasyon G") |
+| **Yer** | `backend/tests/integration/test_ip18_siparis_kilit_pg.py::test_yesil_checkout_yolu_order_kilidini_urunden_once_almaz` + `backend/tests/acceptance/test_stock_lock_contract.py` |
+| **Kaçış** | Order kilidi `SELECT … FROM <başka tablo> JOIN orders … FOR UPDATE OF o` biçiminde alınırsa: D9'un eşleştiricisi `"for update" in s and "from orders" in s` arar — JOIN'de `orders` **ikinci** tablodur, `from orders` geçmez → **görülmez**. Kaynak sözleşmesi de `_lock_order`/`_siparis_para_claimi` adlarını arar, ham `select()` çağrısını tanımaz → **görülmez**. Yani kilit sırası ters çevrilebilir ve iki nöbetçi de sessiz kalır |
+| **Kurgusal değil** | `select(Order).join(OrderItem).with_for_update(of=Order)` tam bu SQL'i üretir; kod tabanında benzer desen zaten var (`delivery_service.handover_scan` → `.with_for_update(of=Order)`) |
+| **Etki** | Bugün gerçek bir ihlal YOK; bu bir **nöbetçi kapsamı** boşluğudur. Ama İP-18 sözleşmesi §8/1 "D9 tek nöbetçidir" diyor ve o tek nöbetçinin kör noktası şimdi ölçülmüş durumda |
+| **Neden ertelendi** | Doğru çözüm dizgi eşleştirmesini bırakıp kilitlenen **tabloyu** SQL'den ayrıştırmak ya da PostgreSQL tarafından gözlemektir (`pg_locks` anlık görüntüsü: hangi ilişki, hangi sırada `RowExclusiveLock`/`RowShareLock` aldı). İkisi de İP-18'in kapsamından büyük ve ayrı bir doğrulama aracı ister |
+| **Sonraki adım** | (1) Kısa vade: D9'un eşleştiricisini `for update` + (`from orders` **veya** `join orders` **veya** ` of o`/`of orders`) olarak genişlet ve **pozitif kontrol** ekle (bilinen kaçış SQL'i verildiğinde eşleştirici onu görmeli); (2) uzun vade: `pg_locks` tabanlı gerçek kilit-sırası gözlemcisi — dizgiden bağımsız tek yöntem budur |
 
 ## TB-39 · İP-2b'nin "iade edildi **YA DA** görünür hata" ayrık iddiası bir P0'ı 11 gün boyunca maskeledi
 
@@ -201,6 +265,19 @@ products` ile `UPDATE orders` sırası).
 | **Etki** | **Para etkisi YOK** — tahsilat zaten iade edilmeli ve ediliyor. Zarar kayıt kalitesinde: `order_status_history`'ye **ikinci** bir `CANCELLED` satırı ve müşteriye **ikinci** bir iptal bildirimi (İP-2b I11 "bildirim tam bir kez" ihlali). Satır durumu doğru kalır (`CANCELLED` üstüne `CANCELLED`) |
 | **Neden ertelendi** | İP-18'in kabul edilmiş kırmızı matrisinde bu senaryonun düğümü YOK. Kırmızı test olmadan üretim kodu değiştirmek paketin kendi disiplinini bozar (`feedback_delivery_gates`: test matrisi koddan ÖNCE, ayrı commit). Matrisi tek taraflı büyütmek de kabul sözleşmesini sessizce kaydırırdı |
 | **Sonraki adım** | (1) Deterministik düğüm: stok yetersizliği + eşzamanlı iptal → geçmişte tek `CANCELLED`, bildirim tek; (2) düzeltme muhtemelen `_out_of_stock_refund` girişinde taze durum okuması (`_taze_siparis_durumu`) + `begin_refund`'a `extra_where` — yani İP-18'in kurduğu boğaz noktasının aynısı |
+
+## TB-36 · "CI'da düştü, yerelde geçiyor" bir kez daha flaky sayıldı — bu tanı iki kez gerçek bir üretim yarışını geciktirdi
+
+| | |
+|---|---|
+| **Bulundu** | İP-18 açılış turu, 13 Ağu 2026 — `test_ip2b_cancel_callback_pg::test_yesil_iptal_callback_yarisinda_cift_durum_yok` CI'da düşüp yerelde geçince "flaky" denip geçildi. Test deterministik hâle getirilince (pencere kapıyla açıldı) altından **gerçek bir üretim yarışı** çıktı: iptal ↔ callback eşzamanlılığında para kaybı. İkinci kez aynı yanlış tanı — bu yüzden kayıt tek bir teste değil, **tanıya** açılıyor |
+| **Yer** | Yarışı `asyncio.gather` ile kuran testler — bugün en az iki tanesi: `backend/tests/integration/test_ip2b_cancel_races_pg.py:47` (`test_yesil_cift_musteri_iptali_tek_kazanan`, `gather(_iptal, _iptal)`) ve `test_ip2b_cancel_callback_pg.py:346` (`test_yesil_iptal_callback_yarisinda_cift_durum_yok`, `gather(_cb, _cancel)`). Desen aynı: iki görev aynı anda salınır, kaybedenin kilidi **hangi anda** aldığı planlayıcıya bırakılır |
+| **Ölçüm — neden "20 kez koştum geçti" kanıt değil** | Sayı zaten kendi commit mesajımızda yazılı: `59afdac` (3 Ağu) mutasyon provasında **kusurlu kodda gather testi 10 koşumda yalnız 2 kez kırıldı** (%20 yakalama); aynı turda eklenen deterministik nöbetçi `races::test_yesil_iade_penceresinde_ikinci_iptal_409` **1/1** yakaladı. Yani olasılıksal bir yarış testinin yerelde 20 kez geçmesi, hatanın yokluğunu değil pencerenin dar olduğunu ölçer. CI runner'ı daha yavaş ve daha yüklü olduğu için pencere **orada** açılır |
+| **Ölçüm — iki vakanın gerçek seyri** | (a) 3 Ağu, `races::test_yesil_cift_musteri_iptali_tek_kazanan`: düşüş İP-2b merge koşumundaydı (merge `9b2123b`) ve **kovalandı** — `59afdac` merge'den SONRA gelip `_cancel_order`'daki `payment_status == "PAID"` sınıflamasını düzeltti (`REFUNDING` "ödenmemiş sipariş" dalına düşüyor, iki kazanan + ikinci "iptal edildi" bildirimi üretiyordu). O commit'in mesajı tanıyı zaten yazmış: *"kusurlu kod bu yüzden yerelde yeşil, CI'da kırmızı görünüyordu"*. **Ama testin kendisi dokunulmadan bırakıldı** — hâlâ olasılıksal `gather`, yanına deterministik nöbetçi kondu. (b) 13 Ağu, `callback::test_yesil_iptal_callback_yarisinda_cift_durum_yok`: dosyaya son commit `cd592ea` (1 Ağu); düşüşten sonra ne teste ne kapsadığı üretim yoluna commit geldi, düşüş flaky sayıldı → İP-18'in konusu olan yarış açıkta kaldı |
+| **Etki** | Yanlış tanının maliyeti doğrudan para: eşzamanlı iptal/callback yolunda çift durum, çift bildirim ve iade ↔ tahsilat çakışması. Daha kalıcı zarar ise **suite'in güvenilirliği**: "bu dosya zaten arada düşer" etiketi bir kez yapıştıktan sonra aynı testin sonraki düşüşleri de okunmadan kapatılır. İki vaka bunu kanıtlıyor |
+| **Kural (asıl borç bu)** | **CI'da düşen bir test yerelde geçiyorsa, önce zamanlama penceresini KODDA ara.** "N kez koştum geçti" bir kanıt değildir — negatif sonucun gücü pencerenin genişliğine bağlıdır ve o genişliği makine belirler. Bir yarış testi ancak pencereyi **deterministik olarak açtıktan** sonra (kapı/`asyncio.Event`, sağlayıcıda askıya alma; `sleep` DEĞİL) "geçti" diyebilir. `59afdac`'ın nöbetçisi bu desenin kanonik örneğidir: `provider.refund_gate` + `provider.refund_entered` ile pencere açık tutulur, kaybeden tam o anda kilidi alır |
+| **Neden şimdi düzeltilmedi** | Kural yazıldı, **kodda karşılığı henüz yok**: iki `gather` testi olasılıksal hâlleriyle duruyor. Bunları deterministik nöbetçiye çevirmek İP-18'in konusudur (callback yarışının üretim düzeltmesiyle birlikte); races tarafındaki eşi ise ayrı bir tur — üretim kusuru zaten kapandığı için acil değil, ama test olasılıksal kaldığı sürece bir sonraki regresyonu yine %20 olasılıkla yakalar |
+| **Sonraki adım** | (1) İP-18 kapanışında callback yarışını kapı desenine çevirmek; (2) `asyncio.gather` ile kurulan **tüm** yarış testlerini taramak ve her birinin yanına deterministik bir nöbetçi koymak (ya da kendisini çevirmek); (3) kuralı `CLAUDE.md` §D/§F ailesine yazmak — **"CI kırmızı + yerel yeşil" flaky etiketi için gerekçe değil, zamanlama penceresi kanıtıdır** (aynı aile: [[TB-14]]/8'in "azaldı ama sürüyor" kaydı gerçek flaky'yi anlatır — ikisi karıştırılmamalı: orada kanıt ÖLÇÜLDÜ, burada varsayıldı) |
 
 ## TB-35 · Geliştirme veritabanı `ceyhandb`, merge EDİLMEMİŞ bir dalın migration'ıyla damgalı — main'de alembic hiç çalışmıyor
 
@@ -318,19 +395,6 @@ products` ile `UPDATE orders` sırası).
 | **Neden ertelendi** | Doğru çözümün iki parçası var: (1) damganın repoda karşılığı olduğunu doğrulamak (ucuz: `alembic_version.version_num` ∈ `versions/*.py` revision kimlikleri; bilinmeyen damgada fail-fast + beklenen revizyonu söyle — guard bunun YANINA, sonrasına değil); (2) şemanın damgayla uyuştuğunu CI'da **kapı** yapmak (`alembic check`). İkincisi bugün çapraz-dal sapması yüzünden kırmızı verir, yani dal durumu temizlenmeden kapıya çevrilemez. İP-16'nın kapsamı aralıklı tekrardır |
 | **Sonraki adım** | (1) `ensure_schema`'ya damga-repo doğrulaması + bilinmeyen damgada fail-fast; `--purge` guard'ını yalnız **bilinen** squash-öncesi revizyon listesine daralt; (2) taze DB'de `alembic upgrade head && alembic check` CI kapısı; (3) `down_revision` değiştiren her commit'in "eski zincirle kurulmuş DB'ler yeniden kurulmalı" notunu taşıması sözleşme kuralı olsun; (4) `AUTO_CREATE_DB=false` maddesini lansman kontrol listesine ekle |
 | **AYRI İŞ PAKETİ — "doğrula modu" (9 Ağu 2026'da önerildi, BİLİNÇLİ OLARAK ERTELENDİ)** | Yukarıdaki (1)-(4) hâlâ geçerli; bu satır onları **sıraya** koyar ve bir madde ekler. **(A) `ensure_schema` "kur" modundan "doğrula" moduna geçsin:** açılışta `alembic current` ile `heads` karşılaştırılsın, eşit değilse uygulama **açılmasın** ve `alembic upgrade head` koşulması söylensin. Maliyeti tek sorgu. Kritik tasarım kararı: bu doğrulama **`AUTO_CREATE_DB`'den BAĞIMSIZ, her zaman** koşmalı — bugün bayrak kapalıyken hiçbir kontrol yok, yani şema kayması *sessizce* değil *hiç* fark edilmiyor. **(B) `--purge` guard'ını bilinen revizyon listesine daralt** (= mevcut (1)'in ikinci yarısı). **(C) `AUTO_CREATE_DB=false` dev varsayılanı olsun**, temiz kurulum `docker-compose`'da backend'den ÖNCE koşan ayrı bir `migrate` adımına bağlansın. **SIRA ÖNEMLİ: (A) → (C).** (C)'yi (A)'sız uygulamak durumu BUGÜNKÜNDEN KÖTÜLEŞTİRİR: bu depoda sekiz worktree ve farklı migration head'li dallar var; otomatik hizalama kalkar ama yerine hiçbir uyarı gelmez, dal değiştirip `upgrade head` koşmayı unutan geliştiricinin uygulaması sessizce eski şemayla açılır. (A) tek başına da anlamlı bir ilk adımdır; (C) onsuz yapılmamalıdır. Bu paket İP-16 veya operasyon turunun kapsamı değildi, ayrı bir tur ister |
-
-## TB-29 · Mutasyon sürücüsü `ERROR` ile düşen (hiç koşamayan) testleri "kırılmadı" sayıyor — TÜM paketleri etkiler
-
-| | |
-|---|---|
-| **Bulundu** | İP-16 denetim düzeltme turu, 9 Ağu 2026 — kendi mutasyon provamda ölçüldü |
-| **Yer** | `backend/scripts/mutation_drill.py::_kirilanlar` (ortak sürücü; `mutation_drill_f30`, `_ip1a`, `_ip2a`, `_ip3`, `_ip4`, `_ip5`, `_ip16` hepsi bunu kullanır) |
-| **Durum** | Fonksiyon yalnız `FAILED ` ile başlayan pytest satırlarını sayar. Bir mutasyon testleri **koşamayacak** kadar derinden bozarsa (conftest'te DB kurulamaz, koleksiyon patlar, import kırılır) pytest `ERROR tests/...::düğüm` yazar — tek bir `FAILED` satırı olmaz. Sürücü o mutasyonu **"YAKALANMADI"** raporlar |
-| **Ölçüm** | İP-16 mutasyonu `IP16-21` (migration zincirini ip12'den kopar): entegrasyon conftest'i "Multiple head revisions" ile veritabanını kuramadı, beş düğüm de `ERROR` düştü, sürücü "YAKALANMADI — bu davranış için önce anlamlı bir test yazılmalı" dedi. Oysa suite hiç koşamamıştı; bu `FAILED`'dan daha sert bir kırılmadır |
-| **Etki** | İki yönlü ve ikisi de sinsi: (a) **yalancı boşluk** — sağlam bir nöbetçi "yok" görünür, geliştirici var olan testin üstüne ikinci bir test yazar ya da düzeltmeyi kanıtsız sayar; (b) **kritik olan bu** — `_kirilanlar` boş dönünce sürücü sonucu "0 test kırıldı" diye özetler; bir kapanış raporunda bu satır "mutasyon yakalanmadı, test zayıf" diye okunur ve **yanlış** teknik borç doğurur. Aynı sürücü "seçilen test = 0 ise BAŞARISIZLIK" nöbetçisiyle tam bu ayrımı girdi tarafında zaten savunuyor; çıktı tarafında savunmuyordu |
-| **Şu anki durum** | İP-16 sürücüsünde **yerel olarak** düzeltildi: `mutation_drill_ip16._kirilanlar` üst fonksiyonu bilinçli gölgeler ve `ERROR …::düğüm` satırlarını "KURULUM HATASI — test hiç koşmadı" etiketiyle ekler. Diğer altı paketin sürücüsü hâlâ eski davranışta |
-| **Neden ertelendi** | Düzeltmenin doğru yeri ortak `mutation_drill.py`'dir, ama orası yedi paketin kapanış raporlarının dayandığı ölçüm aracıdır: değiştirmek, geçmiş turların "yakalanmadı" kayıtlarının bir kısmını geçersiz kılabilir. Bu, İP-16'nın kapsamı değil; ayrı ve bilinçli bir tur ister |
-| **Sonraki adım** | (1) `_kirilanlar`'ı ortak sürücüde `ERROR` satırlarını da sayacak şekilde düzelt, İP-16'daki yerel gölgelemeyi sil; (2) geçmiş kapanış raporlarındaki **"YAKALANMADI"** kayıtlarını tara — hangileri gerçekten zayıf test, hangileri bu kusurun kurbanı; (3) sürücünün özetine "kırılan" ile "hiç koşmayan"ı ayrı satır olarak yazdır |
 
 ## TB-26 · Ürün kapak görselleri `library-photos/` önekini kütüphane fotoğraflarıyla paylaşıyor
 
