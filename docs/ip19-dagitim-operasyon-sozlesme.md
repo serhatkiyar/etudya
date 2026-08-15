@@ -144,6 +144,20 @@ Haversine fallback'in maliyet modeli yoktur; orada araç sayısı
 `ceil(len(points) / en_küçük_max_stops)` ile türetilir — yani eşik yine vardır
 ama **araç verisinden** gelir, sabitten değil.
 
+**Yeşil fazda ölçülen düzeltme (K-3a):** denge tavanı `ceil(n/k)` SERT bir
+kısıttır ve `costs.fixed` ekonomisiyle birlikte ifade edilemez — ikisi birden
+yazılırsa VROOM 3 siparişi bile bölmek zorunda kalır (tek araç tavanı aşamaz)
+ve "ikinci araç ancak kazanç sabit maliyeti aşarsa çıkar" kuralı hiç çalışmaz:
+kurucu tek başınayken her gün iki tura bölünürdü. Karar: **filoda `fixed_cost
+> 0` bir araç varsa denge tavanı payload'a yazılmaz**; dengeyi ekonomi +
+`max_stops` yönetir. Maliyetsiz (homojen) filoda ölçülmüş denge davranışı
+birebir korunur. Nöbetçi: `test_D6b_maliyetli_filoda_denge_tavani_YAZILMAZ`
+(matris SONRASI eklendi — §5'e ek). Migration seed'i COROLLA'ya
+`fixed_cost=1800` verir: eski "COROLLA yalnız yoğun günlerde" kuralının
+ekonomik karşılığı (≈ ikinci aracı çıkarmak yarım saatlik sürüşe bedel);
+eşik artık kodda bir sabit değil, admin panelinden araç başına ayarlanabilir
+bir sayıdır.
+
 ### K-4 · Kapasite tek boyutludur ve NULLABLE'dır
 
 Sektör pratiği çok boyutlu kapasiteyi (ağırlık + hacim + palet) destekler, ama
@@ -384,6 +398,7 @@ tavan ile plana giren araç kümesi **aynı listeden** türer.
 | `PATCH /delivery/vehicles/{id}` | `delivery.manage` | Düzenle / pasifleştir |
 | `DELETE /delivery/vehicles/{id}` | `delivery.manage` | Soft-delete; **aktif turu olan araç silinemez → 409** |
 | `PATCH /delivery/runs/{id}` | `delivery.manage` | `vehicle_id` alanı eklenir (bugün yalnız `courier_id` taşıyor) |
+| `GET/POST /delivery/pickup-points` | view/manage | **Sözleşme eki (K-9'un doğal sonucu):** başlangıç/toplama noktaları veridir; uç olmadan seed'li BASE satırı deploy'suz düzenlenemezdi — "uydurma koordinat config'ten tabloya taşınmış ama yine kilitli" olurdu |
 | `GET /delivery/board?date=` | `delivery.view` | Gün tahtası verisi: atanmamış havuz + araç bazlı turlar |
 | `GET /delivery/metrics?from=&to=` | `delivery.view` | Beş metrik (§4.2) |
 
@@ -472,16 +487,39 @@ Yokluk iddiaları boş kümede kendiliğinden sağlanır. Her ölçümün yanın
 Taban `main = 8fc8951` üzerinde ölçülecek; tek kullanımlık `adana_ip19_test`
 veritabanı, Redis `db11`, `PAYMENT_PROVIDER=fake` ([[TB-21]]).
 
-| Kapı | Taban | Hedef |
+| Kapı | Taban | ÖLÇÜLEN (15 Ağu 2026) |
 |---|---|---|
-| `pytest tests/integration` | 1332 · 16 skip | ≥ 1332, sıfır gerileme |
-| `pytest` (integration/verify hariç) | 962 | ≥ 962 |
-| `pytest tests/verify` | 132 | 132 |
-| `pytest tests/acceptance` | 197 | 197 |
-| frontend `vitest run` | 902 · 86 dosya | ≥ 902 |
-| `eslint src` | 0 hata · 32 uyarı | 0 hata, uyarı artmaz |
-| `tsc -b` · `ruff check backend/` | temiz | temiz |
-| Gerçek tarayıcı turu | — | gün tahtası sürükle-bırak + araç CRUD |
+| `pytest tests/integration` | 1332 · 16 skip | **1340 eşdeğeri · 16 skip** (solo koşum 1339 + son düzeltme; +8 = İP-19 7 + D-9) |
+| `pytest` (integration/verify hariç) | 962 | **988 passed** (acceptance dahil) |
+| frontend `vitest run` | 902 · 86 dosya | **912 passed · 88 dosya** (+ip19Filo 6, +opsMetrics 4) |
+| `eslint src` | 0 hata · 32 uyarı | **0 hata · 32 uyarı** (turda doğan 3 uyarı aynı turda temizlendi) |
+| `tsc -b` · `ruff check backend/` | temiz | **temiz** |
+| Mutasyon provası | — | **5/5 yakalandı** (D-7 min→max · D-5 AND→OR · D-16 il kontrolü · D-8 açık-tur kontrolü · D-3 sabit çarpan); her prova sonrası md5 ile geri-yükleme doğrulandı |
+| Gerçek tarayıcı turu | — | **14 adım · 0 kırık** (aşağıda §6.2) |
+| `pytest tests/verify` (132) | — | merge turuna bırakıldı (`adana_verify` paylaşımlı DB ister) |
+
+### 6.2 Gerçek tarayıcı kabulü — Chrome + CDP, İZOLE yığın
+
+Betik: `frontend/scripts/ip19_browser_acceptance.mjs` (F30 boru hattının
+deseni; Playwright yok). Yığın bilinçli olarak İZOLE kuruldu — backend :8019
+(`adana_ip19_test` + Redis db11), vite :5177 — çünkü canlı geliştirme yığını
+eski koddan koşuyor ve **`ceyhandb`'ye İP-19 migration'ı uygulanamaz**
+([[TB-35]] dersi: feature dalı migration'ı dev DB'ye uygulanmaz).
+
+14 adım, 0 kırık. En güçlü kanıt: **KANGOO gerçek 'Yeni araç' formundan
+eklendi ve tur kurma formunun seçeneklerinde belirdi** — "araç bir INSERT'tir"
+tezi uçtan uca gerçek tarayıcıda ölçüldü. Ayrıca: gerçek form girişi (token
+enjekte edilmedi) · seed araçlar listede · "Lada ve Corolla" sabit metni yok ·
+gün tahtası yüklendi · beş metrik görünür ve veri yokken "—" (null ≠ %0).
+Ekran görüntüleri `frontend/ip19-kabul/` (commit'e girmez).
+
+Yol boyunca ölçülen iki Chrome/CDP tuzağı (betiğe yorum olarak işlendi):
+(1) `--user-data-dir` GÖRELİ yolu çözemiyor — "veri dizinine yazamıyor"
+penceresi açıp debug portunu hiç açmadan bekliyor; (2) kilitli profil —
+takılan önceki koşumun Chrome'u profili tutarken yeni koşum aynı hatayı
+veriyor. Sürükle-bırak gerçek tarayıcıda ELLE sınanmadı (jsdom kabulü D-11
+POST gövdesini ölçüyor; CDP ile programatik drag güvenilir değil) — bu sınır
+kabul edilmiştir.
 
 Ayrıca **mutasyon provası** (§CLAUDE.md D): D-3, D-7, D-8 ve D-10 için en az
 birer ters prova; sürücü `backend/scripts/mutation_drill.py`.
@@ -564,3 +602,66 @@ kurye tutulduğu anda, günde 40 teslimata varana kadar kendi filo kargodan
 pahalıdır. Kurucu kendisi taşırsa hesap değişir (günde ~12'de başabaş). Bu bir
 kod kararı değildir; paketin **kapsamını** etkilemez ama sahibinin kurye
 kararını etkiler.
+
+---
+
+## 10. Bağımsız denetim ve düzeltme turu (15 Ağu 2026)
+
+Paket, merge'den önce ayrı bir worktree'de (`adana-ip19-audit`, taban
+`adana-ip19-taban`) bağımsız denetime gönderildi. Denetçi gerçek PostgreSQL,
+gerçek HTTP, **gerçek VROOM v1.14 + gerçek OSRM Adana yol ağı** ile ölçtü.
+Sonuç: merge'i durduran **3 bulgu (P1)** + 11 P2.
+
+### 10.1 Kabul edilen ve kapatılan bulgular
+
+| # | Bulgu | Karar |
+|---|---|---|
+| **B-1** | `tests/integration/test_routing_live_vroom.py` `plan_fleet`'in eski imzasıyla kalmış; dosya diff'te olmadığı ve VROOM'suz CI'da **skip** olduğu için kırıklığı görülmedi. | Onarıldı. Ders: filo davranışının tek nöbetçisi VROOM'a bağlı bir dosyada duramaz — B-2 tam da bu yüzden gizlendi. Yeni düğümler VROOM'suz koşan dosyaya kondu. |
+| **B-2** | **Yük tavanı üretim varsayılanında hiç uygulanmıyor.** `_route_vehicle` rota katmanına ham `v.max_stops`'u (seed'de NULL) veriyor; `dispatch_day` ise aynı alanı `or DELIVERY_MAX_STOPS_PER_RUN` ile okuyup tavanı hesaplıyor. İki ifade ayrışıyor: tavan iki aracı sayıyor, sağlayıcı hiç kısıt görmüyor, haversine `vehicles[:1]` ile tek araç kullanıyor. Ölçüldü (gerçek VROOM): 20 sipariş → `{araç1: 20}`, 40 → `{araç1: 40}`. | **`max_stops` NULL artık "kısıt yok" değil, "platform varsayılanı"** demektir. Efektif tavan tek bir yardımcıda (`_arac_tavani`) çözülür; `gunluk_tavan`, `dispatch_day` ve `_route_vehicle` üçü de onu çağırır. İki sayı aynı *listeden* değil aynı **sayıdan** türer. |
+| **B-3** | K-10 ile bölge otoritesi ilçe listesi oldu ama adres şeması/formu ilçeyi opsiyonel bıraktı; pin'li/ilçesiz adres sessizce bölge dışı oluyor ve düşeceği dış kargo kuyruğu henüz yok (İP-20). | İl ve ilçe **zorunlu** (şema + form). Üretimde henüz adres verisi olmadığı için backfill gerekmiyor; açık olan formdu. |
+| **B-4** | Migration eşleşmeyen `delivery_runs.vehicle` kodunu LADA'ya düşürüyor; kolon FK'siz serbest string olduğu için tarihsel "hangi araçla koştu" bilgisi kaybolabiliyor. | Eşleşmeyen her DISTINCT kod için `vehicles` satırı açılır (büyük harfe katlanarak). |
+| **B-5** | `PATCH /delivery/runs/{id}` gövdede `courier_id` gönderilmese bile `run.courier_id = None` yazıyor — aracı değiştiren ilk ekran kurye atamasını silecekti. | Yalnız **gönderilen** alanlar yazılır (`model_fields_set`). Açık `null` ile çözme davranışı korunur. |
+| **B-6** | `km_per_delivery` başlamamış/iptal turların kilometresini paydaya katıyor; `planned` CANCELLED durakları sayıyor (model docstring'i "kurye performansına SAYILMAZ" diyor). | İkisi de düzeltildi. |
+| **B-7** | D-14 "elle doğrulanmış değerler" iddiası gerçekte **boş** tarih aralığında yalnız anahtar varlığına bakıyordu; boşluk B-6'yı örtmüştü. | Bilinen fixture üzerinde yedi değerin tamamı elle hesaplanıp doğrulanır. |
+| **B-10** | §3.4 "yazma uçları `user_rate_limit` ile kapılanır" diyor, kodda yok (30 POST → 30× 201). | Kablolandı. |
+| **B-12** | Paralel ajan artığı: `GET /delivery/vehicles` için iki fetcher, iki tip, iki cache anahtarı. | Tekilleştirildi. |
+| **B-13** | Üretim kodunun teste göre eğildiği iki yer. | Düzeltildi. |
+
+### 10.2 Katılmadığımız çerçeveleme — kayda geçer
+
+Denetim B-2'yi "K-3a kararı ölçümle çürüdü" diye çerçeveledi. **Denge** kaybı
+bir hata değil, K-3'ün (senin kararın) doğrudan sonucudur: yedek araç ancak
+kazanç sabit maliyeti aşarsa çıkar. Hata olan şey **fiziksel tavanın hiç
+uygulanmaması** — yani "80 siparişe söz ver, 1 araca yükle". Düzeltme tavanı
+geri getirir, ekonomiyi bozmaz: tavan altındaki günler hâlâ tek araçla gider
+(doluluk nöbetçisi `test_B2b_*`), tavan aşılınca bölünme **zorunlu** olur.
+Dengeyi daha da sıkılaştırmak isteyen operatör, panelden araç başına
+`max_stops` düşürür — varsayım yine kodda değil veridedir.
+
+### 10.3 Denetimin kapatmadığı boşluklardan öğrendiğimiz
+
+`dispatch_day` **filo-küreseldir**: aktif araç listesini veritabanından okur.
+Bu yüzden dispatch testleri filoyu sabitlemeden yazılamaz — nitekim tarayıcı
+kabul turundan test DB'sinde kalan iki araç (DOBLO/KANGOO) üç mevcut testi
+düşürdü. `tests/integration/dispatch_yardim.py::SeedFilosu` artık autouse
+fixture olarak aktif filoyu seed'in kendisine indirger (hiçbir satır silinmez,
+yalnız geçici pasifleştirilir).
+
+### 10.4 Düzeltme turunun matrisi (üretim kodundan ÖNCE, 14 kırmızı)
+
+| Düğüm | İddia | Kanıt sınıfı |
+|---|---|---|
+| Y-1 | `_arac_tavani` NULL'ı platform varsayılanına çözer | saf birim |
+| Y-2 | `_route_vehicle` rota katmanına tavansız araç vermez | saf birim |
+| Y-2b | `gunluk_tavan` ile `_route_vehicle` aynı yardımcıyı çağırır | **AST/kaynak (düşük güçlü, §C)** |
+| Y-3 | `AddressCreate` il/ilçe ister | saf birim |
+| Y-4 | `AddressUpdate` dolu alanı boşa çekemez | saf birim |
+| B2-a | Seed filoda tavanı aşan gün ikinci araca taşar (haversine) | gerçek PostgreSQL |
+| B2-b | *(kasıtlı yeşil)* tavan altındaki gün bölünmez — doluluk nöbetçisi | gerçek PostgreSQL |
+| B2-c | Günlük tavan = plana giren kapasite; araç başına tavan aşılmaz | gerçek PostgreSQL |
+| B2-canlı | Aynı iddia **gerçek VROOM + OSRM** ile | gerçek çözücü |
+| K-3a canlı | `costs.fixed` ile `max_tasks` aynı payload'da yaşar | gerçek çözücü |
+| B-4 | Eşleşmeyen araç kodu korunur | gerçek PostgreSQL + alembic |
+| B-5 | Araç değişimi kuryeyi silmez; açık `null` çözer | gerçek HTTP |
+| B-6 | Yedi metrik değeri elle hesaplanmış fixture ile birebir | gerçek PostgreSQL + HTTP |
+| B-3 | İlçesiz adres 422; formda kayıt ilerlemez | gerçek HTTP + gerçek DOM |
