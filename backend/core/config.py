@@ -64,6 +64,14 @@ class Settings(BaseSettings):
     # kapsadığından presigned URL de bu adresle üretilmelidir. Boşsa
     # AWS_ENDPOINT_URL kullanılır (tek adresli kurulumlarda fark yoktur).
     S3_PUBLIC_ENDPOINT_URL: str = ""
+    # Ürün görselleri için ÜST SINIR (piksel) — sabit çıktı boyutu DEĞİL.
+    # Her ürün görseli beyaz zeminli bir KAREYE pad'lenir (kırpılmaz), ama
+    # tuvalin kenarı bu sayı değil, küçültme sonrası İÇERİĞİN UZUN KENARIDIR:
+    # büyük görsel önce bu sınıra indirilir, küçük görsel olduğu gibi kalır
+    # (400×580 → 580×580, 2000×1000 → 1200×1200). Sabit tuval, katalogdaki
+    # 400×580'lik kapakları görünürde yarı yarıya küçültüyordu — gerekçe ve
+    # ölçüm `storage.pad_to_square` docstring'inde.
+    PRODUCT_IMAGE_SIZE: int = 1200
 
     JWT_SECRET_KEY: str
     # Alan-düzeyi şifreleme anahtarı (TCKN gibi hassas veri at-rest). Verilmezse
