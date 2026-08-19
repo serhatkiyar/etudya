@@ -61,13 +61,39 @@ function walk(dir, out = []) {
   return out;
 }
 
-/** Ölçüm tabanı: admin bileşenleri + admin sayfaları + Admin* dashboard'ları. */
+/**
+ * Ölçüm tabanına DİZİN kuralıyla girmeyen, ama aynı panel kabuğunu kullanan ve
+ * aynı göçe girecek ekranlar (İP-A3c · denetim P1-4).
+ *
+ * Taban eskiden yalnız `components/admin/**` + `pages/admin/**` +
+ * `dashboards/Admin*.tsx` idi. Aşağıdaki altı ekran `DashboardShell`
+ * kullanıyor, aynı `admin/ui` parçalarını çağırıyor ve A6-A7'de göç edecek —
+ * ama ölçümün DIŞINDAYDI. İki ayrı zarar üretiyordu: (a) nöbetçi bu bölgede
+ * borcun büyümesine izin veriyordu, (b) bir ekranı taban dışına taşımak eşiği
+ * düşürüyor ve "ilerleme" gibi okunuyordu.
+ *
+ * `DeliveryDriver.tsx` kök CLAUDE.md'ye göre ADMIN rolünün saha ekranıdır ve
+ * tek başına 19 ham buton taşıyordu — ölçülen 126'nın %15'i, tamamen görünmez.
+ */
+export const EK_TABAN_DOSYALARI = [
+  "src/pages/DeliveryDriver.tsx",
+  "src/pages/DeliveryRunHandover.tsx",
+  "src/pages/dashboards/CourierHome.tsx",
+  "src/pages/dashboards/OperatorHome.tsx",
+  "src/pages/dashboards/OperatorLibrary.tsx",
+  "src/pages/dashboards/OperatorSessions.tsx",
+];
+
+/** Ölçüm tabanı: admin bileşenleri + admin sayfaları + panel ekranları. */
 export function adminBase() {
   const files = [...walk("src/components/admin"), ...walk("src/pages/admin")];
   for (const f of walk("src/pages/dashboards")) {
     if (/\/Admin[^/]*\.tsx$/.test(f)) files.push(f);
   }
-  return files.sort();
+  for (const f of EK_TABAN_DOSYALARI) {
+    if (existsSync(join(ROOT, f))) files.push(f);
+  }
+  return [...new Set(files)].sort();
 }
 
 /** Tüm kaynak ağacı. */
@@ -93,6 +119,15 @@ export const UNLABELED_OVERLAY_FILES = [
 ];
 
 const MEDUSA = "@medusajs/ui";
+
+/**
+ * Medusa'ya doğrudan bağımlılık mı?
+ *
+ * ── Kaçış yolu 2 (İP-A3c · denetim P3-1, mutasyon M5 GEÇMİŞTİ) ──
+ * Paket kökü yerine ALT YOL yazmak (`@medusajs/ui/dist/esm/components/button`)
+ * mimari kuralı aynen çiğner ama eski kontrol yalnız tam eşitliğe bakıyordu.
+ */
+const medusaYolu = (metin) => metin === MEDUSA || metin.startsWith(`${MEDUSA}/`);
 
 /** Erişilebilir ad araması yapılan form kontrolleri. */
 const KONTROL_ETIKETLERI = new Set(["input", "select", "textarea"]);
@@ -121,6 +156,42 @@ export const OLCUM_DISI_INPUT_TIPLERI = new Set([
   "reset",
   "button",
   "image",
+]);
+
+/**
+ * ── İP-A4 metriği: EKRANDA yaşayan pencere (modal) durumu ──
+ *
+ * Bugün her ekran modalını kendi `useState`'iyle yönetiyor. 71 ekran böyle
+ * yazılırsa, ileride rota tabanlı düzenleme yüzeylerine (`/…/:id/duzenle`)
+ * geçme kararı 71 dosyayı ilgilendirir. İP-A4 pencere yönetimini `ui2/`
+ * altına taşıdı (`duzenlemeYuzeyi.tsx`); bu sayaç geri kaymayı ölçer.
+ *
+ * **Ne sayılır:** bir `useState` bağı, adı aşağıdaki desene uyan bir BİLEŞENE
+ * pencere durumu olarak veriliyorsa (ör. `<XDialog open={acik}>`,
+ * `<DamageDialog kind={acikIslem}>`). Bağ başına bir kez sayılır.
+ *
+ * **Neden bileşen adına bakılıyor:** "modal state" sözdizimsel bir şey
+ * değildir; `useState(false)` her yerde var. Ölçülebilir tanım, o durumun bir
+ * PENCERE bileşenine verilmesidir. Ad deseni bilinçli olarak dardır —
+ * yanlış pozitif, gerçek borcu gözden kaçırmaktan daha zararlıdır (aynı
+ * gerekçe İP-A3c'de parçalanmış overlay sınıfı için de verildi).
+ *
+ * **Bilinen kaçış yolu:** pencere bileşeninin adı bu desene uymuyorsa
+ * (ör. `<Katman görünür={acik}>`) sayaç görmez. Göç sırasında yeni bir
+ * pencere bileşeni doğarsa desene eklenmelidir.
+ */
+const PENCERE_BILESENI = /(Dialog|Modal|Drawer|Sheet|Pencere|Yuzey|Overlay|Popover)$/;
+
+/** Pencere durumu olarak okunan öznitelik adları. */
+const PENCERE_OZNITELIKLERI = new Set([
+  "open",
+  "acik",
+  "isOpen",
+  "visible",
+  "gorunur",
+  "kind",
+  "hedef",
+  "yuzey",
 ]);
 
 /** Bir kontrolü "adlandırılmış" sayan sarmalayıcı bileşenler. */
@@ -167,6 +238,8 @@ export function dosyaOlcumu(kaynak, dosyaAdi = "olcum.tsx") {
     adsizKontrol: 0,
     adsizKontrolSatirlari: [],
     olcumDisiKontrol: 0,
+    // İP-A4: ekranda yaşayan pencere durumu (bağ adları).
+    modalDurumAdlari: [],
   };
 
   // Kontrol ↔ etiket bağı DOSYA ÖLÇEĞİNDE kurulur: `<label htmlFor={x}>` ile
@@ -325,6 +398,23 @@ export function dosyaOlcumu(kaynak, dosyaAdi = "olcum.tsx") {
       }
     }
 
+    // ── Kaçış yolu 1: `React.createElement("button", …)` ──
+    //
+    // JSX olmayan ham buton (İP-A3c · denetim P3-1, mutasyon M2 GEÇMİŞTİ).
+    // Bugün kod tabanında yok; kapatılmasının sebebi kötü niyet değil, göç
+    // sırasında kaza eseri ortaya çıkma ihtimali.
+    if (ts.isCallExpression(n)) {
+      const cagri = n.expression.getText(sf).replace(/\s+/g, "");
+      if (
+        (cagri === "createElement" || /(^|\.)React\.createElement$/.test(cagri)) &&
+        n.arguments[0] &&
+        ts.isStringLiteral(n.arguments[0]) &&
+        n.arguments[0].text === "button"
+      ) {
+        o.rawButton += 1;
+      }
+    }
+
     // Overlay tespiti sınıf adına bakar; sınıf adı ancak bir string/şablon
     // parçasının İÇİNDE geçebilir. Yorumdaki `fixed inset-0` artık sayılmaz.
     if (
@@ -343,7 +433,7 @@ export function dosyaOlcumu(kaynak, dosyaAdi = "olcum.tsx") {
       (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) &&
       n.moduleSpecifier &&
       ts.isStringLiteral(n.moduleSpecifier) &&
-      n.moduleSpecifier.text === MEDUSA
+      medusaYolu(n.moduleSpecifier.text)
     ) {
       o.medusaImport = true;
     }
@@ -352,7 +442,7 @@ export function dosyaOlcumu(kaynak, dosyaAdi = "olcum.tsx") {
       n.expression.kind === ts.SyntaxKind.ImportKeyword &&
       n.arguments[0] &&
       ts.isStringLiteral(n.arguments[0]) &&
-      n.arguments[0].text === MEDUSA
+      medusaYolu(n.arguments[0].text)
     ) {
       o.medusaImport = true;
     }
@@ -361,6 +451,60 @@ export function dosyaOlcumu(kaynak, dosyaAdi = "olcum.tsx") {
   };
 
   gez(sf);
+
+  // ── İP-A4: ekranda yaşayan pencere durumu ──
+  //
+  // Önce dosyadaki `useState` bağları toplanır, sonra bir PENCERE bileşenine
+  // pencere özniteliği olarak verilenler işaretlenir. İki geçiş gerekir:
+  // durum bildirimi JSX'ten sonra da gelebilir (yardımcı bileşenler).
+  const durumAdlari = new Set();
+  const durumTopla = (n) => {
+    if (
+      ts.isVariableDeclaration(n) &&
+      n.initializer &&
+      ts.isCallExpression(n.initializer) &&
+      /(^|\.)useState$/.test(n.initializer.expression.getText(sf).replace(/<.*/s, "")) &&
+      ts.isArrayBindingPattern(n.name) &&
+      n.name.elements.length > 0 &&
+      ts.isBindingElement(n.name.elements[0])
+    ) {
+      durumAdlari.add(n.name.elements[0].name.getText(sf));
+    }
+    ts.forEachChild(n, durumTopla);
+  };
+  durumTopla(sf);
+
+  const modalBaglari = new Set();
+  const modalAra = (n) => {
+    if (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) {
+      const etiket = n.tagName.getText(sf);
+      const pencereBileseni = PENCERE_BILESENI.test(etiket);
+      for (const p of n.attributes.properties) {
+        if (!ts.isJsxAttribute(p)) continue;
+        const ad = p.name.getText(sf);
+        if (!PENCERE_OZNITELIKLERI.has(ad)) continue;
+        // `open` gibi genel bir öznitelik yalnız pencere bileşeninde sayılır.
+        if (!pencereBileseni) continue;
+        const ifade = p.initializer;
+        if (!ifade || !ts.isJsxExpression(ifade) || !ifade.expression) continue;
+        // İfadenin İÇİNDEKİ tüm tanımlayıcılara bakılır: `open={!!acik}`,
+        // `open={acik !== null}` da sayılmalı.
+        const tanimlayicilar = [];
+        const gezIfade = (m) => {
+          if (ts.isIdentifier(m)) tanimlayicilar.push(m.getText(sf));
+          ts.forEachChild(m, gezIfade);
+        };
+        gezIfade(ifade.expression);
+        for (const t of tanimlayicilar) {
+          if (durumAdlari.has(t)) modalBaglari.add(t);
+        }
+      }
+    }
+    ts.forEachChild(n, modalAra);
+  };
+  modalAra(sf);
+  o.modalDurumAdlari = [...modalBaglari].sort();
+
   return o;
 }
 
@@ -377,6 +521,8 @@ export function sayim() {
   let adsizKontrol = 0;
   let olcumDisiKontrol = 0;
   const adsizKontrolDosyalari = [];
+  let modalDurumu = 0;
+  const modalDurumDosyalari = [];
 
   for (const f of base) {
     const o = dosyaOlcumu(read(f), f);
@@ -386,6 +532,10 @@ export function sayim() {
 
     kontrolToplam += o.kontrolToplam;
     adsizKontrol += o.adsizKontrol;
+    if (o.modalDurumAdlari.length > 0) {
+      modalDurumu += o.modalDurumAdlari.length;
+      modalDurumDosyalari.push({ dosya: f, adlar: o.modalDurumAdlari });
+    }
     olcumDisiKontrol += o.olcumDisiKontrol;
     if (o.adsizKontrol > 0) {
       adsizKontrolDosyalari.push({
@@ -418,6 +568,13 @@ export function sayim() {
 
   return {
     files: base.length,
+    // Ölçüm tabanının KENDİSİ (İP-A3c · P1-2/P1-4): nöbetçi bunu isimle
+    // sabitlenmiş listeyle karşılaştırır. Eski taban kontrolü
+    // (`kontrolToplam >= 140`) göçün TANIMI GEREĞİ kırılacaktı — sayaç ham
+    // `input`/`select`/`textarea` etiketlerini sayıyor ve göç onları
+    // sarmalayıcılara çeviriyor. `AdminStore.tsx` tek başına göç etse taban
+    // 140'ın altına iner ve CI **ilerleme yüzünden** kırmızıya dönerdi.
+    dosyalar: base,
     rawButton,
     // `labels` / `labelsWithHtmlFor` artık EŞİK DEĞİL, TEŞHİS sayısıdır
     // (İP-A3a: oran metriği kaldırıldı — gerekçesi `docs/ip-a3a-rapor.md`).
@@ -429,6 +586,9 @@ export function sayim() {
     adsizKontrol,
     olcumDisiKontrol,
     adsizKontrolDosyalari,
+    // İP-A4 nöbetçi metriği: ekranda yaşayan pencere (modal) durumu.
+    modalDurumu,
+    modalDurumDosyalari,
     medusaDirectImports,
     unlabeledOverlays,
     overlayOffenders: overlayOffenders.sort(),

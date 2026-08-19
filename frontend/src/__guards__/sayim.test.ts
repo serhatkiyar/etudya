@@ -111,6 +111,39 @@ describe("İP-A2 sayaç: yorum ve string sayılmaz", () => {
     expect(o.ariaModals).toBe(1);
   });
 
+  it("İP-A3c — React.createElement(\"button\") de ham buton sayılır", () => {
+    // Denetim P3-1: JSX olmayan ham buton sayaçtan kaçıyordu (mutasyon M2
+    // GEÇMİŞTİ). Bugün kod tabanında yok; kapatma sebebi kaza riski.
+    expect(
+      dosyaOlcumu(`export const X = () => React.createElement("button", null, "Tamam");`)
+        .rawButton
+    ).toBe(1);
+    expect(
+      dosyaOlcumu(`export const X = () => createElement("button", null);`).rawButton
+    ).toBe(1);
+    // TERS PROVA: başka etiket ya da bileşen sayılmaz.
+    expect(
+      dosyaOlcumu(`export const X = () => createElement("div", null);`).rawButton
+    ).toBe(0);
+    expect(
+      dosyaOlcumu(`export const X = () => createElement(Button, null);`).rawButton
+    ).toBe(0);
+  });
+
+  it("İP-A3c — @medusajs/ui ALT YOL importu da ihlaldir", () => {
+    // Denetim P3-1: `@medusajs/ui/dist/esm/components/button` mimari kuralı
+    // aynen çiğner ama eski kontrol yalnız tam eşitliğe bakıyordu (M5 GEÇMİŞTİ).
+    expect(
+      dosyaOlcumu(
+        `import { Button } from "@medusajs/ui/dist/esm/components/button";`
+      ).medusaImport
+    ).toBe(true);
+    // TERS PROVA: adı benzeyen başka bir paket ihlal değildir.
+    expect(
+      dosyaOlcumu(`import x from "@medusajs/ui-preset";`).medusaImport
+    ).toBe(false);
+  });
+
   it("@medusajs/ui importu import/export/dinamik biçimlerinde görülür", () => {
     expect(dosyaOlcumu(`import { Button } from "@medusajs/ui";`).medusaImport).toBe(
       true
@@ -288,5 +321,88 @@ describe("İP-A3a sayaç: adsız form kontrolü", () => {
     const o = dosyaOlcumu(kaynak);
     expect(o.kontrolToplam).toBe(0);
     expect(o.adsizKontrol).toBe(0);
+  });
+});
+
+/* ══════════════ İP-A4: ekranda yaşayan pencere durumu ══════════════ */
+
+describe("İP-A4 sayaç: modal durumu", () => {
+  it("TERS PROVA — pencere durumu gerçekten sayılır (sayaç 0'lamıyor)", () => {
+    const kaynak = `
+      export function Ekran() {
+        const [acik, setAcik] = useState(false);
+        const [secili, setSecili] = useState<X | null>(null);
+        return (
+          <>
+            <XDialog open={acik} onClose={() => setAcik(false)} />
+            <YModal kind={secili} />
+          </>
+        );
+      }
+    `;
+    expect(dosyaOlcumu(kaynak).modalDurumAdlari).toEqual(["acik", "secili"]);
+  });
+
+  it("aynı bağ iki pencerede geçse de BİR kez sayılır", () => {
+    const kaynak = `
+      export function Ekran() {
+        const [acik, setAcik] = useState(false);
+        return (<><ADialog open={acik} /><BDialog open={acik} /></>);
+      }
+    `;
+    expect(dosyaOlcumu(kaynak).modalDurumAdlari).toEqual(["acik"]);
+  });
+
+  it("türetilmiş ifade de sayılır: open={!!acik}, open={secili !== null}", () => {
+    const kaynak = `
+      export function Ekran() {
+        const [acik, setAcik] = useState(false);
+        const [secili, setSecili] = useState(null);
+        return (<><ADialog open={!!acik} /><BDialog open={secili !== null} /></>);
+      }
+    `;
+    expect(dosyaOlcumu(kaynak).modalDurumAdlari).toEqual(["acik", "secili"]);
+  });
+
+  it("pencere OLMAYAN bileşene verilen durum sayılmaz (yanlış pozitif yok)", () => {
+    // `open` özniteliği `<details>`te ve akordeon bileşenlerinde de var;
+    // metrik yalnız PENCERE bileşenlerini ölçer.
+    const kaynak = `
+      export function Ekran() {
+        const [acik, setAcik] = useState(false);
+        const [sayfa, setSayfa] = useState(1);
+        return (
+          <>
+            <Accordion open={acik} />
+            <details open={acik} />
+            <DataTable page={sayfa} />
+          </>
+        );
+      }
+    `;
+    expect(dosyaOlcumu(kaynak).modalDurumAdlari).toEqual([]);
+  });
+
+  it("durum OLMAYAN değer sayılmaz: prop/sabit pencereye verilebilir", () => {
+    // Göçün hedefi tam olarak bu: pencere durumu ekranın `useState`'inde
+    // değil, dışarıdan gelen bir yüzeyde yaşasın.
+    const kaynak = `
+      export function Ekran({ yuzey }) {
+        const acik = true;
+        return (<><XDialog yuzey={yuzey} /><YDialog open={acik} /></>);
+      }
+    `;
+    expect(dosyaOlcumu(kaynak).modalDurumAdlari).toEqual([]);
+  });
+
+  it("yorumdaki pencere kullanımı sayılmaz", () => {
+    const kaynak = [
+      "export function Ekran() {",
+      "  const [acik, setAcik] = useState(false);",
+      "  // eskiden: <XDialog open={acik} />",
+      "  return <div>{String(acik)}</div>;",
+      "}",
+    ].join(String.fromCharCode(10));
+    expect(dosyaOlcumu(kaynak).modalDurumAdlari).toEqual([]);
   });
 });
