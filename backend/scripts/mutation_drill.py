@@ -248,10 +248,30 @@ def _kirilanlar(cikti: str) -> list[str]:
             f"{h} (KURULUM HATASI — test hiç koşmadı)" for h in kurulum_hatasi
         ]
     # vitest: "×" işaretli satırlar
-    return [
+    #
+    # ── İP-A7d4: "×" TEK BAŞINA YETMİYOR ──
+    #
+    # Bir `afterAll`/`beforeAll` kancasında düşen iddia vitest çıktısında "×"
+    # satırı ÜRETMEZ; "Unhandled Error" / "Test Files 1 failed" olarak görünür.
+    # Sürücü bu yüzden gerçek bir kırılmayı "YAKALANMADI" diye raporluyordu
+    # (A7D4-10: parçalanmış kapının kapsam nöbetçisi kancaya taşınmıştı).
+    #
+    # Kanca hatası da bir kırılmadır. `_kirilanlar` artık özet satırlarını da
+    # okur; çağıran taraf ayrıca `returncode`u geçirebilir.
+    carpi = [
         s.strip()[:110].encode("ascii", "replace").decode()
         for s in cikti.splitlines() if "×" in s
     ][:8]
+    if carpi:
+        return carpi
+    ozet = [
+        s.strip()[:110].encode("ascii", "replace").decode()
+        for s in cikti.splitlines()
+        if ("Test Files" in s and "failed" in s)
+        or "Unhandled Error" in s
+        or s.strip().startswith("Errors ")
+    ][:8]
+    return ozet
 
 
 def _yesil_taban(m: Mutasyon) -> tuple[bool, str]:
@@ -265,8 +285,17 @@ def _yesil_taban(m: Mutasyon) -> tuple[bool, str]:
     Referans uygulama `mutation_drill_ip18.py`'de doğmuştu; İP-21'de buraya
     taşındı ki yedi paketin ortak aracı aynı kapıyı taşısın.
     """
+    # ── İP-A7d4: frontend tarafında da ÖLÇÜLÜYOR (eski sınır TB-45) ──
+    #
+    # Eskiden burası koşulsuz `True` dönüyordu, yani zaten kırık bir vitest
+    # dosyası mutasyon altında da kırık kalır ve "YAKALANDI" sayılırdı —
+    # backend tarafında kapatılan kapının frontend tarafı açıktı. Üstelik bu
+    # pakette `_kirilanlar` daha duyarlı hâle getirildi; duyarlılığı taban
+    # kapısı olmadan artırmak yanlış yönde bir risk olurdu.
     if m.taraf != "backend":
-        return True, "(frontend — taban ölçülmedi)"
+        r = _kos("npx vitest run " + " ".join(m.testler), FRONTEND)
+        cikti = r.stdout + r.stderr
+        return r.returncode == 0, f"(frontend vitest returncode={r.returncode})"
     r = _kos([sys.executable, "-m", "pytest", "-q", *m.testler], BACKEND)
     cikti = r.stdout + r.stderr
     return (not _kirilanlar(cikti)) and r.returncode == 0, _sayi_ve_sonuc(cikti)
@@ -1546,6 +1575,124 @@ MUTASYONLAR: list[Mutasyon] = [
         "    ids.splice(to, 0, ...ids.splice(from, 1));",
         "    void to; // MUTASYON: sira degistirilmiyor",
         ("src/pages/admin/delivery/turDetayiGoc.acceptance.test.tsx",), "frontend",
+    ),
+    # ═══════════════ IP-A7d4 · goc dalgasi 4 + dedektor ═══════════════
+    Mutasyon(
+        "A7D4-1", "esik: ham <button> geri kondu (102 -> 103)",
+        "frontend/src/pages/admin/AdminAccessPage.tsx",
+        "      <RolPenceresi yuzey={yuzey} gruplar={permissionGroups} />",
+        '      <button type="button">Disa aktar</button>\n      <RolPenceresi yuzey={yuzey} gruplar={permissionGroups} />',
+        ("src/__guards__/uiBaseline.test.ts",), "frontend",
+    ),
+    Mutasyon(
+        "A7D4-2", "esik: adsiz form kontrolu eklendi (7 -> 8)",
+        "frontend/src/pages/admin/AdminAccessPage.tsx",
+        "      <RolPenceresi yuzey={yuzey} gruplar={permissionGroups} />",
+        '      <input type="text" />\n      <RolPenceresi yuzey={yuzey} gruplar={permissionGroups} />',
+        (
+            "src/__guards__/uiBaseline.test.ts",
+            "src/__guards__/calismaZamaniKapisi.test.tsx",
+        ), "frontend",
+    ),
+    # NOT (mutasyonun kendi hatasi, kayda geciyor): ilk yazim yalniz bir
+    # `useState` bildiriyor ve onu `void secili;` ile kullaniyordu. Sayac ise
+    # "ekranda yasayan pencere durumu"nu bir bildirim olarak DEGIL, o durumun
+    # bir pencerenin `open` propuna AKMASI olarak olcuyor — yani mutasyon
+    # metrigin olctugu seyi hic uretmemisti ve "YAKALANMADI" sonucu testin
+    # degil mutasyonun kusuruydu. A7D3-3'te de ayni tuzaga dusulmustu.
+    Mutasyon(
+        "A7D4-3", "esik: pencere durumu ekrana geri tasindi (2 -> 3)",
+        "frontend/src/pages/admin/AdminOperationsPage.tsx",
+        "  const yuzey = useDuzenlemeYuzeyi<FailedOutboxEvent, void>();",
+        "  const [secili] = useState<FailedOutboxEvent | null>(null);\n"
+        "  const yuzey = useDuzenlemeYuzeyi<FailedOutboxEvent, void>();",
+        ("src/__guards__/uiBaseline.test.ts",), "frontend",
+        ek=(
+            (
+                "frontend/src/pages/admin/AdminOperationsPage.tsx",
+                "        open={yuzey.acik}",
+                "        open={secili !== null || yuzey.acik}",
+            ),
+            (
+                "frontend/src/pages/admin/AdminOperationsPage.tsx",
+                'import { Badge, Button, ConfirmDialog, EmptyState, ErrorState } from "@/components/admin/ui";',
+                'import { useState } from "react";\n'
+                'import { Badge, Button, ConfirmDialog, EmptyState, ErrorState } from "@/components/admin/ui";',
+            ),
+        ),
+    ),
+    Mutasyon(
+        "A7D4-4", "esik: etiketsiz overlay geri kondu (0 -> 1)",
+        "frontend/src/pages/admin/AdminAccessPage.tsx",
+        "      <RolPenceresi yuzey={yuzey} gruplar={permissionGroups} />",
+        '      <div className="fixed inset-0 z-50 bg-black/40" />\n      <RolPenceresi yuzey={yuzey} gruplar={permissionGroups} />',
+        ("src/__guards__/uiBaseline.test.ts",), "frontend",
+    ),
+    # ── Dedektorun kendisi (Gorev 1) ──
+    Mutasyon(
+        "A7D4-5", "dedektor: Dialog denetimi hic cagrilmiyor",
+        "frontend/src/components/admin/ui/Dialog.tsx",
+        "    icerikKorumasiDenetle({",
+        "    if (open) return;\n    icerikKorumasiDenetle({",
+        ("src/components/admin/ui2/korumasizIcerik.test.tsx",), "frontend",
+    ),
+    Mutasyon(
+        "A7D4-6", "dedektor: girdi sondasi hicbir kontrol gormuyor",
+        "frontend/src/components/admin/ui2/icerikKorumasi.ts",
+        "  return [...kok.querySelectorAll<HTMLElement>(GIRDI_SECICI)].filter(",
+        "  return [].filter(\n    () => true\n  ) as HTMLElement[];\n  return [...kok.querySelectorAll<HTMLElement>(GIRDI_SECICI)].filter(",
+        ("src/components/admin/ui2/korumasizIcerik.test.tsx",), "frontend",
+    ),
+    Mutasyon(
+        "A7D4-7", "dedektor: pencere HER ZAMAN korumali oldugunu soyluyor",
+        "frontend/src/components/admin/ui2/duzenlemeYuzeyi.tsx",
+        "  const korumaVarMi = useCallback(() => bekcilerRef.current.size > 0, []);",
+        "  const korumaVarMi = useCallback(() => true, []);",
+        ("src/components/admin/ui2/korumasizIcerik.test.tsx",), "frontend",
+    ),
+    Mutasyon(
+        "A7D4-8", "statik tarama: ham <Dialog> artik taranmiyor",
+        "frontend/scripts/korumasiz-pencere.mjs",
+        'const PENCERE_ETIKETLERI = new Set(["Dialog", "DuzenlemePenceresi"]);',
+        'const PENCERE_ETIKETLERI = new Set(["DuzenlemePenceresi"]);',
+        ("src/__guards__/korumasizPencere.test.ts",), "frontend",
+    ),
+    Mutasyon(
+        "A7D4-9", "SK-9 geri: rol penceresinin kirli form bekcisi kaldirildi",
+        "frontend/src/pages/admin/AdminAccessPage.tsx",
+        "  useYuzeyKirliFormBekcisi({ form, sunucuHatasi });",
+        "  useYuzeyKirliFormBekcisi({ form, sunucuHatasi, etkin: false });",
+        ("src/pages/admin/adminYetkiGoc.acceptance.test.tsx",), "frontend",
+    ),
+    # ── Parcalanmis kapinin iki yonlu kimlik korumasi (Gorev 3) ──
+    Mutasyon(
+        "A7D4-10", "parcalanmis kapi: kapsam sessizce daraltildi (ilk 5 ekran)",
+        "frontend/src/__guards__/calismaZamaniKapisi.test.tsx",
+        'it.each(kapsanan)("%s — adsız kontrol tabanı KİMLİKLE sabit"',
+        'it.each(kapsanan.slice(0, 5))("%s — adsız kontrol tabanı KİMLİKLE sabit"',
+        ("src/__guards__/calismaZamaniKapisi.test.tsx",), "frontend",
+    ),
+    Mutasyon(
+        "A7D4-11", "parcalanmis kapi: adsiz kontrol tabanindan bir kayit silindi",
+        "frontend/src/__guards__/calismaZamaniKapisi.test.tsx",
+        '  "src/components/ImageCropModal.tsx": 1,',
+        "",
+        ("src/__guards__/calismaZamaniKapisi.test.tsx",), "frontend",
+    ),
+    # ── Gonder kapisi (kilitli karar) ──
+    Mutasyon(
+        "A7D4-12", "takvim: 'Gunu kapat' yine gecerlilikle kapaniyor",
+        "frontend/src/components/admin/delivery/ClosedDays.tsx",
+        "onClick={doAdd} isPending={add.isPending}",
+        "onClick={doAdd} disabled={!form.watch(\"day\")} isPending={add.isPending}",
+        ("src/pages/admin/dalga4Pencereleri.acceptance.test.tsx",), "frontend",
+    ),
+    Mutasyon(
+        "A7D4-13", "rol penceresi: 'Kaydet' yine gecerlilikle kapaniyor",
+        "frontend/src/pages/admin/AdminAccessPage.tsx",
+        "        <Button isPending={islemSuruyor} onClick={gonder}>",
+        "        <Button isPending={islemSuruyor} disabled={!form.formState.isValid} onClick={gonder}>",
+        ("src/pages/admin/adminYetkiGoc.acceptance.test.tsx",), "frontend",
     ),
 ]
 
