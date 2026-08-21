@@ -319,6 +319,50 @@ yalnız ölçümü ve öneriyi kaydeder.
      kapanan kayıt silindiği için ortada numaralanacak bir borç kalmadı;
      kapanış kanıtı docs/magaza-merge-dogrulama-raporu.md'de durur. -->
 
+## TB-68 · Yalancı yeşil deseni TARANMADI: "yeşil, iddia edilenin doğrulandığını göstermez"
+
+| | |
+|---|---|
+| **Bulundu** | Rate-limit katmanı düzeltme turu (21 Ağu 2026), Adım 1 |
+| **Nerede** | Somut örnek kapatıldı: `backend/tests/verify/test_verify_session_cookie.py::test_pasif_hesap_yenileyemez`. **Taranmamış olan**: aynı desenin depodaki diğer testlerde olup olmadığı |
+| **Sorun** | Bu test 29 Tem 2026'dan 21 Ağu 2026'ya kadar **yalancı yeşildi**. Kurulum adımı (`_login`) sessizce 429 alıyordu; hiç oturum açılmıyordu. Test `refresh → 401` bekliyordu ve **oturumu olmayanın refresh'i de 401 döner** — yani "pasif hesap yenileyemez" iddiası, hiç oturumu olmamış bir hesapla "kanıtlanıyordu". Ölçüldü: kova tüketilip (999/10) test tek başına koşturulduğunda `1 passed` veriyordu |
+| **Neden sessiz** | Kurulum başarısızlığı ile beklenen sonuç **aynı gözlemi** üretiyor. Bu, negatif iddia eden (`401`, `403`, `boş liste`, `değişmedi`) her testin yapısal riski: kurulum çökerse iddia kendiliğinden "doğru" olur |
+| **Neden ertelendi** | Tur bu tek örneği kapattı (kurulumun gerçekten kurulduğunu doğrulayan iddia eklendi). Depodaki ~1400 testi bu gözle taramak **ayrı bir iştir** ve mekanik değildir: her negatif iddianın kurulum adımının gözlemlenebilir bir sonucu olup olmadığına tek tek bakılmalı |
+| **Sonraki adım** | Negatif iddia eden testleri çıkar (401/403/404/boş/değişmedi), her birinde kurulumun **gözlemlenebilir** biçimde doğrulanıp doğrulanmadığını denetle. Mekanik ön eleme: kurulum adımının dönüş değerini hiç kullanmayan testler. Bulunanlar için kural: *kurulumun başarısı, iddianın kendisinden ayrı bir satırla doğrulanır* |
+
+## TB-69 · Login brute-force koruması HTTP seviyesinde hiç test edilmiyor
+
+| | |
+|---|---|
+| **Bulundu** | Rate-limit katmanı düzeltme turu (21 Ağu 2026), Adım 4 |
+| **Nerede** | `backend/api/routers/auth.py:184` (`POST /auth/login` + `_login_limit`) ↔ `backend/tests/` |
+| **Sorun** | `RATE_LIMIT_LOGIN`'in değerini **hiçbir test iddia etmiyor** (grep boş) ve `POST /auth/login`'in limit aşılınca 429 döndüğünü doğrulayan bir HTTP testi yok. Bugün kanıtlanan iki komşu şey var ama ikisi de bu değil: `tests/verify/test_verify_redis_infra.py:131` `ratelimit.enforce`'u **doğrudan** (kendi `limit=3`'üyle) çağırır, `tests/integration/test_ip19_denetim_pg.py:416` HTTP'den sürer ama **filo** ucunu ve `RATE_LIMIT_FLEET`'i kullanır. Yani "login uca limiter gerçekten bağlı mı" sorusunun kanıtı yok — dependency listesinden `_login_limit` düşse hiçbir test kırılmaz |
+| **Neden sessiz** | Limiter fail-open'dır; bağlı olmaması ile Redis'in olmaması aynı gözlemi üretir. Ayrıca eksiklik "eksik test"tir — kırmızı vermez, yokluğuyla var olur |
+| **Neden ertelendi** | Turun kapsamı CI'daki kırmızıydı. Bu testi yazmak, IP kovasının test başına izole edilmesiyle (bu turda yapıldı) artık kolaydır ama ayrı bir davranış sözleşmesidir |
+| **Sonraki adım** | `tests/verify/`'a HTTP seviyesinde bir düğüm: tek ve **kendine ait** bir istemci IP'siyle `RATE_LIMIT_LOGIN + 1` giriş denemesi yap, son denemenin 429 + `Retry-After` döndüğünü doğrula. Mutasyon provası: `_login_limit` dependency'sini kaldır, testin kırıldığını göster. **DİKKAT**: bu test kendi IP'sini kullanmazsa komşu testleri boğar — bu turda düzeltilen hatanın aynısını üretir |
+
+## TB-66 · Yerel `adana_verify` veritabanı bayat — doğrulama paketi yerelde tam koşulamıyor
+
+| | |
+|---|---|
+| **Bulundu** | CI event-loop hatası düzeltme turu (21 Ağu 2026), Adım 7 |
+| **Nerede** | Yerel Postgres, `adana_verify` veritabanı |
+| **Sorun** | Damga `ip19_filo_veriye`, `alembic heads` ise `b95b705ab859`. Şema bayat olduğu için yerelde `pytest tests/verify` **37 failed / 6 error** veriyor; CI'da (taze DB + `alembic upgrade head`) aynı paket temiz koşuyor. Ölçüldü: bu turda düzeltilen testler yeşil, kalan 37 kırmızının tamamı şema sapmasından |
+| **Neden sessiz** | Sayı büyük olduğu için "zaten kırmızı" diye normalleşiyor: paketin **gerçek** bir regresyonu bu gürültünün içinde fark edilmez. Tam olarak bu oldu — CI'daki tek gerçek hata yerelde hiç aranmadı, çünkü yerel zaten kırmızıydı |
+| **Neden ertelendi** | Turun kapsamı CI'daki event-loop hatasıydı; DB'yi ileri sarmak ayrı bir doğrulama işi (37 kırmızının kaçı gerçekten şema, kaçı başka sebep — tek tek bakılmalı) |
+| **Sonraki adım** | `POSTGRES_DB=adana_verify python -m alembic upgrade head` ile DB'yi head'e çek, sonra tam paketi koş ve kalan kırmızı varsa **ayrı** kayıt aç. Kalıcı çözüm: `tests/verify/run.py`'nin koşudan önce `upgrade head` uygulaması (CI adımı zaten öyle yapıyor) |
+
+## TB-67 · `pytest-asyncio` yalnız `ci.yml`'de pinli, `requirements.txt`'te yok
+
+| | |
+|---|---|
+| **Bulundu** | CI event-loop hatası düzeltme turu (21 Ağu 2026), Adım 4 |
+| **Nerede** | `.github/workflows/ci.yml` ("Install dependencies" adımı) ↔ `backend/requirements.txt` |
+| **Sorun** | Test araç zinciri (`pytest`, `pytest-asyncio`, `pytest-cov`, `hypothesis`, `ruff`) yalnız iş akışı dosyasında sabitlenmiş; `requirements.txt` çalışma zamanı bağımlılıklarını kilitliyor ama test araçlarını içermiyor. Geliştiricinin ortamı `pip install -r requirements.txt` ile CI'nınkine eşitlenmez — bugün ikisi de 1.4.0, ama bu **tesadüf**, sözleşme değil |
+| **Neden önemli** | Ayrışmanın maliyeti soyut değil, ölçüldü: pytest-asyncio 1.x varsayılan event-loop kapsamını fonksiyona çevirdiğinde doğrulama paketi 72 ERROR verdi (`tests/verify/conftest.py` docstring'i). Aynı sınıf hata sürüm ayrışınca geri gelir ve "bende çalışıyor"la üç gün geçer — bu turda tam olarak bu yaşandı |
+| **Neden ertelendi** | Sürümleri tek yere taşımak (`requirements-dev.txt` ya da `pyproject` extras) CI adımını ve geliştirici kurulum yönergesini birlikte değiştirmeyi gerektirir; bu tur yalnız kırmızıyı kapatıyordu |
+| **Sonraki adım** | Test araç zincirini `requirements-dev.txt`'e (pip-compile ile kilitli) taşı, `ci.yml` onu kursun, `backend/CLAUDE.md` kurulum bölümü onu göstersin. Yanına, iki kaynağın ayrışmadığını doğrulayan bir nöbetçi (`tests/test_ci_workflow.py` deseninde) eklenmeli |
+
 ## TB-64 · OG/Twitter görseli SVG'ye geçmedi — `/logo.png` bilinçli olarak kalıyor
 
 | | |
