@@ -24,12 +24,28 @@ export function PublicNavbar({
           <div className="flex-1 flex justify-start">
             <Link
               to="/"
+              aria-label="Adana Özel Ders ana sayfa"
               className="flex shrink-0 items-center gap-2 transition hover:opacity-90 group"
             >
+              {/* Küçük ekranda yazısız (yalnız simge) logo — kategori şeridine yer açar.
+                  Eşik `md:` DEĞİL `xl:`: kelime logosu 257.7 px genişliğinde doğuyor ve
+                  768-1279 arasında orta sütundaki kategori şeridinin ÜSTÜNE biniyordu
+                  (ölçüm: 768'de 146.1 px, 1024'te hâlâ 88.6 px kesişim — yani `lg:`
+                  eşiği de çakışmanın içine düşüyor). Kesişimin sıfır olduğu ilk üst
+                  nokta 1280'dir.
+
+                  Bu eşik KALICI BİR TASARIM KARARIDIR, kozmetik bir tercih değil:
+                  navbar'ın üç sütunlu flex modeli (flex-1 · shrink-0 · flex-1)
+                  değişirse eşik yeniden ÖLÇÜLMELİDİR — varsayılmaz. Ölçüm aracı
+                  hazır: `node scripts/marka_logo_turu.mjs` (11 genişlik; kabul
+                  ölçütü her genişlikte kesişim 0 ve yatay taşma 0).
+                  Ayrıntı: docs/magaza-merge-dogrulama-raporu.md */}
+              <img src="/logo-compact.svg" alt="" aria-hidden className="h-8 w-auto object-contain xl:hidden" />
               <img
-                src="/logo.png"
-                alt="Adana Özel Ders"
-                className="h-8 sm:h-10 w-auto object-contain"
+                src="/logo.svg"
+                alt=""
+                aria-hidden
+                className="hidden xl:block xl:h-9 w-auto object-contain"
               />
             </Link>
           </div>
@@ -66,6 +82,11 @@ export function PublicNavbar({
           </div>
         </div>
       </div>
+      {center && (
+        <div className="flex justify-center overflow-x-auto px-4 pb-3 md:hidden" style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}>
+          {center}
+        </div>
+      )}
       {bottom && (
         <div
           className={`overflow-hidden transition-all duration-300 ease-out ${

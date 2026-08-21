@@ -32,9 +32,9 @@ export function SiteFooter() {
         <div className="flex flex-col items-center justify-between gap-6 sm:flex-row sm:items-start">
           <Link to="/" className="flex shrink-0 items-center gap-2 transition hover:opacity-90">
             <img
-              src="/logo.png"
+              src="/logo.svg"
               alt="Adana Özel Ders Logo"
-              className="h-8 w-auto object-contain opacity-70 grayscale transition hover:opacity-100 hover:grayscale-0 sm:h-10"
+              className="h-8 w-auto object-contain opacity-70 grayscale transition hover:opacity-100 hover:grayscale-0 md:h-9"
             />
           </Link>
 

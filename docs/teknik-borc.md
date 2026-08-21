@@ -72,6 +72,33 @@ Merge sırasında çakışma yine de çıkarsa (ör. iki dal aynı turda merge
 edilirse) **main kanoniktir**: gelen dalın kaydı yeniden numaralanır ve
 eski→yeni eşlemesi buraya yorum olarak yazılır. **Hiçbir kayıt silinmez.**
 
+### Merge turu kontrol listesi (geçici etiket taşıyan dal main'e girerken)
+
+Geçici etiket, main merge turunda gerçek numaraya çevrilmezse kodda ve
+belgelerde kalır — bu listenin varlık sebebi odur. Merge turunu yapan bunu
+madde madde işaretler:
+
+```
+[ ] TB numarası tahsisi — main merge turunda:
+    a) git fetch --all
+    b) Tüm dallarda en yüksek TB numarasını YENİDEN ölç (dal içindeki ölçüm
+       tarihlidir ve bayat olabilir — ör. `magaza-tasarim`in "en yüksek TB-63"
+       ölçümü cdc5e3f tarihlidir)
+    c) TB-?A → TB-<n+1>, TB-?B → TB-<n+2>, …
+    d) Etiketin geçtiği TÜM konumları güncelle — ölçerek bul, hatırlayarak
+       değil:
+         git grep -n "TB-?A"        # kod, yorum, test docstring'i, sözleşme
+         git grep -n "TB-?B"
+         grep -rn "TB-?[A-Z]" --include=*.md .
+       (Kural metninin kendi örnekleri ve geçmiş tahsis notları DEĞİŞMEZ;
+        yalnız bu dalın açtığı kayıtların başlıkları ve onlara yapılan
+        atıflar taşınır.)
+    e) Seçilen numaraların başka bir dalda kullanılmadığını (b)'deki dökümle
+       doğrula
+    f) Eski→yeni eşlemesini merge commit mesajına ve bu dosyaya yorum olarak
+       yaz
+```
+
 ### Kural neden değişti: dördüncü çakışma yapısaldı
 
 Dört çakışma yaşandı ve **üçü okuma hatasıydı, dördüncüsü değildi**:
@@ -279,6 +306,41 @@ yalnız ölçümü ve öneriyi kaydeder.
        TB-?C → **TB-57**   grup kartı temsilcisi tükenik olabilir  (denetim P2-5)
        TB-?D → **TB-58**   varyant testleri izolasyon sınırları    (denetim P2-8)
      Dördü bağımsız denetimin merge-sonrasına ertelediği bulgulardır. -->
+
+<!-- Mağaza tasarım dalı merge turu (21 Ağu 2026) — kural (3) gereği tahsis:
+     ölçüm `git fetch --all` sonrası TÜM yerel+uzak dallarda dal başına
+     okundu; en yüksek gerçek numara **TB-63** (main, origin/main,
+     feat/medusa-ui-taban, dogrulama/a8-merge-oncesi) →
+       TB-?A → **TB-64**   OG/JSON-LD'de /logo.png KASITLI kalıyor
+       TB-?B → **TB-65**   AccountHub CompactSearch'e remote geçirmiyor
+     Aynı dalda açılan üçüncü geçici kayıt (TB-?C, navbar 768-1279 çakışması)
+     **numara ALMADI**: dal içinde açıldı ve yine dal içinde kapatıldı
+     (b3366d2 — kelime logosu eşiği md: → xl:). Defterin kuralı gereği
+     kapanan kayıt silindiği için ortada numaralanacak bir borç kalmadı;
+     kapanış kanıtı docs/magaza-merge-dogrulama-raporu.md'de durur. -->
+
+## TB-64 · OG/Twitter görseli SVG'ye geçmedi — `/logo.png` bilinçli olarak kalıyor
+
+| | |
+|---|---|
+| **Bulundu** | `magaza-tasarim` ← `main` merge turu (21 Ağu 2026), Adım 8 |
+| **Nerede** | `frontend/src/components/Seo.tsx:16,43` (varsayılan `ogImage`) ve `frontend/src/pages/Landing.tsx:138` (Organization JSON-LD `logo`) |
+| **Sorun** | Marka varlıkları SVG'ye geçti (`logo.svg`, `logo-compact.svg`, `magaza-logo.svg`); navbar ve footer artık SVG kullanıyor. Ancak paylaşım önizlemesi (OG/Twitter card) ve arama motoru JSON-LD'si hâlâ `/logo.png` gösteriyor |
+| **Neden bilinçli** | Bazı platformlar (WhatsApp, Slack, Twitter kartları, birçok arama motoru zengin sonucu) `image/svg+xml`'i işlemez veya güvenlik gerekçesiyle reddeder. PNG'yi SVG'ye çevirmek önizlemeyi **kırar**; bu yüzden bu iki yer kasten PNG'de bırakıldı |
+| **KASITLI — SVG'ye çevrilmeyecek** | Kalan `/logo.png` referansları: OG meta + JSON-LD. Sosyal medya önizleme kartları (Facebook, X, WhatsApp, LinkedIn) SVG raster etmiyor; çevrilirse paylaşım önizlemeleri kırılır. **Bu kayıt, ileride "tutarlılık için hepsini SVG yapalım" denmesini engellemek için tutulmuştur.** |
+| **Risk** | `logo.png` (890×140, oran 6.36) ile `logo.svg` (viewBox 977.21×136.5, oran 7.16) **aynı çizim değil** — %13 oran farkı var. Paylaşım önizlemesi bugün sitedeki logodan biraz farklı bir marka görseli gösteriyor. Fark ölçüldü: aynı `md:h-9` yüksekliğinde PNG 228.8 px, SVG 257.7 px render ediliyor (`docs/magaza-merge-dogrulama/marka-logo-olcum.json`) |
+| **Sonraki adım** | `logo.svg`'den yüksek çözünürlüklü (ör. 1200×630 OG tuvaline yerleştirilmiş) bir PNG üretip `logo.png`'yi onunla değiştirmek; kod tarafında değişiklik gerekmez |
+
+## TB-65 · `AccountHub` içindeki `CompactSearch` "Uzaktan Eğitim" seçeneğini göstermiyor
+
+| | |
+|---|---|
+| **Bulundu** | `magaza-tasarim` ← `main` merge turu (21 Ağu 2026), Adım 8 |
+| **Nerede** | `frontend/src/pages/AccountHub.tsx:163` — `CompactSearch` çağrısı (`frontend/src/components/HeroSearch.tsx:136`) |
+| **Sorun** | `CompactSearch`, ilçe etiketi yerine "Uzaktan Eğitim" yazmak için `remote` prop'una bakar (`HeroSearch.tsx:157-158`). `Landing.tsx:94` ve `useNavSearch.tsx:50` bunu `remote={showRemoteOption && remote}` ile geçiriyor; `AccountHub` hiç geçirmiyor (`remote = false` varsayılanına düşüyor) ve `district={[]}` sabit. Sonuç: oturum açmış kullanıcı panel arama kutusunda hep "Tüm ilçeler" görüyor — Uzaktan Eğitim seçimi bu yüzeyde ne gösterilebiliyor ne de taşınıyor |
+| **Neden sessiz** | `remote` opsiyonel tanımlı ve varsayılanı `false` — `tsc --noEmit` ve lint temiz geçiyor. Bir tür hatası değil, **davranış boşluğu**; yalnız iki yüzey karşılaştırılınca görülüyor |
+| **Neden ertelendi** | Merge turunun kapsamı çakışma çözümü + marka varlıkları; arama yüzeyi davranışını genişletmek ayrı bir paket |
+| **Sonraki adım** | `AccountHub`'ın arama durumunu (kategori/ilçe/uzaktan) `useNavSearch` üzerinden sürmesi — ya da en azından `remote`'u URL'den okuyup geçirmesi. Yanına iki yüzeyi birlikte tutan bir nöbetçi (aynı prop sözleşmesi) eklenmeli |
 
 ## TB-55 · Kategori `parent_id` taşıması varyant kitap kuralını kapısız deliyor (denetim P2-1)
 
