@@ -90,6 +90,12 @@ ignore = [
 "scripts/import_ucdortbes.py" = ["T201"]
 # Stok defteri raporu: konsol tablosu aracın çıktısıdır (CSV opsiyoneldir).
 "scripts/stock_ledger_report.py" = ["T201"]
+# Tedarikçi tur tohumu: elle çalıştırılan bir CLI aracıdır ve konsol çıktısı
+# aracın kullanıcıyla konuşma biçimidir. Özellikle "REDDEDİLDİ:" satırları
+# (üretimde koşma reddi, SUPPLIER_NETWORK_DISABLED kapalıyken red) betiğin
+# NEDEN durduğunu söyleyen tek kanaldır; logging'e çevirmek onları elle
+# çalıştıran kullanıcıdan gizlerdi.
+"scripts/tedarikci_tur_seed.py" = ["T201"]
 # F30 gerçek tarayıcı kabulünün iki ucu. İkisi de **stdout'a tek satır JSON**
 # yazar ve o çıktı bir sonraki adımın GİRDİSİDİR (tohum → tarayıcı sürücüsü →
 # baskı denetimi). Logging'e çevirmek boru hattını kırardı; dosyaya yazmak ise
