@@ -3,12 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 
 import { previewLandingPage } from "@/api/storeMerchandising";
 import { Button } from "@/components/admin/ui";
-import {
-  appendMediaToLandingBlock,
-  duplicateLandingBlock,
-  newBlock,
-  warningsByBlockKey,
-} from "@/components/admin/store/landing/landingDraft";
 import { useDuzenlemeYuzeyi } from "@/components/admin/ui2/yuzeyDurumu";
 import { Modal } from "@/components/ui/Modal";
 import { PlainButton } from "@/components/ui/PlainButton";
@@ -24,33 +18,36 @@ import {
 } from "@/hooks/useStoreMerchandising";
 import { getErrorDetail } from "@/lib/errors";
 import { ROUTES } from "@/lib/routes";
-import {
-  BLOK_SEMASI,
-  BLOK_TIPLERI,
-  medyaAlani,
-  type BlokAlan,
-} from "@/lib/storeBlockSchema";
 import { toast } from "@/store/toastStore";
 import type {
+  LandingPage,
   LandingPageBlockInput,
-  LandingPagePublication,
   LandingPageBlockType,
   LandingPageRevisionInput,
+  ProductCategory,
+  ProductSet,
   StoreMediaAsset,
 } from "@/types";
 
-/**
- * Ad ve açıklama sözlükleri artık ELLE tutulmuyor: tek kaynak
- * `lib/storeBlockSchema`. Eskiden bunlar ayrı iki `Record` idi ve yeni bir
- * blok tipi eklerken biri unutulduğunda hata sessiz kalıyordu.
- */
-const BLOCK_NAMES = Object.fromEntries(
-  BLOK_TIPLERI.map((tip) => [tip, BLOK_SEMASI[tip].ad]),
-) as Record<LandingPageBlockType, string>;
+const BLOCK_NAMES: Record<LandingPageBlockType, string> = {
+  HERO_CAROUSEL: "Dönen büyük görseller",
+  IMAGE_CARD_GRID: "Resimli kart grubu",
+  CATEGORY_GRID: "Kategori bağlantıları",
+  PRODUCT_RAIL: "Ürün vitrini",
+  BANNER: "Tek geniş görsel",
+  RICH_TEXT: "Metin alanı",
+  RECENTLY_VIEWED: "Son görüntülenenler",
+};
 
-const BLOCK_DESCRIPTIONS = Object.fromEntries(
-  BLOK_TIPLERI.map((tip) => [tip, BLOK_SEMASI[tip].aciklama]),
-) as Record<LandingPageBlockType, string>;
+const BLOCK_DESCRIPTIONS: Record<LandingPageBlockType, string> = {
+  HERO_CAROUSEL: "Sayfanın üstünde sırayla değişen kampanya görselleri.",
+  IMAGE_CARD_GRID: "Birbiriyle ilgili 2–4 görsel bağlantıyı yan yana gösterir.",
+  CATEGORY_GRID: "Seçtiğiniz mağaza kategorilerine kısa yollar ekler.",
+  PRODUCT_RAIL: "Bir ürün grubunu yatay vitrin olarak gösterir.",
+  BANNER: "Tek bir yatay kampanya görseli gösterir.",
+  RICH_TEXT: "Başlık, açıklama veya bilgilendirme metni ekler.",
+  RECENTLY_VIEWED: "Ziyaretçinin daha önce baktığı ürünleri gösterir.",
+};
 
 const localDateTime = () => {
   const now = new Date(Date.now() + 60_000);
@@ -58,21 +55,113 @@ const localDateTime = () => {
   return now.toISOString().slice(0, 16);
 };
 
-/** Blok uyarılarını yöneticiye gösterir. Uyarı yoksa hiçbir şey basmaz. */
-export function BlockWarnings({ warnings = [] }: { warnings?: string[] }) {
-  // Varsayılan ŞART: çalışma zamanı kapısı dışa aktarılan her bileşeni
-  // PROPSUZ render eder; `warnings.length` orada çöküyordu (ölçüldü).
-  if (!warnings.length) return null;
-  return (
-    <ul
-      role="alert"
-      className="space-y-1 border-l-2 border-amber-400 bg-amber-50/60 py-2 pl-3 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200"
-    >
-      {warnings.map((uyari) => (
-        <li key={uyari}>{uyari}</li>
-      ))}
-    </ul>
+const freshBlockKey = () => crypto.randomUUID();
+
+export function duplicateLandingBlock(
+  block: LandingPageBlockInput,
+  index: number,
+): LandingPageBlockInput {
+  return {
+    ...block,
+    block_key: freshBlockKey(),
+    title: block.title ? `${block.title} (kopya)` : block.title,
+    config: structuredClone(block.config),
+    sort_order: index * 10,
+  };
+}
+
+export function appendMediaToLandingBlock(
+  block: LandingPageBlockInput,
+  asset: StoreMediaAsset,
+): LandingPageBlockInput {
+  if (block.block_type === "BANNER") {
+    return {
+      ...block,
+      config: {
+        ...block.config,
+        image_url: asset.image_url,
+        alt_text: asset.alt_text,
+        decorative: !asset.alt_text,
+        fit: "cover",
+      },
+    };
+  }
+  if (!["HERO_CAROUSEL", "IMAGE_CARD_GRID"].includes(block.block_type)) {
+    return block;
+  }
+  const itemsKey = block.block_type === "HERO_CAROUSEL" ? "slides" : "cards";
+  const items =
+    (block.config[itemsKey] as Array<Record<string, unknown>> | undefined) ?? [];
+  if (items.some((item) => item.image_url === asset.image_url)) return block;
+  return {
+    ...block,
+    config: {
+      ...block.config,
+      [itemsKey]: [
+        ...items,
+        {
+          image_url: asset.image_url,
+          alt_text: asset.alt_text,
+          decorative: !asset.alt_text,
+          fit: block.block_type === "HERO_CAROUSEL" ? "cover" : "contain",
+          label: "",
+          link_url: "",
+        },
+      ],
+    },
+  };
+}
+
+export function composeLandingDraftPreview(
+  page: LandingPage,
+  draft: LandingPageRevisionInput,
+  productSets: ProductSet[],
+  categories: ProductCategory[],
+): LandingPage {
+  const existing = new Map(
+    page.revision.blocks.map((block) => [block.block_key, block]),
   );
+  return {
+    ...page,
+    state: "DRAFT",
+    revision: {
+      ...page.revision,
+      title: draft.title,
+      seo_title: draft.seo_title,
+      seo_description: draft.seo_description,
+      og_image_url: draft.og_image_url,
+      blocks: draft.blocks
+        .filter((block) => block.is_active)
+        .map((block, index) => {
+          const blockKey = block.block_key || `preview-${index}`;
+          const previous = existing.get(blockKey);
+          const productSet = productSets.find(
+            (set) =>
+              set.id === block.product_set_id ||
+              set.revision.id === block.product_set_revision_id,
+          );
+          const categoryIds =
+            (block.config.category_ids as number[] | undefined) ?? [];
+          return {
+            ...block,
+            id: previous?.id ?? -(index + 1),
+            block_key: blockKey,
+            sort_order: index * 10,
+            products:
+              block.block_type === "PRODUCT_RAIL"
+                ? (productSet?.preview_products ?? [])
+                : (previous?.products ?? []),
+            categories:
+              block.block_type === "CATEGORY_GRID"
+                ? categoryIds
+                    .map((id) => categories.find((category) => category.id === id))
+                    .filter((category): category is ProductCategory => Boolean(category))
+                : (previous?.categories ?? []),
+            warnings: productSet?.warnings ?? previous?.warnings ?? [],
+          };
+        }),
+    },
+  };
 }
 
 export function LandingPagesManager({
@@ -139,12 +228,6 @@ export function LandingPagesManager({
   const [showCreate, setShowCreate] = useState(false);
   const [showDuplicate, setShowDuplicate] = useState(false);
   const [selectedBlockKey, setSelectedBlockKey] = useState<string | null>(null);
-  // Yan yana önizleme. Varsayılan KAPALI: her panel açılışında bir sayfa daha
-  // yüklemek gereksiz; yönetici istediğinde açar.
-  const [onizlemeAcik, setOnizlemeAcik] = useState(false);
-  // Çerçeve, taslak her kaydedildiğinde tazelenmeli — yoksa yan yana
-  // önizleme YANLIŞ bir şey gösterir ki bu hiç önizleme olmamasından kötüdür.
-  const [onizlemeDamgasi, setOnizlemeDamgasi] = useState(0);
 
   useEffect(() => {
     if (!draft?.blocks.length) {
@@ -168,7 +251,6 @@ export function LandingPagesManager({
         payload: draft,
       });
       setRevisionId(revision.id);
-      setOnizlemeDamgasi((damga) => damga + 1);
       if (announce) toast.success(`Taslak v${revision.version} kaydedildi`);
       return revision;
     } catch (error) {
@@ -194,7 +276,6 @@ export function LandingPagesManager({
         savedSnapshot.current = snapshot;
         setRevisionId(revision.id);
         setAutosaveState("saved");
-        setOnizlemeDamgasi((damga) => damga + 1);
       } catch {
         setAutosaveState("error");
       }
@@ -254,29 +335,6 @@ export function LandingPagesManager({
     -1;
   const selectedBlock =
     selectedBlockIndex >= 0 ? draft?.blocks[selectedBlockIndex] : undefined;
-  // Uyarılar sunucudan gelir (taslakta taşınmaz); kaynak önizleme revizyonu.
-  const blockWarnings = warningsByBlockKey(preview.data?.revision.blocks);
-
-  // Canlıda ne var / elimde ne var — ikisi AYRI gerçek ve ekranda ayrı ayrı
-  // görünmeleri gerekiyor.
-  const canliYayin = publications.find(
-    (publication) => publication.state === "LIVE",
-  );
-  const canliSurum = revisions.find(
-    (revision) => revision.id === canliYayin?.revision_id,
-  );
-  const draftSurumu = revisions.find(
-    (revision) => revision.status === "DRAFT",
-  )?.version;
-  const yayinlanmamisVar = Boolean(selected?.has_unpublished_changes);
-  // Sona ermiş yayınlar GİZLENMEZ, KATLANIR: canlı sayfada 11 satır aynı
-  // günün dakikalarıyla birikmişti.
-  const acikYayinlar = publications.filter(
-    (publication) => publication.state !== "ENDED",
-  );
-  const bitmisYayinlar = publications.filter(
-    (publication) => publication.state === "ENDED",
-  );
 
   return (
     <div className="space-y-6">
@@ -350,11 +408,6 @@ export function LandingPagesManager({
                     <span className="mt-0.5 block truncate text-sm font-medium text-panel-fg">
                       {block.title || "Başlıksız bölüm"}
                     </span>
-                    {blockWarnings[block.block_key ?? ""]?.length ? (
-                      <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-300">
-                        {blockWarnings[block.block_key ?? ""].length} uyarı
-                      </span>
-                    ) : null}
                   </PlainButton>
                 ))}
               </div>
@@ -363,74 +416,23 @@ export function LandingPagesManager({
         </aside>
         {selected && draft ? (
           <main className="min-w-0 space-y-5">
-            {/* DURUM ŞERİDİ — "kaydettim" ile "yayınladım" aynı şey değil.
-                Eskiden burada yalnız sürüm çipleri vardı ve otomatik kayıt
-                "Tüm değişiklikler kaydedildi" diyordu; bu cümle doğru ama
-                yanıltıcıydı (kaydedilen TASLAK, canlı mağaza değişmedi).
-                Ekranda artık HER ZAMAN iki ayrı gerçek var. */}
-            <div
-              data-testid="yayin-durum-seridi"
-              className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-panel-border pb-4 text-sm"
-            >
-              <div className="flex items-center gap-2">
-                <span
-                  className={`inline-block h-2 w-2 rounded-full ${canliYayin ? "bg-emerald-500" : "bg-panel-fg-subtle"}`}
-                  aria-hidden="true"
-                />
-                <span className="font-medium text-panel-fg">
-                  {canliYayin
-                    ? `Yayında · v${canliSurum?.version ?? "?"}`
-                    : "Yayında değil"}
-                </span>
-                {canliYayin && (
-                  <span className="text-xs text-panel-fg-muted">
-                    {new Date(canliYayin.starts_at).toLocaleString("tr-TR")}
-                    {"'dan beri"}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2 text-xs">
-                <span
-                  className={
-                    autosaveState === "error"
-                      ? "text-rose-600"
-                      : "text-panel-fg-muted"
-                  }
+            <div className="flex flex-wrap items-center gap-2 border-b border-panel-border pb-4">
+              <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-panel-fg-subtle">
+                Sürümler
+              </span>
+              {revisions.map((revision) => (
+                <Button
+                  key={revision.id}
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setRevisionId(revision.id)}
+                  className={`rounded-full px-3 py-1 text-xs font-medium ${revision.id === revisionId ? "bg-panel-accent text-panel-accent-fg" : "bg-panel-muted text-panel-fg-muted"}`}
                 >
-                  {autosaveState === "saving"
-                    ? "Taslak kaydediliyor…"
-                    : autosaveState === "error"
-                      ? "Taslak kaydedilemedi"
-                      : `Taslak${draftSurumu ? ` v${draftSurumu}` : ""} kaydedildi`}
-                </span>
-                {yayinlanmamisVar && (
-                  <span className="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-                    yayınlanmamış değişiklik var
-                  </span>
-                )}
-              </div>
+                  v{revision.version} ·{" "}
+                  {revision.status === "PUBLISHED" ? "yayınlanmış" : "taslak"}
+                </Button>
+              ))}
             </div>
-            {/* Sürüm geçmişi KATLANIR: canlı sayfada dokuz çip birikmişti ve
-                editör için okunabilir bir geçmiş değil, log dökümüydü. */}
-            <details className="border-b border-panel-border pb-4">
-              <summary className="cursor-pointer py-1 text-xs font-semibold uppercase tracking-wide text-panel-fg-subtle">
-                Sürüm geçmişi ({revisions.length})
-              </summary>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {revisions.map((revision) => (
-                  <Button
-                    key={revision.id}
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setRevisionId(revision.id)}
-                    className={`rounded-full px-3 py-1 text-xs font-medium ${revision.id === revisionId ? "bg-panel-accent text-panel-accent-fg" : "bg-panel-muted text-panel-fg-muted"}`}
-                  >
-                    v{revision.version} ·{" "}
-                    {revision.status === "PUBLISHED" ? "yayınlanmış" : "taslak"}
-                  </Button>
-                ))}
-              </div>
-            </details>
             <div className="grid gap-4 border-b border-panel-border pb-5 md:grid-cols-3">
               <Stat label="Görüntüleme" value={metric?.page_views ?? 0} />
               <Stat
@@ -499,46 +501,35 @@ export function LandingPagesManager({
               </div>
             </details>
             {publications.length > 0 && (
-              <section
-                data-testid="yayin-takvimi"
-                className="border-t border-panel-border pt-5"
-              >
+              <section className="border-t border-panel-border pt-5">
                 <h3 className="text-sm font-semibold text-panel-fg">Yayın takvimi</h3>
-                <div
-                  data-testid="yayin-acik-liste"
-                  className="mt-3 divide-y divide-panel-border border-y border-panel-border"
-                >
-                  {acikYayinlar.map((publication) => (
-                    <YayinSatiri
-                      key={publication.id}
-                      publication={publication}
-                      pageId={selected.id}
-                      mutations={mutations}
-                    />
-                  ))}
-                  {acikYayinlar.length === 0 && (
-                    <p className="py-3 text-sm text-panel-fg-muted">
-                      Şu anda yayında veya planlı bir sürüm yok.
-                    </p>
-                  )}
-                </div>
-                {bitmisYayinlar.length > 0 && (
-                  <details className="mt-3">
-                    <summary className="cursor-pointer py-1 text-xs font-semibold uppercase tracking-wide text-panel-fg-subtle">
-                      Sona ermiş yayınlar ({bitmisYayinlar.length})
-                    </summary>
-                    <div className="mt-2 divide-y divide-panel-border border-y border-panel-border">
-                      {bitmisYayinlar.map((publication) => (
-                        <YayinSatiri
-                          key={publication.id}
-                          publication={publication}
-                          pageId={selected.id}
-                          mutations={mutations}
-                        />
-                      ))}
+                <div className="mt-3 divide-y divide-panel-border border-y border-panel-border">
+                  {publications.map((publication) => (
+                    <div key={publication.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                      <div>
+                        <p className="font-medium text-panel-fg">{new Date(publication.starts_at).toLocaleString("tr-TR")}</p>
+                        <p className="text-xs text-panel-fg-muted">{publication.ends_at ? `${new Date(publication.ends_at).toLocaleString("tr-TR")} tarihinde biter` : "Süresiz"} · {publication.state === "LIVE" ? "Yayında" : publication.state === "UPCOMING" ? "Planlı" : "Sona erdi"}</p>
+                      </div>
+                      {publication.state !== "ENDED" && (
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          isPending={mutations.cancelPublication.isPending}
+                          onClick={async () => {
+                            try {
+                              await mutations.cancelPublication.mutateAsync({ pageId: selected.id, publicationId: publication.id });
+                              toast.success("Yayın kaldırıldı");
+                            } catch (error) {
+                              toast.error(getErrorDetail(error, "Yayın kaldırılamadı."));
+                            }
+                          }}
+                        >
+                          Yayını kaldır
+                        </Button>
+                      )}
                     </div>
-                  </details>
-                )}
+                  ))}
+                </div>
               </section>
             )}
             <div>
@@ -555,6 +546,9 @@ export function LandingPagesManager({
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
+                    <span className={`self-center text-xs ${autosaveState === "error" ? "text-rose-600" : "text-panel-fg-subtle"}`}>
+                      {autosaveState === "saving" ? "Kaydediliyor…" : autosaveState === "error" ? "Kaydedilemedi" : "Tüm değişiklikler kaydedildi"}
+                    </span>
                     <Button
                       variant="secondary"
                       onClick={async () => {
@@ -563,12 +557,6 @@ export function LandingPagesManager({
                       }}
                     >
                       Gerçek sayfada önizle
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      onClick={() => setOnizlemeAcik((acik) => !acik)}
-                    >
-                      {onizlemeAcik ? "Önizlemeyi kapat" : "Önizlemeyi aç"}
                     </Button>
                     <Button
                       variant="success"
@@ -582,28 +570,6 @@ export function LandingPagesManager({
                     </Button>
                   </div>
                 </div>
-                {onizlemeAcik && (
-                  <div className="overflow-hidden rounded-xl border border-panel-border">
-                    <div className="flex items-center justify-between gap-3 border-b border-panel-border px-3 py-2">
-                      <p className="text-xs font-medium text-panel-fg-muted">
-                        Canlı önizleme — kaydettikçe tazelenir; ziyaretçiler bu
-                        sürümü henüz görmez.
-                      </p>
-                    </div>
-                    <iframe
-                      // `key` DEĞİL `src` değişiyor: `key` çerçeveyi baştan
-                      // yaratır ve kaydırma konumu her kayıtta başa döner.
-                      title="Canlı önizleme"
-                      src={`${ROUTES.adminStorePreview(selected.id)}?t=${onizlemeDamgasi}`}
-                      className="h-[520px] w-full bg-white dark:bg-slate-950"
-                    />
-                  </div>
-                )}
-                {selectedBlock ? (
-                  <BlockWarnings
-                    warnings={blockWarnings[selectedBlock.block_key ?? ""] ?? []}
-                  />
-                ) : null}
                 {selectedBlock && selectedBlockIndex >= 0 ? (
                   <BlockEditor
                     key={selectedBlock.block_key}
@@ -659,7 +625,7 @@ export function LandingPagesManager({
                     + Yeni bölüm ekle
                   </summary>
                   <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {BLOK_TIPLERI.map(
+                    {(Object.keys(BLOCK_NAMES) as LandingPageBlockType[]).map(
                       (type) => (
                         <PlainButton
                           key={type}
@@ -898,163 +864,6 @@ function CreatePageForm({ onClose }: { onClose: () => void }) {
   );
 }
 
-/**
- * Şemadaki tek bir alanı çizer. Görsel alanı BURADA DEĞİL: onun kendi
- * modalı, yükleyicisi ve öğe listesi var ve blok editörünün gövdesinde
- * kalıyor (bu paket "davranış değişmez" kuralına tabi; taşımak ayrı iş).
- */
-/** Yayın takviminin tek satırı. Açık ve sona ermiş listeler AYNI satırı
- *  kullanır; iki ayrı kopya iki ayrı davranış demekti. */
-function YayinSatiri({
-  publication,
-  pageId,
-  mutations,
-}: {
-  publication: LandingPagePublication;
-  pageId: number;
-  mutations: ReturnType<typeof useMerchandisingMutations>;
-}) {
-  const durum =
-    publication.state === "LIVE"
-      ? "Yayında"
-      : publication.state === "UPCOMING"
-        ? "Planlı"
-        : "Sona erdi";
-  return (
-    <div
-      data-testid="yayin-satiri"
-      data-durum={publication.state}
-      className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
-    >
-      <div>
-        <p className="font-medium text-panel-fg">
-          {new Date(publication.starts_at).toLocaleString("tr-TR")}
-        </p>
-        <p className="text-xs text-panel-fg-muted">
-          {publication.ends_at
-            ? `${new Date(publication.ends_at).toLocaleString("tr-TR")} tarihinde biter`
-            : "Süresiz"}{" "}
-          · {durum}
-        </p>
-      </div>
-      {publication.state !== "ENDED" && (
-        <Button
-          size="sm"
-          variant="danger"
-          isPending={mutations.cancelPublication.isPending}
-          onClick={async () => {
-            try {
-              await mutations.cancelPublication.mutateAsync({
-                pageId,
-                publicationId: publication.id,
-              });
-              toast.success("Yayın kaldırıldı");
-            } catch (error) {
-              toast.error(getErrorDetail(error, "Yayın kaldırılamadı."));
-            }
-          }}
-        >
-          Yayını kaldır
-        </Button>
-      )}
-    </div>
-  );
-}
-
-function SemaAlani({
-  alan,
-  block,
-  productSets,
-  categories,
-  onChange,
-}: {
-  alan: BlokAlan;
-  block: LandingPageBlockInput;
-  productSets: ReturnType<typeof useProductSets>["data"];
-  categories: ReturnType<typeof useCategories>["data"];
-  onChange: (block: LandingPageBlockInput) => void;
-}) {
-  if (alan.tur === "koleksiyon") {
-    return (
-      <Field label={alan.etiket}>
-        <select
-          className="input mt-3 w-full"
-          value={block.product_set_id ?? ""}
-          onChange={(event) =>
-            onChange({
-              ...block,
-              product_set_id: Number(event.target.value) || null,
-              product_set_revision_id: null,
-            })
-          }
-        >
-          <option value="">Seçin</option>
-          {(productSets ?? []).map((set) => (
-            <option key={set.id} value={set.id}>
-              {set.name} · {set.matched_count} ürün
-            </option>
-          ))}
-        </select>
-      </Field>
-    );
-  }
-  if (alan.tur === "uzunMetin") {
-    return (
-      <Field label={alan.etiket}>
-        <textarea
-          className="input mt-3 min-h-32 w-full"
-          value={String(block.config[alan.ad] ?? "")}
-          onChange={(event) =>
-            onChange({
-              ...block,
-              config: { ...block.config, [alan.ad]: event.target.value },
-            })
-          }
-        />
-      </Field>
-    );
-  }
-  if (alan.tur === "kategoriler") {
-    const ids = (block.config[alan.ad] as number[] | undefined) ?? [];
-    return (
-      <fieldset className="mt-3">
-        <legend className="text-sm font-medium text-panel-fg">
-          {alan.etiket}
-        </legend>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {(categories ?? [])
-            .filter((category) => category.is_active !== false)
-            .map((category) => (
-              <label
-                key={category.id}
-                className="rounded-full border border-panel-border px-2.5 py-1 text-xs text-panel-fg"
-              >
-                <input
-                  type="checkbox"
-                  className="mr-1.5"
-                  checked={ids.includes(category.id)}
-                  onChange={() =>
-                    onChange({
-                      ...block,
-                      config: {
-                        ...block.config,
-                        [alan.ad]: ids.includes(category.id)
-                          ? ids.filter((id) => id !== category.id)
-                          : [...ids, category.id],
-                      },
-                    })
-                  }
-                />
-                {category.name}
-              </label>
-            ))}
-        </div>
-      </fieldset>
-    );
-  }
-  return null;
-}
-
 function BlockEditor({
   block,
   index,
@@ -1080,23 +889,16 @@ function BlockEditor({
   onDuplicate: () => void;
   onDelete: () => void;
 }) {
-  // Görsel alanının VARLIĞI ve anahtarı şemadan gelir; burada blok tipi
-  // sayılmaz. Yeni bir görselli tip eklendiğinde bu kod değişmez.
-  const gorselAlani = medyaAlani(block.block_type);
-  const itemsKey = gorselAlani && !gorselAlani.tekil ? gorselAlani.ad : "cards";
+  const itemsKey = block.block_type === "HERO_CAROUSEL" ? "slides" : "cards";
   const items =
     (block.config[itemsKey] as Array<Record<string, unknown>> | undefined) ??
     [];
   const selectedMediaUrls = new Set(
-    gorselAlani?.tekil
-      ? [String(block.config[gorselAlani.ad] ?? "")]
+    block.block_type === "BANNER"
+      ? [String(block.config.image_url ?? "")]
       : items.map((item) => String(item.image_url ?? "")),
   );
   const mediaPicker = useDuzenlemeYuzeyi();
-  // Mobil görsel seçimi AYNI seçiciyi kullanır; fark yalnız "seçilen görsel
-  // nereye yazılacak" sorusudur. `null` = ana görsel, sayı = o öğenin mobil
-  // görseli. İkinci bir modal açmak aynı listeyi iki yerde tutmak olurdu.
-  const [mobilHedef, setMobilHedef] = useState<number | null>(null);
   return (
     <article className="rounded-xl border border-panel-border bg-panel-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1125,7 +927,7 @@ function BlockEditor({
           <Button size="sm" variant="ghost" onClick={() => onMove(1)}>
             Aşağı
           </Button>
-          {BLOK_SEMASI[block.block_type].kopyalanabilir && (
+          {block.block_type !== "RECENTLY_VIEWED" && (
             <Button size="sm" variant="secondary" onClick={onDuplicate}>
               Kopyala
             </Button>
@@ -1175,22 +977,84 @@ function BlockEditor({
           />
         </Field>
       </div>
-      {/* Tip'e ÖZGÜ alanlar ŞEMADAN üretilir. Eskiden burada blok tipini
-          sayan üç ayrı koşul vardı; yeni bir tip eklemek her birine
-          dokunmayı gerektiriyordu ve unutulan dal sessiz kalıyordu. */}
-      {BLOK_SEMASI[block.block_type].alanlar
-        .filter((alan) => alan.tur !== "medya")
-        .map((alan) => (
-          <SemaAlani
-            key={alan.tur === "koleksiyon" ? "koleksiyon" : alan.ad}
-            alan={alan}
-            block={block}
-            productSets={productSets}
-            categories={categories}
-            onChange={onChange}
+      {block.block_type === "PRODUCT_RAIL" && (
+        <Field label="Koleksiyon">
+          <select
+            className="input mt-3 w-full"
+            value={block.product_set_id ?? ""}
+            onChange={(event) =>
+              onChange({
+                ...block,
+                product_set_id: Number(event.target.value) || null,
+                product_set_revision_id: null,
+              })
+            }
+          >
+            <option value="">Seçin</option>
+            {(productSets ?? []).map((set) => (
+              <option key={set.id} value={set.id}>
+                {set.name} · {set.matched_count} ürün
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {block.block_type === "CATEGORY_GRID" && (
+        <fieldset className="mt-3">
+          <legend className="text-sm font-medium text-panel-fg">
+            Kategoriler
+          </legend>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {(categories ?? [])
+              .filter((category) => category.is_active !== false)
+              .map((category) => {
+                const ids =
+                  (block.config.category_ids as number[] | undefined) ?? [];
+                return (
+                  <label
+                    key={category.id}
+                    className="rounded-full border border-panel-border px-2.5 py-1 text-xs text-panel-fg"
+                  >
+                    <input
+                      type="checkbox"
+                      className="mr-1.5"
+                      checked={ids.includes(category.id)}
+                      onChange={() =>
+                        onChange({
+                          ...block,
+                          config: {
+                            ...block.config,
+                            category_ids: ids.includes(category.id)
+                              ? ids.filter((id) => id !== category.id)
+                              : [...ids, category.id],
+                          },
+                        })
+                      }
+                    />
+                    {category.name}
+                  </label>
+                );
+              })}
+          </div>
+        </fieldset>
+      )}
+      {block.block_type === "RICH_TEXT" && (
+        <Field label="Metin">
+          <textarea
+            className="input mt-3 min-h-32 w-full"
+            value={String(block.config.content ?? "")}
+            onChange={(event) =>
+              onChange({
+                ...block,
+                config: { ...block.config, content: event.target.value },
+              })
+            }
           />
-        ))}
-      {gorselAlani && (
+        </Field>
+      )}
+      {["HERO_CAROUSEL", "IMAGE_CARD_GRID", "BANNER"].includes(
+        block.block_type,
+      ) && (
         <div className="mt-4">
           <div className="flex items-center justify-between gap-3 border-t border-panel-border pt-4">
             <div>
@@ -1203,7 +1067,7 @@ function BlockEditor({
               variant="secondary"
               onClick={() => mediaPicker.yeniAc()}
             >
-              {gorselAlani.tekil && block.config[gorselAlani.ad]
+              {block.block_type === "BANNER" && block.config.image_url
                 ? "Görseli değiştir"
                 : "+ Görsel ekle"}
             </Button>
@@ -1217,20 +1081,7 @@ function BlockEditor({
           >
             <MediaUpload
               onUploaded={(asset) => {
-                if (mobilHedef === null) {
-                  onChange(appendMediaToLandingBlock(block, asset));
-                } else {
-                  const next = [...items];
-                  next[mobilHedef] = {
-                    ...next[mobilHedef],
-                    mobile_image_url: asset.image_url,
-                  };
-                  onChange({
-                    ...block,
-                    config: { ...block.config, [itemsKey]: next },
-                  });
-                }
-                setMobilHedef(null);
+                onChange(appendMediaToLandingBlock(block, asset));
                 mediaPicker.kapat();
               }}
             />
@@ -1248,20 +1099,7 @@ function BlockEditor({
                         type="button"
                         aria-pressed={selected}
                         onClick={() => {
-                          if (mobilHedef === null) {
-                            onChange(appendMediaToLandingBlock(block, asset));
-                          } else {
-                            const next = [...items];
-                            next[mobilHedef] = {
-                              ...next[mobilHedef],
-                              mobile_image_url: asset.image_url,
-                            };
-                            onChange({
-                              ...block,
-                              config: { ...block.config, [itemsKey]: next },
-                            });
-                          }
-                          setMobilHedef(null);
+                          onChange(appendMediaToLandingBlock(block, asset));
                           mediaPicker.kapat();
                         }}
                         className={`overflow-hidden rounded-xl border p-2 text-left transition hover:border-panel-accent ${selected ? "border-panel-accent bg-panel-accent/10" : "border-panel-border"}`}
@@ -1290,8 +1128,8 @@ function BlockEditor({
               )}
             </div>
           </Modal>
-          {gorselAlani.tekil &&
-            Boolean(block.config[gorselAlani.ad]) && (
+          {block.block_type === "BANNER" &&
+            Boolean(block.config.image_url) && (
             <div className="mt-3 flex items-center gap-3 rounded-xl border border-panel-border p-3">
               <img
                 src={String(block.config.image_url)}
@@ -1324,7 +1162,7 @@ function BlockEditor({
               </Button>
             </div>
           )}
-          {!gorselAlani.tekil &&
+          {block.block_type !== "BANNER" &&
             items.map((item, itemIndex) => (
               <div
                 key={itemIndex}
@@ -1355,53 +1193,6 @@ function BlockEditor({
                       }}
                     />
                   </label>
-                  <div className="space-y-1 text-xs font-medium text-panel-fg-muted">
-                    <span className="block">Mobil görsel (isteğe bağlı)</span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        aria-label={`${itemIndex + 1}. medya mobil görseli`}
-                        onClick={() => {
-                          setMobilHedef(itemIndex);
-                          mediaPicker.yeniAc();
-                        }}
-                      >
-                        {item.mobile_image_url ? "Değiştir" : "+ Mobil görsel"}
-                      </Button>
-                      {Boolean(item.mobile_image_url) && (
-                        <>
-                          <img
-                            src={String(item.mobile_image_url)}
-                            alt=""
-                            className="h-10 w-8 rounded bg-panel-muted object-cover"
-                          />
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`${itemIndex + 1}. medya mobil görselini kaldır`}
-                            onClick={() => {
-                              const next = [...items];
-                              next[itemIndex] = {
-                                ...item,
-                                mobile_image_url: null,
-                              };
-                              onChange({
-                                ...block,
-                                config: { ...block.config, [itemsKey]: next },
-                              });
-                            }}
-                          >
-                            Kaldır
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                    <p className="text-[11px] font-normal text-panel-fg-subtle">
-                      Masaüstü görseli telefonda kırpılır. Görselin içinde yazı
-                      varsa dikey bir sürüm ekleyin.
-                    </p>
-                  </div>
                   <label className="block space-y-1 text-xs font-medium text-panel-fg-muted">
                     <span>Tıklanınca gidilecek adres</span>
                     <input
@@ -1482,6 +1273,35 @@ function BlockEditor({
   );
 }
 
+function newBlock(
+  type: LandingPageBlockType,
+  index: number,
+  productSetId?: number,
+): LandingPageBlockInput {
+  const config: Record<string, unknown> =
+    type === "HERO_CAROUSEL"
+      ? { slides: [], autoplay_ms: 6500 }
+      : type === "IMAGE_CARD_GRID"
+        ? { cards: [] }
+        : type === "CATEGORY_GRID"
+          ? { category_ids: [] }
+          : type === "RICH_TEXT"
+            ? { content: "" }
+            : {};
+  return {
+    block_key: freshBlockKey(),
+    block_type: type,
+    title: type === "RECENTLY_VIEWED" ? "Son görüntülediklerin" : "",
+    description: "",
+    link_label: "Keşfet",
+    link_url: null,
+    config,
+    product_set_id: type === "PRODUCT_RAIL" ? (productSetId ?? null) : null,
+    product_set_revision_id: null,
+    is_active: true,
+    sort_order: index * 10,
+  };
+}
 function State({ state }: { state: string }) {
   const label: Record<string, string> = {
     DRAFT: "Taslak",

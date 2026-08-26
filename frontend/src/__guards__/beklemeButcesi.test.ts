@@ -75,59 +75,12 @@ const DOSYA_BUTCELERI = [
  *   • `storeVariants:18` 4000 (6 çağrı) — ölçülen tepe **1124 ms**.
  *   • `ticketsPaymentGate:32` 4000 (6 çağrı) — ölçülen tepe 225 ms.
  *
- * P3 (vitrin blok editörü) ÜÇ çağrı yeri açtı; üçü de 4000.
- *
- * Önce ÖLÇÜLDÜ (`performance.now()`, dosya tek başına koşarken tepe değer):
- * blok seçim döngüsü 657 ms, autosave beklemesi 929 ms. Bu ölçüme dayanarak
- * bütçeler ilk turda 1500/2500 yazıldı ve dosya tek başına dört koşumda
- * kararlıydı.
- *
- * TAM SUITE'te KIRILDI (ölçüldü): `landingSemaSurucusu` HERO_CAROUSEL testi
- * "Unable to find button" ile düştü — paralel yük altında panelin İLK VERİ
- * YÜKLEMESİ 1500 ms'i aşıyor. Yani 657 ms'lik tepe yalıtılmış koşumun
- * gerçeğiydi, suite'in değil. Bütçeler bu yüzden panel-mount eden diğer
- * kabul testleriyle aynı hizaya (4000) çekildi.
- *
- * Kayıt önemli: burada bütçe "ne olur ne olmaz" diye değil, ÖLÇÜLEN bir
- * kırılmadan sonra yükseltildi.
- *
- * Mobil görsel alanı (tasarım turu) BEŞ çağrı yeri açtı
- * (`landingMobilGorsel` 167/177/190/195/203, hepsi 4000): panel montajı +
- * 900 ms'lik otomatik kayıt. Aynı gerekçe, aynı hiza.
- *
- * P5 önizleme çerçevesi ÜÇ çağrı yeri açtı (`landingOnizleme` 138/150/179,
- * hepsi 4000). Biri (179) otomatik kaydın 900 ms'lik debounce'unu + kaydın
- * tamamlanmasını + çerçeve adresinin tazelenmesini bekler. Diğer ikisi panel
- * MONTAJINI bekler: dosya tek başına geçerken TAM SUITE paralel yükünde
- * düştü (ölçüldü) — beş sorgu birden çözülürken varsayılan 1000 ms yetmiyor.
- *
- * P5 (yayın olayı) ÜÇ çağrı yeri daha açtı, üçü de 4000. Bunlar bir gecikme
- * değil bir OLAY bekliyor: `BroadcastChannel` mesajının başka bir kanal
- * örneğine ulaşması, ardından React Query'nin geçersiz kılıp yeniden
- * çekmesi. Beklenen şey milisaniyelerle değil olay sırasıyla ölçülür; kısa
- * bir bütçe burada gerçek bir regresyonu değil, yalnız makine yükünü
- * ölçerdi.
- *
  * A7d5'te İKİ çağrı yeri KAPANDI (`operatorPanel`, `operatorBalance`): ikisi de
  * bütçe değil, tembel modül yükleme sorunuydu (Görev 2) ve ikisi de yukarıdaki
  * sızıntıyı üretiyordu.
  */
 const CAGRI_BUTCELERI = [
   "src/components/admin/inventory/DamageDialog.test.tsx:43 2000",
-  "src/components/admin/store/landingBlockEditor.characterization.test.tsx:220 4000",
-  "src/components/admin/store/landingBlockEditor.characterization.test.tsx:227 4000",
-  "src/components/admin/store/landingMobilGorsel.test.tsx:167 4000",
-  "src/components/admin/store/landingMobilGorsel.test.tsx:177 4000",
-  "src/components/admin/store/landingMobilGorsel.test.tsx:190 4000",
-  "src/components/admin/store/landingMobilGorsel.test.tsx:195 4000",
-  "src/components/admin/store/landingMobilGorsel.test.tsx:203 4000",
-  "src/components/admin/store/landingOnizleme.test.tsx:138 4000",
-  "src/components/admin/store/landingOnizleme.test.tsx:150 4000",
-  "src/components/admin/store/landingOnizleme.test.tsx:179 4000",
-  "src/components/admin/store/landingSemaSurucusu.test.tsx:139 4000",
-  "src/hooks/vitrinYayinOlayi.test.tsx:134 4000",
-  "src/hooks/vitrinYayinOlayi.test.tsx:150 4000",
-  "src/hooks/vitrinYayinOlayi.test.tsx:177 4000",
   "src/pages/admin/adminDenetimKayitlari.acceptance.test.tsx:197 4000",
   "src/pages/admin/adminHakedisGoc.acceptance.test.tsx:53 4000",
   "src/pages/admin/inventory/sayimOturumlariGoc.acceptance.test.tsx:360 3000",
