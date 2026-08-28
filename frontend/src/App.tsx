@@ -121,8 +121,6 @@ const DeliveryDriver = lazy(() => import("@/pages/DeliveryDriver"));
 const DeliveryRunHandover = lazy(() => import("@/pages/DeliveryRunHandover"));
 const TutorDashboard = lazy(() => import("@/pages/TutorDashboard"));
 const TutorSettings = lazy(() => import("@/pages/TutorSettings"));
-const TutorPromotion = lazy(() => import("@/pages/TutorPromotion"));
-const AdminPromotionsPage = lazy(() => import("@/pages/admin/AdminPromotionsPage"));
 const TutorQuestions = lazy(() => import("@/pages/TutorQuestions"));
 const Favorites = lazy(() => import("@/pages/Favorites"));
 const StudentProfile = lazy(() => import("@/pages/StudentProfile"));
@@ -392,7 +390,6 @@ function App() {
           <Route path={PATHS.refundPolicy} element={<LegalPage doc="refund" />} />
           <Route path={PATHS.cookiePolicy} element={<LegalPage doc="cookies" />} />
           <Route path={PATHS.preliminaryInfo} element={<LegalPage doc="preliminary-info" />} />
-          <Route path={PATHS.rankingCriteria} element={<LegalPage doc="ranking-criteria" />} />
           <Route path={PATHS.about} element={<LegalPage doc="about" />} />
 
           {/* ── Destek (public) ── */}
@@ -468,7 +465,6 @@ function App() {
           {/* ── Yalnızca TUTOR ── */}
           <Route element={<ProtectedRoute allowedRoleId={ROLE_IDS.TUTOR} />}>
             <Route path={PATHS.tutorListing} element={<TutorSettings />} />
-            <Route path={PATHS.tutorPromotion} element={<TutorPromotion />} />
             <Route path={PATHS.studentProfile} element={<StudentProfile />} />
             <Route path={PATHS.sellerProducts} element={<SellerProducts />} />
           </Route>
@@ -480,7 +476,6 @@ function App() {
               <Route path="kullanicilar" element={<AdminUsersPage />} />
               <Route path="kullanicilar/:role/:id" element={<AdminUserDetailPage />} />
               <Route path="egitmenler" element={<AdminSectionPage section="listings" />} />
-              <Route path="one-cikarmalar" element={<AdminPromotionsPage />} />
               <Route path="diplomalar" element={<AdminSectionPage section="diplomas" />} />
               <Route path="kutuphaneler" element={<AdminLibraries />} />
               <Route path="deneme-kataloglari" element={<AdminExamCatalogs />} />

@@ -297,7 +297,6 @@ const KAPI_KAPSAMI = [
   "src/components/ShareModal.tsx",
   "src/components/Spinner.tsx",
   "src/components/StarRating.tsx",
-  "src/components/YakindaRozeti.tsx",
   "src/components/ui/Modal.tsx",
   "src/components/admin/AccessState.tsx",
   "src/components/admin/CourierManager.tsx",
@@ -345,7 +344,6 @@ const KAPI_KAPSAMI = [
   "src/pages/admin/AdminDemandsPage.tsx",
   "src/pages/admin/AdminOperationsPage.tsx",
   "src/pages/admin/AdminPayoutsPage.tsx",
-  "src/pages/admin/AdminPromotionsPage.tsx",
   "src/pages/admin/AdminReportsPage.tsx",
   "src/pages/admin/AdminSectionPage.tsx",
   "src/pages/admin/AdminSettingsPage.tsx",
@@ -428,9 +426,6 @@ const KONTROLSUZ_EKRANLAR: Record<string, "sunum" | "kabuk" | "pencere-kabugu" |
   "src/components/ShareModal.tsx": "kosullu",
   "src/components/Spinner.tsx": "sunum",
   "src/components/StarRating.tsx": "sunum",
-  // Donmuş bölüm rozeti: tek bir <span> metni. Form kontrolü BULUNMAZ ve
-  // bulunmamalıdır — rozet etkileşimsizdir (bkz. lib/ozellikBayraklari.ts).
-  "src/components/YakindaRozeti.tsx": "sunum",
   "src/components/admin/AccessState.tsx": "sunum",
   // ── İP-B2 · liste ailesi ──
   // `aracCubugu`: propsuz hâlde ne arama ne filtre bildirilir; arama girdisi
@@ -488,11 +483,6 @@ const KONTROLSUZ_EKRANLAR: Record<string, "sunum" | "kabuk" | "pencere-kabugu" |
   "src/pages/admin/AdminDashboardPage.tsx": "kosullu",
   "src/pages/admin/AdminOperationsPage.tsx": "kosullu",
   "src/pages/admin/AdminPayoutsPage.tsx": "kosullu",
-  // Öne çıkarma satışları: varsayılan render bir LİSTE ekranıdır — filtre
-  // çipleri düğmedir, tek form kontrolü (gerekçe alanı) yalnız iptal
-  // penceresi AÇIKKEN mount olur. Pencerenin kendi sözleşmesi ayrıca
-  // ölçülür (`ui/gerekcePenceresi.test.tsx`, SK-7/SK-8).
-  "src/pages/admin/AdminPromotionsPage.tsx": "kosullu",
   "src/pages/admin/AdminSectionPage.tsx": "kabuk",
   "src/pages/admin/AdminSettingsPage.tsx": "kosullu",
   "src/pages/admin/AdminUserDetailPage.tsx": "kosullu",

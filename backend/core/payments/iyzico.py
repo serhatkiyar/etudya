@@ -44,7 +44,7 @@ _REFUND_PATH = "/payment/refund"
 _PAYMENT_DETAIL_PATH = "/payment/detail"
 
 # Callback'te varlık çözümü için referans türleri (conversationId/basketId öneki).
-_REFERENCE_KINDS = ("booking", "examreg", "studyres", "order", "promo")
+_REFERENCE_KINDS = ("booking", "examreg", "studyres", "order")
 
 
 def format_price(amount: Decimal | float | str) -> str:
