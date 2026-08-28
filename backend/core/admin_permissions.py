@@ -21,10 +21,10 @@ PERMISSION_CATALOG: tuple[tuple[str, str, str], ...] = (
     ("users.manage", "Kullanıcı yönetimi", "Platform"),
     ("settings.view", "Platform ayarlarını görüntüleme", "Platform"),
     ("settings.manage", "Platform ayarlarını değiştirme", "Platform"),
-    # Kodlar geriye uyumluluk için sabit; izin artık metin şeridini değil
-    # mağaza hero carousel'ini yönetir.
-    ("announcements.view", "Vitrin görsellerini görüntüleme", "Platform"),
-    ("announcements.manage", "Vitrin görsellerini yönetme", "Platform"),
+    # NOT: `announcements.*` KALDIRILDI (CMS Faz 4): önce duyuru şeridini,
+    # sonra eski hero carousel'i yönetiyordu; iki yüzey de öldü (vitrin
+    # içeriği artık `content.*` ile store_merchandising'ten yönetilir).
+    # DB satırları `d4f8a2c6e0b3_announcements_izinleri_kaldirildi` ile silindi.
     ("tutors.view", "Eğitmen görüntüleme", "Eğitim"),
     ("tutors.manage", "Eğitmen yönetimi", "Eğitim"),
     ("bookings.view", "Rezervasyon görüntüleme", "Eğitim"),
@@ -42,6 +42,13 @@ PERMISSION_CATALOG: tuple[tuple[str, str, str], ...] = (
     ("catalogs.manage", "Deneme kataloğu yönetimi", "Operasyon"),
     ("products.view", "Ürün görüntüleme", "Ticaret"),
     ("products.manage", "Ürün yönetimi", "Ticaret"),
+    # Vitrin içeriği (landing page / koleksiyon / medya). `products.*` bilinçli
+    # olarak YENİDEN KULLANILMADI: ürün metnini düzenlemek ile mağaza ana
+    # sayfasını YAYINLAMAK farklı işlerdir — ikincisi tüm ziyaretçilerin
+    # gördüğü yüzeyi değiştirir. Ürüne öznitelik ATAMAK ise ürün verisidir ve
+    # `products.manage`'de kalır (tedarikçi anahtarı ayrımıyla aynı gerekçe).
+    ("content.view", "Vitrin içeriğini görüntüleme", "Ticaret"),
+    ("content.manage", "Vitrin içeriği ve yayın yönetimi", "Ticaret"),
     ("orders.view", "Sipariş görüntüleme", "Ticaret"),
     ("orders.manage", "Sipariş yönetimi", "Ticaret"),
     ("returns.view", "İade görüntüleme", "Ticaret"),

@@ -31,8 +31,6 @@ export const TAM_ADMIN_IZINLERI: readonly string[] = [
   "settings.manage",
   "operations.view",
   "operations.manage",
-  "announcements.view",
-  "announcements.manage",
   // Eğitim
   "tutors.view",
   "tutors.manage",
@@ -50,6 +48,8 @@ export const TAM_ADMIN_IZINLERI: readonly string[] = [
   // Ticaret
   "products.view",
   "products.manage",
+  "content.view",
+  "content.manage",
   "orders.view",
   "orders.manage",
   "returns.view",

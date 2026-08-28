@@ -2456,160 +2456,6 @@ export interface OutboxRetryResult extends FailedOutboxEvent {
   requeued: boolean;
 }
 
-// ── Mağaza hero carousel ────────────────────────────────────────────────
-
-export interface StoreHeroSlidePublic {
-  id: number;
-  image_url: string;
-  mobile_image_url: string | null;
-  alt_text: string;
-  link_url: string | null;
-}
-
-export interface StoreHeroSlide extends StoreHeroSlidePublic {
-  is_active: boolean;
-  starts_at: string | null;
-  ends_at: string | null;
-  sort_order: number;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface StoreShowcaseProduct {
-  id: number;
-  slug: string;
-  title: string;
-  cover_url: string | null;
-}
-
-export type StoreShowcaseContentMode = "PRODUCTS" | "CUSTOM";
-
-export interface StoreShowcaseCustomTile {
-  image_url: string;
-  label: string;
-  alt_text: string;
-  link_url: string;
-}
-
-export interface StoreShowcaseCustomTileInput {
-  file: File | null;
-  existing_index: number | null;
-  label: string;
-  alt_text: string;
-  link_url: string;
-}
-
-export interface StoreShowcaseCardPublic {
-  id: number;
-  title: string;
-  description: string;
-  link_url: string;
-  link_label: string;
-  content_mode: StoreShowcaseContentMode;
-  products: StoreShowcaseProduct[];
-  custom_tiles: StoreShowcaseCustomTile[];
-}
-
-export interface StoreShowcaseFeed {
-  configured: boolean;
-  cards: StoreShowcaseCardPublic[];
-}
-
-export interface StoreShowcaseCard extends StoreShowcaseCardPublic {
-  product_ids: number[];
-  is_active: boolean;
-  sort_order: number;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface StoreShowcaseCardInput {
-  title: string;
-  description: string;
-  link_url: string;
-  link_label: string;
-  product_ids: number[];
-  is_active: boolean;
-  sort_order: number;
-}
-
-export interface StoreShowcaseCustomCardInput {
-  title: string;
-  description: string;
-  link_url: string;
-  link_label: string;
-  tiles: StoreShowcaseCustomTileInput[];
-  is_active: boolean;
-  sort_order: number;
-}
-
-export type StoreHomeSectionType = "PRODUCT_RAIL" | "IMAGE_GRID" | "RECENTLY_VIEWED";
-
-export interface StoreHomeImageTile {
-  image_url: string;
-  label: string;
-  alt_text: string;
-  link_url: string;
-}
-
-export interface StoreHomeImageTileInput {
-  file: File | null;
-  existing_index: number | null;
-  label: string;
-  alt_text: string;
-  link_url: string;
-}
-
-export interface StoreHomeSectionPublic {
-  id: number;
-  title: string;
-  description: string;
-  section_type: StoreHomeSectionType;
-  link_url: string | null;
-  link_label: string;
-  products: ProductSearchOut[];
-  image_tiles: StoreHomeImageTile[];
-}
-
-export interface StoreHomeFeed {
-  configured: boolean;
-  sections: StoreHomeSectionPublic[];
-}
-
-export interface StoreHomeSection extends StoreHomeSectionPublic {
-  product_ids: number[];
-  is_active: boolean;
-  sort_order: number;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface StoreHomeSectionMetaInput {
-  title: string;
-  description: string;
-  link_url: string | null;
-  link_label: string;
-  is_active: boolean;
-  sort_order: number;
-}
-
-export interface StoreHomeProductSectionInput extends StoreHomeSectionMetaInput {
-  product_ids: number[];
-}
-
-export interface StoreHomeImageSectionInput extends StoreHomeSectionMetaInput {
-  tiles: StoreHomeImageTileInput[];
-}
-
-export interface StoreHeroSlideUpdate {
-  alt_text?: string;
-  link_url?: string | null;
-  is_active?: boolean;
-  starts_at?: string | null;
-  ends_at?: string | null;
-  sort_order?: number;
-}
-
 /* ── Mağaza vitrin sayfaları ve akıllı ürün grupları ── */
 
 export interface ProductAttributeValue {
@@ -2780,42 +2626,52 @@ export interface StorePageMetric {
   attributed_revenue: string;
 }
 
-// ── İP-C2: Duyuru şeridi ────────────────────────────────────────────────
+// ── Blog ─────────────────────────────────────────────────────────────────────
 
-export type DuyuruVaryant = "bilgi" | "dikkat";
-
-/** Public uç (`GET /duyuru-seridi/aktif`) — yalnız gösterime gereken alanlar. */
-export interface DuyuruAktifOut {
-  metin: string;
-  link_url: string | null;
-  link_metni: string | null;
-  varyant: DuyuruVaryant;
+export interface BlogPostSummary {
+  slug: string;
+  title: string;
+  excerpt: string;
+  cover_image_url: string | null;
+  published_at: string;
+  tags: string[];
 }
 
-/** Admin liste/detay — tüm alanlar. */
-export interface DuyuruSeridiOut {
+export interface BlogPostPublic extends BlogPostSummary {
+  /** Sunucuda sanitize edilmiş HTML — public taraf yalnız bunu basar. */
+  body_html: string;
+  updated_at: string | null;
+  seo_title: string;
+  seo_description: string;
+}
+
+export interface BlogPostList {
+  items: BlogPostSummary[];
+  total: number;
+}
+
+export interface BlogPostAdmin {
   id: number;
-  metin: string;
-  link_url: string | null;
-  link_metni: string | null;
-  varyant: DuyuruVaryant;
-  aktif: boolean;
-  baslangic_at: string | null;
-  bitis_at: string | null;
-  sira: number;
-  created_at: string;
-  updated_at: string;
+  slug: string;
+  title: string;
+  excerpt: string;
+  body_html: string;
+  cover_image_url: string | null;
+  status: "DRAFT" | "PUBLISHED";
+  published_at: string | null;
+  seo_title: string;
+  seo_description: string;
+  tags: string[];
+  updated_at: string | null;
 }
 
-export interface DuyuruSeridiCreate {
-  metin: string;
-  link_url?: string | null;
-  link_metni?: string | null;
-  varyant?: DuyuruVaryant;
-  aktif?: boolean;
-  baslangic_at?: string | null;
-  bitis_at?: string | null;
-  sira?: number;
+export interface BlogPostInput {
+  title: string;
+  slug?: string | null;
+  excerpt?: string;
+  body_html?: string;
+  cover_image_url?: string | null;
+  seo_title?: string;
+  seo_description?: string;
+  tags?: string[];
 }
-
-export type DuyuruSeridiUpdate = Partial<DuyuruSeridiCreate>;
