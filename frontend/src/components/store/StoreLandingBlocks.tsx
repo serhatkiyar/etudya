@@ -8,16 +8,6 @@ import {
 } from "react";
 import { Link } from "react-router-dom";
 
-// Küratörlü görünüm preset'leri (CMS Faz 2) — editör canvas'ıyla ortak harita.
-import {
-  ZENGIN_METIN_SINIFI,
-  bannerBoySinifi,
-  bolumSinifi,
-  gorunumOku,
-  hizaSinifi,
-  kolonSinifi,
-} from "./gorunumSiniflari";
-
 import { recordStorePageEvent } from "@/api/storeMerchandising";
 import { HScroll } from "@/components/HScroll";
 import { ProductCard } from "@/components/store/ProductCard";
@@ -144,28 +134,19 @@ function Block({
   priority: boolean;
   isHome: boolean;
 }) {
-  const icerik =
-    block.block_type === "HERO_CAROUSEL" ? (
-      <Hero block={block} revisionId={revisionId} priority={priority} isHome={isHome} />
-    ) : block.block_type === "PRODUCT_RAIL" ? (
-      <ProductRail block={block} revisionId={revisionId} />
-    ) : block.block_type === "IMAGE_CARD_GRID" ? (
-      <ImageGrid block={block} revisionId={revisionId} />
-    ) : block.block_type === "CATEGORY_GRID" ? (
-      <CategoryGrid block={block} revisionId={revisionId} />
-    ) : block.block_type === "BANNER" ? (
-      <Banner block={block} revisionId={revisionId} />
-    ) : block.block_type === "RICH_TEXT" ? (
-      <RichText block={block} revisionId={revisionId} />
-    ) : block.block_type === "CARD_ROW" ? (
-      <CardRow block={block} revisionId={revisionId} />
-    ) : (
-      <RecentlyViewed block={block} revisionId={revisionId} />
-    );
-  // Küratörlü görünüm: zemin/boşluk sarmalayıcısı. Ayar yokken sınıf boş —
-  // eski kayıtlar piksel piksel bugünkü gibi kalır.
-  const sarici = bolumSinifi(gorunumOku(block.config));
-  return sarici ? <div className={sarici}>{icerik}</div> : icerik;
+  if (block.block_type === "HERO_CAROUSEL")
+    return <Hero block={block} revisionId={revisionId} priority={priority} isHome={isHome} />;
+  if (block.block_type === "PRODUCT_RAIL")
+    return <ProductRail block={block} revisionId={revisionId} />;
+  if (block.block_type === "IMAGE_CARD_GRID")
+    return <ImageGrid block={block} revisionId={revisionId} />;
+  if (block.block_type === "CATEGORY_GRID")
+    return <CategoryGrid block={block} revisionId={revisionId} />;
+  if (block.block_type === "BANNER")
+    return <Banner block={block} revisionId={revisionId} />;
+  if (block.block_type === "RICH_TEXT")
+    return <RichText block={block} revisionId={revisionId} />;
+  return <RecentlyViewed block={block} revisionId={revisionId} />;
 }
 
 function Hero({
@@ -202,9 +183,6 @@ function Hero({
     return () => window.clearInterval(timer);
   }, [block.config.autoplay_ms, next, paused, slides.length]);
   if (!slides.length) return null;
-  // Amazon deseni: `fade_bottom` açıkken hero alta doğru sayfa zeminine
-  // karışır (gradient fade) — bindirmeli kart satırı üstüne oturur.
-  const fade = Boolean(block.config.fade_bottom);
   return (
     <section
       aria-roledescription="carousel"
@@ -294,12 +272,6 @@ function Hero({
           </>
         )}
       </div>
-      {fade && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-b from-transparent to-slate-50"
-        />
-      )}
     </section>
   );
 }
@@ -333,9 +305,8 @@ function Heading({
   revisionId: number;
 }) {
   if (!block.title && !block.description && !block.link_url) return null;
-  const orta = hizaSinifi(gorunumOku(block.config));
   return (
-    <div className={`mb-5 flex flex-col justify-between gap-3 ${orta ? "items-center text-center sm:flex-col sm:items-center" : "items-start sm:flex-row sm:items-end"} sm:gap-5`}>
+    <div className="mb-5 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-end sm:gap-5">
       <div>
         <h2 className="text-xl font-semibold tracking-tight text-slate-950 md:text-2xl ">
           {block.title}
@@ -409,15 +380,7 @@ function ImageGrid({
     >
       <Heading block={block} revisionId={revisionId} />
       <div
-        className={`grid gap-4 md:gap-6 ${
-          cards.length === 1
-            ? "max-w-sm"
-            : cards.length === 2
-              ? "md:grid-cols-2"
-              : gorunumOku(block.config).kolon
-                ? kolonSinifi(gorunumOku(block.config))
-                : "grid-cols-2 lg:grid-cols-4"
-        }`}
+        className={`grid gap-4 md:gap-6 ${cards.length === 1 ? "max-w-sm" : cards.length === 2 ? "md:grid-cols-2" : "grid-cols-2 lg:grid-cols-4"}`}
       >
         {cards.map((card, index) => (
           <TrackedLink
@@ -601,92 +564,9 @@ function Banner({
           src={media.image_url}
           alt={media.decorative ? "" : (media.alt_text ?? "")}
           loading="lazy"
-          className={`${bannerBoySinifi(gorunumOku(block.config))} w-full ${media.fit === "contain" ? "object-contain" : "object-cover"}`}
+          className={`max-h-[520px] w-full ${media.fit === "contain" ? "object-contain" : "object-cover"}`}
         />
       </TrackedLink>
-    </section>
-  );
-}
-
-
-type CardRowKart = {
-  title?: string;
-  link_label?: string;
-  link_url?: string | null;
-  items?: MediaItem[];
-};
-
-/**
- * Amazon tarzı kart satırı (CARD_ROW): beyaz kartlar, kart başına 1-4 görsel
- * (4'lü = "quad card" 2x2 dizilir), altta CTA linki. `overlay` açıkken satır
- * hero'nun gradient fade'i üzerine biner (IMAGE_CARD_GRID ile aynı bindirme).
- */
-function CardRow({
-  block,
-  revisionId,
-}: {
-  block: LandingPageBlock;
-  revisionId: number;
-}) {
-  const cards = ((block.config.cards as CardRowKart[] | undefined) ?? []).filter(
-    (card) => (card.items ?? []).some((item) => item.image_url),
-  );
-  if (!cards.length) return null;
-  const kolon =
-    cards.length === 1 ? "md:grid-cols-1 md:max-w-sm" : cards.length === 2 ? "md:grid-cols-2" : cards.length === 3 ? "md:grid-cols-3" : "md:grid-cols-4";
-  return (
-    <section
-      className={`${CONTAINER} ${block.config.overlay ? "relative z-30 -mt-28 md:-mt-40" : ""}`}
-    >
-      <div className={`grid gap-4 md:gap-5 ${kolon}`}>
-        {cards.map((card, cardIndex) => {
-          const items = (card.items ?? []).filter((item) => item.image_url).slice(0, 4);
-          const tekil = items.length === 1;
-          return (
-            <div
-              key={cardIndex}
-              className="flex flex-col rounded-[4px] bg-white p-5 shadow-[0_2px_5px_0_rgba(15,17,17,0.15)]"
-            >
-              <h2 className="text-lg font-bold leading-snug text-slate-900">{card.title}</h2>
-              <div className={`mt-4 grid flex-1 gap-3 ${tekil ? "" : "grid-cols-2"}`}>
-                {items.map((item, itemIndex) => (
-                  <TrackedLink
-                    key={itemIndex}
-                    to={item.link_url ?? card.link_url ?? block.link_url}
-                    revisionId={revisionId}
-                    block={block}
-                    className="group block"
-                  >
-                    <img
-                      src={item.image_url}
-                      alt={item.decorative ? "" : (item.alt_text ?? "")}
-                      loading="lazy"
-                      className={`w-full rounded-sm bg-white ${
-                        item.fit === "cover" ? "object-cover" : "object-contain"
-                      } ${tekil ? "aspect-[4/3]" : "aspect-square"}`}
-                    />
-                    {item.label && (
-                      <p className="mt-1 truncate text-xs text-slate-700 group-hover:underline">
-                        {item.label}
-                      </p>
-                    )}
-                  </TrackedLink>
-                ))}
-              </div>
-              {card.link_label && (
-                <TrackedLink
-                  to={card.link_url ?? block.link_url}
-                  revisionId={revisionId}
-                  block={block}
-                  className="mt-4 text-[13px] font-medium text-sky-700 hover:text-orange-600 hover:underline"
-                >
-                  {card.link_label}
-                </TrackedLink>
-              )}
-            </div>
-          );
-        })}
-      </div>
     </section>
   );
 }
@@ -698,24 +578,14 @@ function RichText({
   block: LandingPageBlock;
   revisionId: number;
 }) {
-  const contentHtml = String(block.config.content_html ?? "");
   const content = String(block.config.content ?? "");
-  if (!contentHtml && !content) return null;
+  if (!content) return null;
   return (
     <section className={`${CONTAINER} max-w-4xl`}>
       <Heading block={block} revisionId={revisionId} />
-      {contentHtml ? (
-        // SUNUCUDA sanitize edilmiş HTML (services/blog_service.sanitize_html
-        // — _sanitize_rich_text yazma boğazı); inline text-align stili korunur.
-        <div
-          className={ZENGIN_METIN_SINIFI}
-          dangerouslySetInnerHTML={{ __html: contentHtml }}
-        />
-      ) : (
-        <div className="whitespace-pre-wrap text-base leading-7 text-slate-700 ">
-          {content}
-        </div>
-      )}
+      <div className="whitespace-pre-wrap text-base leading-7 text-slate-700 ">
+        {content}
+      </div>
     </section>
   );
 }

@@ -2521,8 +2521,7 @@ export interface ProductSet {
 
 export type LandingPageBlockType =
   | "HERO_CAROUSEL" | "IMAGE_CARD_GRID" | "CATEGORY_GRID"
-  | "PRODUCT_RAIL" | "BANNER" | "RICH_TEXT" | "RECENTLY_VIEWED"
-  | "CARD_ROW";
+  | "PRODUCT_RAIL" | "BANNER" | "RICH_TEXT" | "RECENTLY_VIEWED";
 
 export interface LandingPageBlockInput {
   block_key?: string | null;
@@ -2552,8 +2551,6 @@ export interface LandingPageRevisionInput {
   seo_description: string;
   og_image_url?: string | null;
   blocks: LandingPageBlockInput[];
-  /** Puck editörünün kanonik verisi — doluysa `blocks` gönderilmez (sunucu türetir). */
-  puck_data?: Record<string, unknown> | null;
 }
 
 export interface LandingPageRevision extends LandingPageRevisionInput {
