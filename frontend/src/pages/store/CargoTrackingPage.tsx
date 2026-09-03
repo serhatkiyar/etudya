@@ -1,11 +1,7 @@
 // Oturumsuz kargo takip sayfası — müşteriye SMS ile gönderilen token'lı link
 // (kargotakip.adanaozelders.com.tr/<token>) buraya düşer. Giriş GEREKTİRMEZ.
-//
-// Terminoloji: üst kavram SİPARİŞ'tir, müşteriye ayrı "gönderi no" verilmez.
-// Taşıyıcı firmalar "gönderi" der çünkü siparişi bilmezler; bizim emsalimiz
-// kendi kuryesiyle çalışan Getir/Trendyol/Amazon — onlar "sipariş" der ve
-// siparişin altında teslimatları listeler. Sayfa da bu yapıdadır:
-// Sipariş No → Durum → Tahmini teslimat → Teslimat(lar) → Sipariş/Teslimat.
+// Dağıtımdayken kurye konumu + kaç durak önde + tahmini varış canlı (15 sn poll);
+// diğer durumlarda sade durum şeridi. Kendi-filo teslimat (ELDEN) — dış kargo linki yok.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { MapContainer, Marker, TileLayer } from "react-leaflet";
@@ -14,12 +10,22 @@ import L from "leaflet";
 import { ROUTES } from "@/lib/routes";
 import { Seo } from "@/components/Seo";
 import { DeliveryFeedbackSection } from "@/components/store/DeliveryFeedbackSection";
+import {
+  usePublicOrderTracking,
+} from "@/hooks/useDelivery";
 import { DeliveryPrefControls } from "@/components/store/DeliveryPrefControls";
-import { usePublicOrderTracking } from "@/hooks/useDelivery";
+import { promisedDateLabel } from "@/lib/deliveryPromise";
 import { stopsAheadIncreased } from "@/lib/trackingSignals";
-import { formatEtaWindow, formatEventTime, proofLabel } from "@/lib/deliveryTimeline";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useAuthStore } from "@/store/authStore";
+import {
+  TIMELINE_LABELS,
+  formatEtaWindow,
+  formatEventTime,
+  proofLabel,
+} from "@/lib/deliveryTimeline";
+import type { OrderTracking, OrderTrackingStatus } from "@/types";
 import { tileSource } from "@/lib/mapTiles";
-import type { OrderTracking, OrderTrackingStatus, Shipment } from "@/types";
 
 const homeIcon = L.divIcon({
   className: "",
@@ -30,35 +36,12 @@ const homeIcon = L.divIcon({
 
 const courierIcon = L.divIcon({
   className: "",
-  html: `<div style="background:#f97316;color:white;width:32px;height:32px;border-radius:9999px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.4);border:2px solid white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="17" height="17"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 0 1-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 0 0-3.213-9.193 2.056 2.056 0 0 0-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 0 0-10.026 0 1.106 1.106 0 0 0-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12"/></svg></div>`,
+  html: `<div style="background:#6366f1;color:white;width:32px;height:32px;border-radius:9999px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.4);border:2px solid white"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="17" height="17"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 0 1-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 0 0-3.213-9.193 2.056 2.056 0 0 0-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 0 0-10.026 0 1.106 1.106 0 0 0-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12"/></svg></div>`,
   iconSize: [32, 32],
   iconAnchor: [16, 16],
 });
 
 const STEPS = ["Hazırlanıyor", "Dağıtımda", "Teslim edildi"] as const;
-
-const dayFmt = new Intl.DateTimeFormat("tr-TR", {
-  day: "2-digit",
-  month: "long",
-  year: "numeric",
-});
-const weekdayFmt = new Intl.DateTimeFormat("tr-TR", { weekday: "long" });
-const shortDayFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long" });
-
-/** "2026-09-04" → "04 Eylül 2026 Cuma" (takip sayfasında yıl da yazar). */
-function fullDate(isoDate?: string | null): string | null {
-  if (!isoDate) return null;
-  const d = new Date(`${isoDate}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return null;
-  return `${dayFmt.format(d)} ${weekdayFmt.format(d)}`;
-}
-
-function shortDate(isoDate?: string | null): string | null {
-  if (!isoDate) return null;
-  const d = new Date(`${isoDate}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return null;
-  return shortDayFmt.format(d);
-}
 
 function stepIndex(status: OrderTrackingStatus): number {
   if (status === "DELIVERED") return 2;
@@ -66,28 +49,38 @@ function stepIndex(status: OrderTrackingStatus): number {
   return 0; // NOT_DISPATCHED ve POSTPONED: yeniden "hazırlanıyor"
 }
 
-/** Durum şeridi — dolu daireler + aradaki bağlantı çubuğu. */
 function Stepper({ status }: { status: OrderTrackingStatus }) {
   const active = stepIndex(status);
   const failed = status === "FAILED";
   return (
-    <div className="flex items-start">
+    <div className="flex items-center">
       {STEPS.map((label, i) => {
-        const reached = i <= active;
+        const done = i < active || status === "DELIVERED";
+        const current = i === active && status !== "DELIVERED";
         const dotFailed = failed && i === active;
         return (
-          <div key={label} className="flex flex-1 items-start last:flex-none">
-            <div className="flex w-14 flex-col items-center gap-2">
+          <div key={label} className="flex flex-1 items-center last:flex-none">
+            <div className="flex flex-col items-center gap-1.5">
               <span
                 className={[
-                  "h-9 w-9 rounded-full",
-                  dotFailed ? "bg-amber-500" : reached ? "bg-orange-500" : "bg-slate-200",
+                  "flex h-3 w-3 rounded-full",
+                  dotFailed
+                    ? "bg-amber-500"
+                    : done || current
+                      ? "bg-indigo-500"
+                      : "bg-slate-300 ",
                 ].join(" ")}
-              />
+              >
+                {current && !failed && (
+                  <span className="absolute h-3 w-3 animate-ping rounded-full bg-indigo-400 opacity-60" />
+                )}
+              </span>
               <span
                 className={[
-                  "text-center text-[11px] leading-tight",
-                  reached ? "font-medium text-slate-700" : "text-slate-400",
+                  "text-[11px]",
+                  done || current
+                    ? "font-medium text-slate-700 "
+                    : "text-slate-400 ",
                 ].join(" ")}
               >
                 {label}
@@ -96,8 +89,8 @@ function Stepper({ status }: { status: OrderTrackingStatus }) {
             {i < STEPS.length - 1 && (
               <span
                 className={[
-                  "mt-4 h-1.5 flex-1 rounded-full",
-                  i < active ? "bg-orange-500" : "bg-slate-200",
+                  "mx-2 mb-5 h-px flex-1",
+                  i < active ? "bg-indigo-400" : "bg-slate-200 ",
                 ].join(" ")}
               />
             )}
@@ -108,99 +101,30 @@ function Stepper({ status }: { status: OrderTrackingStatus }) {
   );
 }
 
-/** Bölüm başlığı — turuncu yazı + altında saç-teli çizgi. */
-function SectionTitle({ children }: { children: React.ReactNode }) {
-  return (
-    <h2 className="border-b border-orange-200 pb-2 text-lg font-semibold text-orange-600 sm:text-base">
-      {children}
-    </h2>
-  );
-}
-
-const COPY: Record<OrderTrackingStatus, string> = {
-  NOT_DISPATCHED: "Siparişin hazırlanıyor",
-  EN_ROUTE: "Siparişin kuryede, yolda",
-  DELIVERED: "Siparişin teslim edildi",
-  FAILED: "Bugün teslim edilemedi",
-  POSTPONED: "Teslimat isteğinle ertelendi",
-};
-
-const SHIPMENT_LABEL: Record<OrderTrackingStatus, string> = {
-  NOT_DISPATCHED: "Hazırlanıyor",
-  EN_ROUTE: "Yolda",
-  DELIVERED: "Teslim edildi",
-  FAILED: "Teslim edilemedi",
-  POSTPONED: "Ertelendi",
-};
-
-/** Teslimat kartı — "1. Teslimat · 2 ürün · Teslim edildi, 4 Eylül".
- *  Bugün her siparişte tek kart; kısmi teslimat geldiğinde liste çoğullaşır. */
-function ShipmentRow({ s, tek }: { s: Shipment; tek: boolean }) {
-  const adet = s.items.reduce((toplam, i) => toplam + i.quantity, 0);
-  const teslim = s.delivered_at ? formatEventTime(s.delivered_at) : null;
-  const soz = shortDate(s.promised_date);
-  const alt =
-    s.status === "DELIVERED"
-      ? teslim
-      : soz
-        ? `Tahmini ${soz}`
-        : "Temin ediliyor, hazır olunca haber vereceğiz";
-
-  return (
-    <li className="py-4 first:pt-0 last:pb-0">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <p className="text-sm font-medium text-slate-900">
-          {tek ? "Teslimat" : `${s.no}. Teslimat`}
-          <span className="font-normal text-slate-400"> · {adet} ürün</span>
-        </p>
-        <p
-          className={[
-            "text-sm",
-            s.status === "DELIVERED"
-              ? "font-medium text-emerald-700"
-              : s.status === "FAILED"
-                ? "font-medium text-amber-600"
-                : "text-slate-600",
-          ].join(" ")}
-        >
-          {SHIPMENT_LABEL[s.status]}
-          {alt && <span className="text-slate-400"> · {alt}</span>}
-        </p>
-      </div>
-      <ul className="mt-2 space-y-1">
-        {s.items.map((i) => (
-          <li key={`${i.title}-${i.quantity}`} className="text-sm text-slate-500">
-            {i.title}
-            {i.quantity > 1 && <span className="text-slate-400"> × {i.quantity}</span>}
-          </li>
-        ))}
-      </ul>
-    </li>
-  );
-}
-
-/** Kurye kimlik kartı — sakin satır: foto + isim + plaka. */
+/** Kurye kimlik kartı — sakin satır: foto + isim + plaka (kart yığını değil). */
 function CourierCard({ t }: { t: OrderTracking }) {
   if (!t.courier_name) return null;
   return (
-    <div className="flex items-center gap-3 text-left">
+    <div className="mx-6 mb-5 flex items-center gap-3 border-t border-slate-100 pt-4 text-left ">
       {t.courier_photo_url ? (
         <img
           src={t.courier_photo_url}
           alt={t.courier_name}
-          className="h-11 w-11 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+          className="h-11 w-11 shrink-0 rounded-full object-cover ring-1 ring-slate-200 "
         />
       ) : (
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-semibold text-slate-500">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-semibold text-slate-500 ">
           {t.courier_name.charAt(0).toLocaleUpperCase("tr")}
         </span>
       )}
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-slate-900">{t.courier_name}</p>
-        <p className="text-xs text-slate-500">Kuryen</p>
+        <p className="truncate text-sm font-medium text-slate-900 ">
+          {t.courier_name}
+        </p>
+        <p className="text-xs text-slate-500 ">Kuryen</p>
       </div>
       {t.courier_plate && (
-        <span className="shrink-0 rounded-md border border-slate-300 px-2 py-1 font-mono text-xs font-semibold tracking-wider text-slate-700">
+        <span className="shrink-0 rounded-md border border-slate-300 px-2 py-1 font-mono text-xs font-semibold tracking-wider text-slate-700 ">
           {t.courier_plate}
         </span>
       )}
@@ -208,49 +132,125 @@ function CourierCard({ t }: { t: OrderTracking }) {
   );
 }
 
-/** Sipariş / Teslimat sekmeleri — "Gönderen" yok, kendi filomuzla teslimatta
- *  gönderen her zaman biziz. */
-function OrderTabs({ t }: { t: OrderTracking }) {
-  const [tab, setTab] = useState<"siparis" | "teslimat">("siparis");
-  const tabBtn = (key: "siparis" | "teslimat", label: string) => (
-    <button
-      type="button"
-      onClick={() => setTab(key)}
-      className={[
-        "flex-1 px-4 py-2.5 text-sm font-medium transition sm:flex-none sm:px-8",
-        tab === key ? "bg-orange-500 text-white" : "text-slate-500 hover:text-slate-800",
-      ].join(" ")}
-    >
-      {label}
-    </button>
+/** Olay akışı — dikey, saç-teli çizgili; bilinmeyen kodlar sessizce atlanır. */
+function Timeline({ t }: { t: OrderTracking }) {
+  const events = (t.timeline ?? []).filter((e) => TIMELINE_LABELS[e.code]);
+  if (events.length === 0) return null;
+  return (
+    <div className="border-t border-slate-100 px-6 py-5 text-left ">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400 ">
+        Sipariş geçmişi
+      </h2>
+      <ol className="mt-3">
+        {events.map((e, i) => {
+          const last = i === events.length - 1;
+          return (
+            <li key={`${e.code}-${e.at}`} className="relative flex gap-3 pb-4 last:pb-0">
+              {!last && (
+                <span className="absolute left-[5px] top-4 h-full w-px bg-slate-200 " />
+              )}
+              <span
+                className={[
+                  "relative mt-1 h-[11px] w-[11px] shrink-0 rounded-full ring-2 ring-white ",
+                  last
+                    ? "bg-indigo-500"
+                    : "bg-slate-300 ",
+                ].join(" ")}
+              />
+              <div className="flex min-w-0 flex-1 items-baseline justify-between gap-3">
+                <span
+                  className={[
+                    "text-sm",
+                    last
+                      ? "font-medium text-slate-900 "
+                      : "text-slate-600 ",
+                  ].join(" ")}
+                >
+                  {TIMELINE_LABELS[e.code]}
+                </span>
+                <span className="shrink-0 text-xs tabular-nums text-slate-400 ">
+                  {formatEventTime(e.at)}
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
+}
 
-  const rows: [string, string][] =
-    tab === "siparis"
-      ? [["Sipariş No", t.order_no ?? "—"]]
-      : [
-          ["Alıcı", t.recipient_masked ?? "—"],
-          ["Adres", t.address_masked ?? "—"],
-        ];
+const COPY: Record<
+  OrderTrackingStatus,
+  { title: string; sub: string; tone: "neutral" | "live" | "done" | "warn" }
+> = {
+  NOT_DISPATCHED: {
+    title: "Siparişin hazırlanıyor",
+    sub: "Paketin dağıtıma çıktığında bu sayfada kuryeyi canlı takip edebilirsin.",
+    tone: "neutral",
+  },
+  EN_ROUTE: {
+    title: "Kuryemiz dağıtımda",
+    sub: "Paketin yolda, kuryeyi haritada canlı izleyebilirsin.",
+    tone: "live",
+  },
+  DELIVERED: {
+    title: "Teslim edildi",
+    sub: "Siparişin teslim edildi. İyi çalışmalar dileriz!",
+    tone: "done",
+  },
+  FAILED: {
+    title: "Bugün teslim edilemedi",
+    sub: "Kuryemiz adresinde sana ulaşamadı; teslimat yeniden planlanacak.",
+    tone: "warn",
+  },
+  POSTPONED: {
+    title: "Teslimat isteğinle ertelendi",
+    sub: "Siparişin bir sonraki çalışma gününün dağıtımına alındı.",
+    tone: "neutral",
+  },
+};
+
+/** Token'lı self-servis: ortak DeliveryPrefControls (token modu) + adres
+ *  değişikliği yönlendirmesi. KAPIYA/KOMSUYA token'da kilitli (backend 403). */
+function PrefControls({ t, token }: { t: OrderTracking; token: string }) {
+  // Token varsa oturum geçerlidir; `user` bu sayfada hiç çekilmediği için
+  // (persist edilmiyor) yalnız ona bakmak her zaman "girişsiz" görünürdü.
+  useCurrentUser();
+  const loggedIn = useAuthStore((s) => !!s.token);
+  if (t.status === "DELIVERED" || (!t.can_postpone && t.status === "FAILED")) return null;
+  if (t.status !== "NOT_DISPATCHED" && t.status !== "EN_ROUTE" && t.status !== "POSTPONED")
+    return null;
 
   return (
-    <div>
-      <div className="flex border-b-2 border-orange-500">
-        {tabBtn("siparis", "Sipariş")}
-        {tabBtn("teslimat", "Teslimat")}
-      </div>
-      <dl className="mt-4 space-y-2 text-sm">
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex gap-3">
-            <dt className="w-24 shrink-0 text-orange-600 sm:w-32">{label}</dt>
-            <dd className="min-w-0 flex-1 text-slate-700">
-              <span className="mr-3 text-slate-400">:</span>
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </div>
+    <>
+      <DeliveryPrefControls t={t} mode={{ kind: "token", token }} loggedIn={loggedIn} />
+      <p className="px-6 pb-4 text-left text-xs text-slate-400 ">
+        {loggedIn ? (
+          <>
+            Adres değişikliği{" "}
+            <Link
+              to={ROUTES.orders}
+              className="font-medium text-indigo-600 hover:underline "
+            >
+              Siparişlerim
+            </Link>
+            &rsquo;deki sipariş detayından yapılır.
+          </>
+        ) : (
+          <>
+            Adres değiştirmek için{" "}
+            <Link
+              to={ROUTES.login}
+              className="font-medium text-indigo-600 hover:underline "
+            >
+              giriş yap
+            </Link>
+            .
+          </>
+        )}
+      </p>
+    </>
   );
 }
 
@@ -259,7 +259,7 @@ export default function CargoTrackingPage() {
   const { data: t, isLoading, isError } = usePublicOrderTracking(token ?? null);
 
   // PDS E8: kurye bir durağı sona atınca "önünde N durak" ARTABİLİR. Sayacı
-  // sessizce büyütmek yerine "sıra güncellendi" mikro-metnini gösteririz.
+  // sessizce büyütmek yerine "sıra güncellendi" mikro-metni gösteririz.
   const prevAhead = useRef<number | null>(null);
   const [reordered, setReordered] = useState(false);
   useEffect(() => {
@@ -282,70 +282,99 @@ export default function CargoTrackingPage() {
     return pts.length ? L.latLngBounds(pts).pad(0.3) : null;
   }, [t]);
 
-  const etaWindow = formatEtaWindow(t?.eta_window_start, t?.eta_window_end);
-  const promisedDay = fullDate(t?.promised_delivery_date);
-  const etaText =
-    [promisedDay, etaWindow].filter(Boolean).join(", ") || "Teslimat planlanıyor";
-  const shipments = t?.shipments ?? [];
-
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-slate-50 px-4 py-10 ">
       <Seo title="Kargo Takip, Adana Özel Ders" noindex />
+      <div className="mx-auto max-w-xl">
+        <div className="mb-6 flex items-center justify-center gap-2 text-center">
+          <Link
+            to={ROUTES.home}
+            className="text-sm font-semibold tracking-tight text-slate-900 hover:opacity-70 "
+          >
+            Adana Özel Ders
+          </Link>
+          <span className="text-slate-300 ">·</span>
+          <span className="text-sm text-slate-500 ">Kargo Takip</span>
+        </div>
 
-      <div className="border-b border-slate-200 bg-white px-4 pb-5 pt-6 sm:px-6">
-        <Link to={ROUTES.home} className="inline-flex items-center">
-          <img src="/logo.svg" alt="Adana Özel Ders" className="h-9 w-auto object-contain" />
-        </Link>
-      </div>
-      <div className="bg-orange-500 px-4 py-3 shadow-sm sm:px-6">
-        <h1 className="text-base font-semibold tracking-tight text-white">Kargo Takip</h1>
-      </div>
-
-      <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
-        {isLoading ? (
-          <div className="flex items-center justify-center py-24">
-            <div className="h-7 w-7 animate-spin rounded-full border-4 border-slate-200 border-t-orange-500" />
-          </div>
-        ) : isError || !t ? (
-          <div className="py-20 text-center">
-            <p className="text-base font-medium text-slate-800">Takip bilgisi bulunamadı</p>
-            <p className="mt-2 text-sm text-slate-500">
-              Bağlantı geçersiz ya da süresi dolmuş olabilir. Lütfen sana gönderilen
-              SMS'teki bağlantıyı kontrol et.
-            </p>
-          </div>
-        ) : (
-          <>
-            <div className="border-b border-slate-200 pb-4">
-              <p className="text-lg text-slate-500">
-                Sipariş No :{" "}
-                <span className="font-semibold text-slate-900">{t.order_no ?? "—"}</span>
+        <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white ">
+          {isLoading ? (
+            <div className="flex items-center justify-center py-24">
+              <div className="h-7 w-7 animate-spin rounded-full border-4 border-slate-200 border-t-indigo-500 " />
+            </div>
+          ) : isError || !t ? (
+            <div className="px-6 py-20 text-center">
+              <p className="text-base font-medium text-slate-800 ">
+                Takip bilgisi bulunamadı
+              </p>
+              <p className="mt-2 text-sm text-slate-500 ">
+                Bağlantı geçersiz ya da süresi dolmuş olabilir. Lütfen sana gönderilen
+                SMS'teki bağlantıyı kontrol et.
               </p>
             </div>
+          ) : (
+            <>
+              {(t.tracking_no || t.recipient_masked) && (
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-slate-100 px-6 py-3 text-xs text-slate-500 ">
+                  <span>
+                    {t.tracking_no ? (
+                      <>
+                        Gönderi no{" "}
+                        <span className="font-mono font-medium text-slate-700 ">
+                          {t.tracking_no}
+                        </span>
+                      </>
+                    ) : (
+                      "Hızlı Teslimat"
+                    )}
+                  </span>
+                  {t.recipient_masked && <span>Alıcı: {t.recipient_masked}</span>}
+                </div>
+              )}
 
-            <section className="pt-7">
-              <SectionTitle>Sipariş Durumu</SectionTitle>
-              <p className="mt-3 text-sm text-slate-600">{COPY[t.status]}</p>
-              <div className="mt-4 sm:max-w-sm">
+              <div className="px-6 pt-7">
                 <Stepper status={t.status} />
               </div>
 
-              {t.status === "EN_ROUTE" && (
-                <>
-                  <div className="mt-5 inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-full border border-slate-200 px-4 py-1.5 text-xs">
-                    <span className="font-medium text-slate-700">
+              <div className="px-6 py-6 text-center">
+                <h1 className="text-lg font-semibold text-slate-900 ">
+                  {COPY[t.status].title}
+                </h1>
+                <p className="mx-auto mt-1.5 max-w-sm text-sm text-slate-500 ">
+                  {COPY[t.status].sub}
+                </p>
+
+                {(t.status === "NOT_DISPATCHED" || t.status === "POSTPONED") &&
+                  t.promised_delivery_date && (
+                  <p className="mt-3 text-sm text-emerald-700 ">
+                    Söz verilen teslimat:{" "}
+                    <span className="font-medium">
+                      {promisedDateLabel(t.promised_delivery_date)}
+                    </span>
+                  </p>
+                )}
+
+                {t.status === "EN_ROUTE" && (
+                  <>
+                  <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-full border border-slate-200 px-4 py-1.5 text-xs ">
+                    <span className="font-medium text-slate-700 ">
                       {t.stops_ahead != null && t.stops_ahead > 0
                         ? `Kuryenin gelmesine ${t.stops_ahead} durak var`
                         : "Sıradaki teslimat sensin"}
                       {t.total_stops != null && t.stops_ahead != null && t.stops_ahead > 0 && (
-                        <span className="font-normal text-slate-400">
+                        <span className="font-normal text-slate-400 ">
                           {" "}
                           · toplam {t.total_stops}
                         </span>
                       )}
                     </span>
+                    {formatEtaWindow(t.eta_window_start, t.eta_window_end) && (
+                      <span className="text-slate-500 ">
+                        {formatEtaWindow(t.eta_window_start, t.eta_window_end)}
+                      </span>
+                    )}
                     {t.courier_age_seconds != null && (
-                      <span className="text-slate-400">
+                      <span className="text-slate-400 ">
                         son sinyal{" "}
                         {t.courier_age_seconds < 5
                           ? "az önce"
@@ -354,109 +383,80 @@ export default function CargoTrackingPage() {
                     )}
                   </div>
                   {reordered && (
-                    <p className="mt-2 text-xs text-amber-600">
+                    <p className="mt-2 text-xs text-amber-600 ">
                       Teslimat sırası güncellendi, kuryen az sonra sende.
                     </p>
                   )}
-                </>
-              )}
-
-              {t.status === "DELIVERED" && t.proof_photo_url && (
-                <a
-                  href={t.proof_photo_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-4 inline-block"
-                  title="Büyütmek için tıkla"
-                >
-                  <img
-                    src={t.proof_photo_url}
-                    alt="Teslim kanıtı fotoğrafı"
-                    className="max-h-48 rounded-xl object-cover ring-1 ring-slate-200"
-                  />
-                </a>
-              )}
-            </section>
-
-            <section className="pt-8">
-              <SectionTitle>Tahmini Teslimat Zamanı</SectionTitle>
-              <p className="mt-3 text-sm text-slate-700">
-                {t.status === "DELIVERED" && t.delivered_at
-                  ? [formatEventTime(t.delivered_at), proofLabel(t.proof)]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : etaText}
-              </p>
-            </section>
-
-            {shipments.length > 0 && (
-              <section className="pt-8">
-                <SectionTitle>
-                  {shipments.length > 1 ? `Teslimatlar (${shipments.length})` : "Teslimat"}
-                </SectionTitle>
-                <ul className="mt-3 divide-y divide-slate-100">
-                  {shipments.map((s) => (
-                    <ShipmentRow key={s.no} s={s} tek={shipments.length === 1} />
-                  ))}
-                </ul>
-              </section>
-            )}
-
-            {t.status === "EN_ROUTE" && t.courier_name && (
-              <section className="pt-8">
-                <SectionTitle>Kuryen</SectionTitle>
-                <div className="mt-4">
-                  <CourierCard t={t} />
-                </div>
-                {bounds && (
-                  <div className="mt-4 overflow-hidden rounded-xl ring-1 ring-slate-200">
-                    <MapContainer
-                      bounds={bounds}
-                      style={{ height: 320, width: "100%", zIndex: 0 }}
-                      attributionControl={false}
-                      scrollWheelZoom={false}
-                    >
-                      <TileLayer
-                        url={tileSource().url}
-                        attribution={tileSource().attribution}
-                      />
-                      {t.ship_lat != null && t.ship_lng != null && (
-                        <Marker position={[t.ship_lat, t.ship_lng]} icon={homeIcon} />
-                      )}
-                      {t.courier_lat != null && t.courier_lng != null && (
-                        <Marker
-                          position={[t.courier_lat, t.courier_lng]}
-                          icon={courierIcon}
-                        />
-                      )}
-                    </MapContainer>
-                  </div>
+                  </>
                 )}
-              </section>
-            )}
 
-            <section className="pt-8">
-              <OrderTabs t={t} />
-            </section>
+                {t.status === "DELIVERED" && t.delivered_at && (
+                  <p className="mt-3 text-sm text-slate-500 ">
+                    {formatEventTime(t.delivered_at)}
+                    {proofLabel(t.proof) && (
+                      <>
+                        {", "}
+                        {proofLabel(t.proof)}
+                      </>
+                    )}
+                  </p>
+                )}
+                {t.status === "DELIVERED" && t.proof_photo_url && (
+                  <a
+                    href={t.proof_photo_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-3 inline-block"
+                    title="Büyütmek için tıkla"
+                  >
+                    <img
+                      src={t.proof_photo_url}
+                      alt="Teslim kanıtı fotoğrafı"
+                      className="mx-auto max-h-48 rounded-xl object-cover ring-1 ring-slate-200 "
+                    />
+                  </a>
+                )}
+              </div>
 
-            {token && (
-              <section className="pt-8">
-                <DeliveryPrefControls t={t} mode={{ kind: "token", token }} />
-              </section>
-            )}
-
-            {t.status === "DELIVERED" && token && (
-              <section className="pt-8">
+              {t.status === "DELIVERED" && token && (
                 <DeliveryFeedbackSection
                   mode="token"
                   token={token}
                   canFeedback={t.can_feedback}
                   feedbackGiven={t.feedback_given}
                 />
-              </section>
-            )}
-          </>
-        )}
+              )}
+
+              {t.status === "EN_ROUTE" && <CourierCard t={t} />}
+
+              {token && <PrefControls t={t} token={token} />}
+
+              {t.status === "EN_ROUTE" && bounds && (
+                <MapContainer
+                  bounds={bounds}
+                  style={{ height: 320, width: "100%", zIndex: 0 }}
+                  attributionControl={false}
+                  scrollWheelZoom={false}
+                >
+                  <TileLayer url={tileSource().url} attribution={tileSource().attribution} />
+                  {t.ship_lat != null && t.ship_lng != null && (
+                    <Marker position={[t.ship_lat, t.ship_lng]} icon={homeIcon} />
+                  )}
+                  {t.courier_lat != null && t.courier_lng != null && (
+                    <Marker position={[t.courier_lat, t.courier_lng]} icon={courierIcon} />
+                  )}
+                </MapContainer>
+              )}
+
+              <Timeline t={t} />
+            </>
+          )}
+        </div>
+
+        <p className="mt-5 text-center text-[11px] text-slate-400 ">
+          Teslimat platformumuzun kendi aracıyla yapılır. Sorun yaşarsan bizimle
+          iletişime geçebilirsin.
+        </p>
       </div>
     </div>
   );

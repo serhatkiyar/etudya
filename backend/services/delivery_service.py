@@ -17,7 +17,7 @@ import logging
 import secrets
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, or_, select, true as sa_true, update
+from sqlalchemy import func, select, true as sa_true, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -40,7 +40,7 @@ from models.delivery import (
 )
 from models.packing import OrderPackage
 from models.role import ROLE_IDS, RoleType
-from models.store import DeliveryPref, Order, OrderItem, OrderStatusHistory
+from models.store import DeliveryPref, Order, OrderStatusHistory
 from schemas.delivery import (
     CourierCreate,
     CourierOut,
@@ -59,8 +59,6 @@ from schemas.delivery import (
     CapacityDayOut,
     EligibleOrderOut,
     OrderTrackingOut,
-    ShipmentItemOut,
-    ShipmentOut,
     StopItemOut,
     TimelineEventOut,
 )
@@ -75,7 +73,6 @@ from services import (
     packing_rules,
     packing_service,
 )
-from services.order_identity import fulfillment_state
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -89,12 +86,7 @@ class _ZimmetAktoru:
 
     id: int
     role_id: int
-from services.delivery_timeline import (
-    eta_window,
-    mask_address,
-    mask_recipient,
-    project_customer_timeline,
-)
+from services.delivery_timeline import eta_window, mask_recipient, project_customer_timeline
 
 _ACTIVE_RUN_STATUSES = (DeliveryRunStatus.PLANNED.value, DeliveryRunStatus.ACTIVE.value)
 
@@ -516,10 +508,7 @@ async def cancel_run(db: AsyncSession, run_id: int) -> DeliveryRunOut:
         # bir varsayımdır (G5); paket geri bekleniyor işaretlenir ve ancak
         # depoda okutulunca (`return_in`) işletmeye geri sayılır.
         await packing_events.on_package_returning(
-            db,
-            stop.order_id,
-            reason="Tur iptal edildi",
-            package_id=stop.package_id,
+            db, stop.order_id, reason="Tur iptal edildi"
         )
         stop.status = DeliveryStopStatus.FAILED.value
         stop.courier_note = stop.courier_note or "Tur iptal edildi"
@@ -550,26 +539,22 @@ async def start_run(db: AsyncSession, run_id: int) -> DeliveryRunOut:
     # koşulsuz dayatma, paketi HİÇ olmamış (F30 öncesinden gelen) siparişler
     # için bilinçli olarak yapılmadı — onları da zorunlu kılmak dağıtımdaki
     # mevcut siparişleri anında kilitlerdi.
-    #
-    # Soru DURAĞIN paketi üzerinedir, siparişin "canlı paketi" üzerine değil:
-    # kısmi teslimatta bir siparişin iki paketi olabilir ve biri depoda beklerken
-    # (henüz temin edilmemiş ikinci teslimat) diğerinin turu başlayabilmelidir.
-    # Sipariş üzerinden bakan eski hâl, depodaki paketi "zimmetlenmemiş" sayıp
-    # yola çıkmış paketin turunu kilitliyordu.
-    bekleyen = [s for s in run.stops if s.status == DeliveryStopStatus.PENDING.value]
-    zimmetsiz: list[int] = []
-    for stop in bekleyen:
-        if stop.package_id is not None:
-            paket = await db.get(OrderPackage, stop.package_id)
-            if paket is None or paket.status != "HANDED_OVER":
-                zimmetsiz.append(stop.order_id)
-            continue
-        # Paketi olmayan (F30 öncesi akıştan gelen) durak eski davranışı sürdürür.
-        # F30 commit 5 — VOID kör noktası: paket GEÇMİŞİ olan ama durağa paket
-        # bağlanmamış sipariş de zimmetsiz sayılır; `VOID` bir paket "canlı paket
-        # yok" demektir ve eski hâlde bu durak sessizce okutmasız yola düşerdi.
-        if await _paket_gecmisi_var(db, stop.order_id):
-            zimmetsiz.append(stop.order_id)
+    paketler = {
+        stop.order_id: await packing_events.live_package(db, stop.order_id)
+        for stop in run.stops
+        if stop.status == DeliveryStopStatus.PENDING.value
+    }
+    zimmetsiz = [
+        order_id
+        for order_id, paket in paketler.items()
+        if paket is not None and paket.status != "HANDED_OVER"
+    ]
+    # F30 commit 5 — VOID kör noktası: canlı paketi olmayan ama paket GEÇMİŞİ
+    # olan sipariş de zimmetsiz sayılır. `VOID` bir paket "canlı paket yok"
+    # demektir ve eski hâlde bu durak sessizce eski (okutmasız) yola düşerdi.
+    for order_id, paket in paketler.items():
+        if paket is None and await _paket_gecmisi_var(db, order_id):
+            zimmetsiz.append(order_id)
     if zimmetsiz:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -583,7 +568,7 @@ async def start_run(db: AsyncSession, run_id: int) -> DeliveryRunOut:
         if stop.status != DeliveryStopStatus.PENDING.value:
             continue
         order = stop.order
-        if stop.package_id is not None:
+        if paketler.get(order.id) is not None:
             # Çıkışı zimmet yazdı: sipariş zaten SHIPPED, takip numarası ve
             # takip SMS'i o anda üretildi. Burada tekrarlamak ikinci bir
             # bildirim ve bayat bir tracking_no üretirdi.
@@ -719,10 +704,7 @@ async def expire_stale_runs(db: AsyncSession) -> int:
             # F30 §3.5: watchdog turu kapattı (kurye telefonu öldü) — paket
             # hâlâ araçta. Dört geri dönüş yolundan biri.
             await packing_events.on_package_returning(
-                db,
-                stop.order_id,
-                reason="Tur zaman aşımıyla kapatıldı",
-                package_id=stop.package_id,
+                db, stop.order_id, reason="Tur zaman aşımıyla kapatıldı"
             )
             stop.status = DeliveryStopStatus.FAILED.value
             stop.courier_note = stop.courier_note or "Tur zaman aşımıyla kapatıldı"
@@ -828,79 +810,6 @@ async def _paket_gecmisi_var(db: AsyncSession, order_id: int) -> bool:
             select(OrderPackage.id).where(OrderPackage.order_id == order_id).limit(1)
         )
     ).first() is not None
-
-
-async def _teslimat_sirasi(
-    db: AsyncSession, order_id: int, package_id: int
-) -> int | None:
-    """Paket, müşteriye gösterilen listede kaçıncı teslimat? Tek teslimatta None.
-
-    `package_no` DEĞİL listedeki konum: bozulan (`VOID`) paketler numarayı
-    atlatır ve müşteri "2. teslimat" yazan tek bir SMS alırdı. Takip sayfası da
-    aynı sırayı kullanır (`_shipments_view`), ikisi ayrışmamalı.
-    """
-    paketler = list(
-        (
-            await db.execute(
-                select(OrderPackage.id)
-                .where(
-                    OrderPackage.order_id == order_id,
-                    OrderPackage.status != "VOID",
-                )
-                .order_by(OrderPackage.package_no)
-            )
-        ).scalars()
-    )
-    if len(paketler) < 2 or package_id not in paketler:
-        return None
-    return paketler.index(package_id) + 1
-
-
-async def _bekleyen_paket_var(db: AsyncSession, order_id: int) -> bool:
-    """Siparişin HENÜZ TESLİM EDİLMEMİŞ (canlı) bir paketi var mı?
-
-    "Sipariş teslim edildi" sorusunun tek doğru cevabı budur: bölünmüş siparişte
-    ilk paketin teslimi siparişi kapatmaz. `VOID` paketler sayılmaz — bozulmuş
-    paket teslimatı bekletmez, yerine yenisi açılır.
-    """
-    return bool(
-        (
-            await db.execute(
-                select(OrderPackage.id).where(
-                    OrderPackage.order_id == order_id,
-                    OrderPackage.status.in_(packing_rules.LIVE_STATUSES),
-                )
-            )
-        ).first()
-    )
-
-
-async def _turda_olmayan_hazir_paketler(
-    db: AsyncSession, order_id: int
-) -> list[OrderPackage]:
-    """Siparişin HAZIR (`PACKED`) ve henüz açık durağı olmayan paketleri.
-
-    Kilitli okunur: `void` ile yarışta bayat durum üzerinden karar verilirse
-    VOID paketli bir durak doğardı. Sıra `package_no` — birinci teslimat önce.
-
-    Bugün liste tipik olarak tek elemanlıdır; kısmi teslimatta ikinci paket de
-    hazır olduğunda ikisi birden aynı tura girebilir.
-    """
-    return list(
-        (
-            await db.execute(
-                select(OrderPackage)
-                .where(
-                    OrderPackage.order_id == order_id,
-                    OrderPackage.status == "PACKED",
-                    ~_acik_durak_var(OrderPackage.id),
-                )
-                .order_by(OrderPackage.package_no)
-                .with_for_update(of=OrderPackage)
-                .execution_options(populate_existing=True)
-            )
-        ).scalars().all()
-    )
 
 
 async def _has_open_stop(db: AsyncSession, order_id: int) -> bool:
@@ -1072,45 +981,6 @@ async def retry_exhausted_order(db: AsyncSession, order_id: int) -> EligibleOrde
 # fonksiyonun geri gelmesini.
 
 
-def _acik_durak_var(paket_kolonu):
-    """Verilen pakete ait bekleyen durak var mı — EXISTS alt sorgusu."""
-    return (
-        select(DeliveryStop.id)
-        .join(DeliveryRun, DeliveryStop.run_id == DeliveryRun.id)
-        .where(
-            DeliveryStop.package_id == paket_kolonu,
-            DeliveryStop.status == DeliveryStopStatus.PENDING.value,
-            DeliveryRun.status.in_(_ACTIVE_RUN_STATUSES),
-            DeliveryRun.deleted_at.is_(None),
-        )
-        .exists()
-    )
-
-
-def _dagitilabilir_paketi_var():
-    """Siparişin HAZIR (`PACKED`) ve henüz turda olmayan bir paketi var mı?
-
-    Kısmi teslimatta soru sipariş değil **paket** düzeyindedir: birinci paket
-    kuryedeyken depoda bekleyen ikinci paket dağıtıma çıkabilmelidir. Eskiden
-    `off_premise_package_exists()` bunun tersini yapıyordu — bir paket araçtaysa
-    TÜM siparişi kuyruktan düşürüyordu ve ikinci paket hiç yola çıkamazdı.
-    """
-    return (
-        select(OrderPackage.id)
-        .where(
-            OrderPackage.order_id == Order.id,
-            OrderPackage.status == "PACKED",
-            ~_acik_durak_var(OrderPackage.id),
-        )
-        .exists()
-    )
-
-
-def _paketsiz_siparis():
-    """Paketi HİÇ olmamış (F30 öncesi) sipariş — eski kural onlarda sürer."""
-    return ~select(OrderPackage.id).where(OrderPackage.order_id == Order.id).exists()
-
-
 async def eligible_orders(db: AsyncSession) -> list[EligibleOrderOut]:
     """Tura eklenebilir siparişler: ödenmiş + fiziksel + Adana-içi (Cıncık bölgesi)
     + HAZIRLANMIŞ + henüz açık durağı yok. Söz verilen günü yaklaşan/geçen en önde.
@@ -1136,33 +1006,23 @@ async def eligible_orders(db: AsyncSession) -> list[EligibleOrderOut]:
                 Order.deleted_at.is_(None),
                 Order.has_physical.is_(True),
                 Order.payment_status == "PAID",
-                # SHIPPED de kuyrukta olabilir: kısmi teslimatta birinci paket
-                # zimmetlenince sipariş SHIPPED olur, ama depodaki ikinci paket
-                # hâlâ dağıtıma çıkmalıdır. Tek paketli siparişte bu bir şey
-                # değiştirmez — aşağıdaki paket koşulu HAZIR paket arar ve
-                # zimmetlenmiş paket PACKED değildir.
-                Order.status.in_(("PAID", "SHIPPED")),
+                Order.status == "PAID",
                 Order.ship_in_zone.is_(True),
                 # Yalnız hazırlanmış (etiketi basılmış) paket tura eklenebilir.
                 Order.prepared_at.is_not(None),
                 # Deneme hakkı dolanlar istisna kuyruğunda — otomatik dağıtılmaz.
                 _within_attempt_cap(),
-                # Paketli siparişte soru PAKET düzeyindedir: hazır ve turda
-                # olmayan bir paket var mı? Çözülmüş (`VOID`) ya da yeniden
-                # onaylanmamış (`RETURNED`) paket `PACKED` olmadığı için
-                # kendiliğinden elenir — bayat bir `prepared_at` damgası da
-                # siparişi buraya sızdıramaz (F30 commit 5'in koruduğu şey).
-                # Paketi hiç olmayan (F30 öncesi) siparişte eski kural sürer.
-                or_(
-                    _dagitilabilir_paketi_var(),
-                    # Paketsiz siparişte SHIPPED gevşemesi GEÇERSİZDİR: o sipariş
-                    # zaten yolda ve geri dönüşünün kaydı yok — yeniden kuyruğa
-                    # alınırsa ikinci kez dağıtıma çıkardı. Nöbetçi:
-                    # test_delivery_zone_pg::test_non_paid_orders_in_neither_queue.
-                    (Order.status == "PAID")
-                    & _paketsiz_siparis()
-                    & ~open_stop_exists,
-                ),
+                # F30: paketi kuryede kalan sipariş yeniden tura verilemez
+                # (sözleşme §3.5). `postpone_delivery` `prepared_at`'i
+                # SIFIRLAMADIĞI için tek başına `prepared_at` süzgeci yetmez —
+                # paket araçtayken sipariş buraya sızardı.
+                ~packing_events.off_premise_package_exists(),
+                # F30 commit 5: paket geçmişi varsa CANLI ve HAZIR bir paket
+                # şart. Çözülmüş (`VOID`) ya da yeniden onaylanmamış
+                # (`RETURNED`) paketli sipariş, bayat bir `prepared_at` damgası
+                # yüzünden buraya sızmamalı.
+                packing_events.dispatchable_package_condition(),
+                ~open_stop_exists,
             )
             .order_by(
                 Order.promised_delivery_date.asc().nulls_last(),
@@ -1396,11 +1256,7 @@ async def add_stops(db: AsyncSession, run_id: int, order_ids: list[int]) -> Deli
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST, f"Sipariş #{order_id} fiziksel ürün içermiyor"
             )
-        # `SHIPPED` de kabul edilir: kısmi teslimatta birinci paket zimmetlenince
-        # sipariş SHIPPED olur, ama depoda bekleyen ikinci paket hâlâ dağıtıma
-        # çıkmalıdır. Tek paketli siparişte bu bir şey değiştirmez — aşağıdaki
-        # paket kapısı yalnız HAZIR (PACKED) paket için durak açar.
-        if order.payment_status != "PAID" or order.status not in ("PAID", "SHIPPED"):
+        if order.payment_status != "PAID" or order.status != "PAID":
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
                 f"Sipariş #{order_id} dağıtıma uygun değil (ödenmiş ve açıkta olmalı)",
@@ -1410,80 +1266,52 @@ async def add_stops(db: AsyncSession, run_id: int, order_ids: list[int]) -> Deli
                 status.HTTP_409_CONFLICT,
                 f"Sipariş #{order_id} henüz hazırlanmadı — önce paketi hazırlayıp etiketle",
             )
-        # Paketler KİLİTLİ okunur: `void` ile yarışta bayat durum üzerinden karar
+        if await _has_open_stop(db, order_id):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, f"Sipariş #{order_id} zaten bir turda bekliyor"
+            )
+        # Paket KİLİTLİ okunur: `void` ile yarışta bayat durum üzerinden karar
         # verilirse VOID paketli durak doğar (yukarıdaki gerekçe).
-        hazir_paketler = await _turda_olmayan_hazir_paketler(db, order_id)
+        paket = await packing_events.live_package(db, order_id, lock=True)
         # F30 commit 5: paket geçmişi olan sipariş tura ancak **hazır (PACKED)**
         # bir paketle girer. Eskiden yalnız "araçta değil" aranıyordu; o hâlde
         # `cancel_run` sonrası `return_in` ile depoya dönen ama `repack` ile
         # YENİDEN ONAYLANMAMIŞ (`RETURNED`) bir paket tura eklenebiliyordu —
         # sözleşme §3.5 "sıra atlanamaz" kuralının delindiği yer buydu.
-        if hazir_paketler:
-            hedefler: list[OrderPackage | None] = list(hazir_paketler)
-        else:
-            paket = await packing_events.live_package(db, order_id, lock=True)
-            if paket is not None and paket.status != "PACKED":
-                raise HTTPException(
-                    status.HTTP_409_CONFLICT,
-                    f"Sipariş #{order_id} paketi hazır değil "
-                    f"({packing_rules.package_code(paket.id)} durumu {paket.status}) — "
-                    "tura yalnız tamamlanmış paket eklenir",
-                )
+        if paket is None:
             if await _paket_gecmisi_var(db, order_id):
-                # Paket geçmişi var ama hazır/turda olmayan paket yok: ya
-                # çözülmüş ya da hepsi zaten bir turda bekliyor.
-                if paket is not None:
-                    raise HTTPException(
-                        status.HTTP_409_CONFLICT,
-                        f"Sipariş #{order_id} zaten bir turda bekliyor",
-                    )
                 raise HTTPException(
                     status.HTTP_409_CONFLICT,
                     f"Sipariş #{order_id} paketi çözülmüş — dağıtıma girebilmesi "
                     "için yeniden paketlenmeli (paketleme istasyonu)",
                 )
-            # Paketi HİÇ olmamış (F30 öncesi) sipariş: eski kural, tek durak.
-            # SHIPPED gevşemesi burada GEÇERSİZDİR — paketsiz SHIPPED sipariş
-            # zaten yolda ve geri dönüşünün kaydı yok; ikinci kez dağıtıma
-            # çıkarmak fiziksel karşılığı olmayan bir durak üretirdi.
-            if order.status != "PAID":
-                raise HTTPException(
-                    status.HTTP_409_CONFLICT,
-                    f"Sipariş #{order_id} dağıtıma uygun değil (ödenmiş ve açıkta olmalı)",
-                )
-            if await _has_open_stop(db, order_id):
-                raise HTTPException(
-                    status.HTTP_409_CONFLICT,
-                    f"Sipariş #{order_id} zaten bir turda bekliyor",
-                )
-            hedefler = [None]
-
-        for paket in hedefler:
-            stop = DeliveryStop(
-                run_id=run.id,
-                order_id=order_id,
-                # Durak hangi paketi taşıyor: zimmet ve teslim bunun üzerinden
-                # eşleşir. Paketi hiç olmamış (F30 öncesi) siparişte NULL kalır.
-                package_id=paket.id if paket is not None else None,
-                sequence=next_seq,
-                qr_token=new_qr_token(),
-                status=DeliveryStopStatus.PENDING.value,
+        elif paket.status != "PACKED":
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Sipariş #{order_id} paketi hazır değil "
+                f"({packing_rules.package_code(paket.id)} durumu {paket.status}) — "
+                "tura yalnız tamamlanmış paket eklenir",
             )
-            next_seq += 1
-            db.add(stop)
-            # Aktif turda eklenen durak da hemen 'dağıtımda' sayılır; takip SMS'i
-            # outbox'a aynı transaction'da yazılır (geri sarımda SMS de gitmez).
-            #
-            # F30 (sözleşme §3.4): paketi OLAN sipariş burada SHIPPED YAPILMAZ —
-            # çıkışı kuryenin paketi okutması (zimmet) yazar. Paketi HİÇ olmamış
-            # (F30 öncesinden gelen) sipariş eski davranışı sürdürür.
-            if run.status == DeliveryRunStatus.ACTIVE.value and paket is None:
-                await db.flush()
-                await order_fsm.transition_order(
-                    db, order, "SHIPPED", changed_by="courier"
-                )
-                order.tracking_no = f"ELDEN-R{run.id}-S{stop.id}"
-                _enqueue_tracking_link(db, order)
+        stop = DeliveryStop(
+            run_id=run.id,
+            order_id=order_id,
+            sequence=next_seq,
+            qr_token=new_qr_token(),
+            status=DeliveryStopStatus.PENDING.value,
+        )
+        next_seq += 1
+        db.add(stop)
+        # Aktif turda eklenen durak da hemen 'dağıtımda' sayılır; takip SMS'i
+        # outbox'a aynı transaction'da yazılır (geri sarımda SMS de gitmez).
+        #
+        # F30 (sözleşme §3.4): paketi OLAN sipariş burada SHIPPED YAPILMAZ —
+        # çıkışı kuryenin paketi okutması (zimmet) yazar. Paketi HİÇ olmamış
+        # (F30 öncesinden gelen) sipariş eski davranışı sürdürür.
+        if run.status == DeliveryRunStatus.ACTIVE.value and paket is None:
+            await db.flush()
+            await order_fsm.transition_order(db, order, "SHIPPED", changed_by="courier")
+            order.tracking_no = f"ELDEN-R{run.id}-S{stop.id}"
+            _enqueue_tracking_link(db, order)
     # Yarışta (_has_open_stop iki istekte de geçtiyse) son sözü
     # uq_delivery_stop_open söyler → IntegrityError, global handler 409'lar.
     await db.commit()
@@ -1845,113 +1673,6 @@ def resolve_tracking_status(
     return "NOT_DISPATCHED"
 
 
-#: Paket kuryededir — "yolda mı, teslim edilemedi mi, ertelendi mi" sorusunun
-#: cevabını durak taşır, paketin kendi durumu değil.
-_PACKAGE_ON_VEHICLE = ("HANDED_OVER", "RETURN_PENDING")
-
-
-def shipment_status(package_status: str | None, order_status: str) -> str:
-    """Bir teslimatın müşteriye gösterilecek durumu (saf — pytest'li).
-
-    ``package_status`` None ise sipariş paketsizdir (F30 öncesi) ve sentetik tek
-    teslimat siparişin kendi takip durumunu alır. Depodaki paket (OPEN/PACKED/
-    RETURNED) sipariş DELIVERED görünse bile **teslim edilmiş sayılmaz** —
-    kısmi teslimatta ikinci paket tam olarak bu durumdadır.
-    """
-    if package_status is None:
-        return order_status
-    if package_status == "DELIVERED":
-        return "DELIVERED"
-    if package_status in _PACKAGE_ON_VEHICLE:
-        return order_status
-    return "NOT_DISPATCHED"
-
-
-async def _shipments_view(
-    db: AsyncSession,
-    order: Order,
-    *,
-    tracking_status: str,
-    stop: DeliveryStop | None,
-) -> tuple[list[ShipmentOut], str]:
-    """Siparişin teslimat listesi + teslimat ilerlemesi (fulfillment_state).
-
-    Paket = gönderi nesnesidir (F30). `VOID` paketler listeye GİRMEZ: bozulmuş
-    paket müşteri için hiç var olmamıştır ve numarayı da atlatmamalıdır — sıra
-    `package_no` değil, listedeki konumdur.
-
-    Paketi olmayan (F30 öncesi) siparişte sentetik TEK teslimat üretilir; ekran
-    böylece her siparişte aynı listeyi görür.
-    """
-    packages = (
-        await db.execute(
-            select(OrderPackage)
-            .options(selectinload(OrderPackage.items))
-            .where(OrderPackage.order_id == order.id, OrderPackage.status != "VOID")
-            .order_by(OrderPackage.package_no)
-        )
-    ).scalars().all()
-
-    fiziksel = (
-        await db.execute(
-            select(OrderItem).where(
-                OrderItem.order_id == order.id, OrderItem.kind == "PHYSICAL"
-            )
-        )
-    ).scalars().all()
-    siparis_edilen = {it.id: it.quantity for it in fiziksel}
-    teslim_edilen: dict[int, int] = {}
-    shipments: list[ShipmentOut] = []
-
-    if packages:
-        for sira, paket in enumerate(packages, start=1):
-            durum = shipment_status(paket.status, tracking_status)
-            shipments.append(
-                ShipmentOut(
-                    no=sira,
-                    status=durum,
-                    items=[
-                        ShipmentItemOut(title=satir.title, quantity=satir.expected_qty)
-                        for satir in paket.items
-                    ],
-                    # Bölmeden doğan paketin sözü KENDİSİNİNDİR. Siparişin
-                    # tarihine düşmek, tedariki bilinmeyen ikinci teslimat için
-                    # tutulamayacak bir söz verirdi — operatör tarih girmediyse
-                    # müşteri "temin ediliyor" görmeli (duman turunda yakalandı).
-                    promised_date=(
-                        paket.promised_delivery_date
-                        if paket.created_by == "SPLIT"
-                        else paket.promised_delivery_date
-                        or order.promised_delivery_date
-                    ),
-                    delivered_at=paket.delivered_at,
-                )
-            )
-            if durum == "DELIVERED":
-                for satir in paket.items:
-                    teslim_edilen[satir.order_item_id] = (
-                        teslim_edilen.get(satir.order_item_id, 0) + satir.expected_qty
-                    )
-    elif fiziksel:
-        durum = shipment_status(None, tracking_status)
-        shipments.append(
-            ShipmentOut(
-                no=1,
-                status=durum,
-                items=[
-                    ShipmentItemOut(title=it.title, quantity=it.quantity)
-                    for it in fiziksel
-                ],
-                promised_date=order.promised_delivery_date,
-                delivered_at=(stop.delivered_at if stop else None) or order.delivered_at,
-            )
-        )
-        if durum == "DELIVERED":
-            teslim_edilen = dict(siparis_edilen)
-
-    return shipments, fulfillment_state(siparis_edilen, teslim_edilen)
-
-
 async def track_run(db: AsyncSession, run_id: int, *, lat: float, lng: float) -> None:
     """Dağıtıcı konum ping'i → Redis (yalnız aktif turda; kalıcı iz tutulmaz)."""
     run = await _load_run(db, run_id)
@@ -1960,20 +1681,10 @@ async def track_run(db: AsyncSession, run_id: int, *, lat: float, lng: float) ->
     await courier_position.set_position(run_id, lat, lng)
 
 
-def _enqueue_tracking_link(
-    db: AsyncSession, order: Order, *, shipment_no: int | None = None
-) -> None:
+def _enqueue_tracking_link(db: AsyncSession, order: Order) -> None:
     """Sipariş dağıtıma çıkarken oturumsuz kargo takip linki SMS'ini outbox'lar
     (SHIPPED geçişiyle AYNI transaction'da — tur geri alınırsa SMS de gitmez;
-    gönderim + retry worker'da). Telefonsuz siparişte sessizce atlanır.
-
-    `shipment_no` yalnız bölünmüş siparişte doludur: müşteri ikinci bir SMS alır
-    ve hangi teslimatın yola çıktığını bilmelidir (Shopify de her fulfillment
-    için ayrı kargo bildirimi gönderir). Tek teslimatta metin değişmez.
-
-    Link TEK'tir ve değişmez: müşteriye ikinci bir numara ezberletmiyoruz —
-    sayfa siparişin bütün teslimatlarını zaten listeliyor.
-    """
+    gönderim + retry worker'da). Telefonsuz siparişte sessizce atlanır."""
     if not order.ship_phone or not order.track_token:
         return
     base = settings.PUBLIC_TRACKING_BASE_URL.rstrip("/")
@@ -1982,13 +1693,8 @@ def _enqueue_tracking_link(
         "sms:tracking_link",
         {
             "to": order.ship_phone,
-            # `order_id` metinde KULLANILMAZ (müşteri `order_no` görür) ama
-            # yükte kalır: outbox satırını siparişe bağlayan tek anahtar odur
-            # (operasyon sorgusu ve test temizliği bunun üzerinden gider).
             "order_id": order.id,
-            "order_no": order.order_no,
             "url": f"{base}/{order.track_token}",
-            "shipment_no": shipment_no,
         },
     )
 
@@ -2063,22 +1769,12 @@ async def order_tracking(
         ),
     )
 
-    shipments, teslimat_ilerlemesi = await _shipments_view(
-        db, order, tracking_status=tracking_status, stop=stop
-    )
-
     out = OrderTrackingOut(
         status=tracking_status,
-        order_no=order.order_no,
-        fulfillment_state=teslimat_ilerlemesi,
-        shipments=shipments,
         ship_lat=float(order.ship_lat) if order.ship_lat is not None else None,
         ship_lng=float(order.ship_lng) if order.ship_lng is not None else None,
         tracking_no=order.tracking_no,
         recipient_masked=mask_recipient(order.ship_recipient),
-        address_masked=mask_address(
-            order.ship_address, order.ship_district, order.ship_city
-        ),
         promised_delivery_date=order.promised_delivery_date,
         delivery_pref=order.delivery_pref,
         delivery_pref_note=order.delivery_pref_note,
@@ -2384,7 +2080,7 @@ async def _finalize_delivered(
     kapsamın kapalı kaldığını bir call-graph nöbetçisi denetler
     (`tests/acceptance/test_f30_delivery_guard_contract.py`).
     """
-    await packing_events.zimmet_zorunlu(db, stop.order_id, package_id=stop.package_id)
+    await packing_events.zimmet_zorunlu(db, stop.order_id)
     now = _now()
     eta_drift = (now - stop.eta) if stop.eta is not None else None
     stop.status = DeliveryStopStatus.DELIVERED.value
@@ -2395,34 +2091,15 @@ async def _finalize_delivered(
     if note:
         stop.courier_note = note
     order = stop.order
+    await order_fsm.transition_order(db, order, "DELIVERED", changed_by="courier")
     # F30: paket müşteride → terminal (`DELIVERED`). QR'ı da o anda geçersizleşir
     # (sözleşme §3.3): aynı etiketle ikinci bir teslim akışı açılamaz.
-    await packing_events.on_package_delivered(
-        db, order.id, package_id=stop.package_id
-    )
-    # ── Sipariş SON pakette kapanır ──
-    #
-    # Kısmi teslimatta ilk paketin teslimi siparişi KAPATMAMALIDIR. Kapatsaydı üç
-    # şey birden bozulurdu: `DELIVERED` neredeyse terminaldir ve depoda bekleyen
-    # ikinci paket bir daha dağıtıma çıkamazdı; `delivered_at` damgalanır ve iade
-    # penceresi henüz gelmemiş ürün için başlardı; müşteriye elinde olmayan ürün
-    # için "teslim edildi" yazılırdı.
-    #
-    # Mevzuat da bunu söylüyor: birden fazla parça hâlinde teslimde cayma süresi
-    # SON parçanın teslim alındığı gün başlar (Mesafeli Sözleşmeler Yönetmeliği).
-    # Paket durumu ÖNCE yazılır: "bekleyen paket var mı" sorusu az önce teslim
-    # edilen paketi hâlâ canlı görürse tek paketli sipariş de kapanmazdı.
-    await db.flush()
-    if await _bekleyen_paket_var(db, order.id):
-        await db.commit()
-        await _notify_upcoming(db, stop.run_id)
-        return
-    await order_fsm.transition_order(db, order, "DELIVERED", changed_by="courier")
+    await packing_events.on_package_delivered(db, order.id)
     await notification_service.notify(
         db,
         user_id=order.client_id,
         role_id=ROLE_IDS[RoleType.CLIENT],
-        message=f"Siparişin {order.order_no} teslim edildi. İyi çalışmalar!",
+        message=f"Siparişin #{order.id} teslim edildi. İyi çalışmalar!",
         link="/siparislerim",
     )
     await order_service._email_order(db, order, "DELIVERED")
@@ -2516,10 +2193,7 @@ async def fail_stop(
     # "depoya döndü" varsayıyordu; artık paket geri bekleniyor işaretlenir ve
     # `packing_service.return_queue`'da kaç gündür beklediğiyle görünür (TB-7).
     await packing_events.on_package_returning(
-        db,
-        order.id,
-        reason=f"Teslim edilemedi: {reason}",
-        package_id=stop.package_id,
+        db, order.id, reason=f"Teslim edilemedi: {reason}"
     )
     # Söz borcu: yarına öncelikli yeniden deneme + başarısızlık sayacı (PDS B7).
     # Tavana ulaşırsa (üç-deneme) yeniden kuyruğa GİRMEZ → operatör istisna kuyruğu.
@@ -2663,28 +2337,18 @@ async def handover_scan(
         )
 
     # 3b) Bekleyen durak — kanonik sıranın üçüncü halkası.
-    # Eşleşme PAKET üzerindendir: bir siparişin birden çok paketi olduğunda
-    # (kısmi teslimat) sipariş üzerinden aramak YANLIŞ durağı bulur ve okutulan
-    # paket başka bir teslimatın durağına zimmetlenirdi. `package_id IS NULL`
-    # dalı F30 öncesinden gelen duraklar içindir: o siparişlerde paket yok,
-    # bağı kurabileceğimiz tek şey siparişin kendisi.
     stop = (
         await db.execute(
             select(DeliveryStop)
             .join(DeliveryRun, DeliveryStop.run_id == DeliveryRun.id)
             .where(
                 DeliveryStop.order_id == order.id,
-                or_(
-                    DeliveryStop.package_id == paket.id,
-                    DeliveryStop.package_id.is_(None),
-                ),
                 DeliveryStop.status == DeliveryStopStatus.PENDING.value,
                 DeliveryRun.status.in_(_ACTIVE_RUN_STATUSES),
                 DeliveryRun.deleted_at.is_(None),
                 *kurye_kosulu,
             )
-            # Paketi açıkça yazılmış durak, legacy (NULL) durağa TERCİH EDİLİR.
-            .order_by(DeliveryStop.package_id.is_(None), DeliveryStop.id)
+            .order_by(DeliveryStop.id)
             .with_for_update(of=DeliveryStop)
             .execution_options(populate_existing=True)
         )
@@ -2734,22 +2398,14 @@ async def handover_scan(
 
     await order_fsm.transition_order(db, order, "SHIPPED", changed_by="courier")
     order.tracking_no = f"ELDEN-R{stop.run_id}-S{stop.id}"
-    # Sipariş bölünmüşse müşteri bu SMS'i ikinci kez alır; hangi teslimatın yola
-    # çıktığını söylemek zorundayız. Sıra müşteriye gösterilen sıradır (`VOID`
-    # paketler sayılmaz), `package_no` değil.
-    kacinci = await _teslimat_sirasi(db, order.id, paket.id)
     await notification_service.notify(
         db,
         user_id=order.client_id,
         role_id=ROLE_IDS[RoleType.CLIENT],
-        message=(
-            f"Siparişin {order.order_no} bugün dağıtımda — kuryemiz yola çıktı."
-            if kacinci is None
-            else f"Siparişin {order.order_no} · {kacinci}. teslimat bugün dağıtımda."
-        ),
+        message=f"Siparişin #{order.id} bugün dağıtımda — kuryemiz yola çıktı.",
         link="/siparislerim",
     )
-    _enqueue_tracking_link(db, order, shipment_no=kacinci)
+    _enqueue_tracking_link(db, order)
     if actor_id is not None and actor_role is not None:
         # Zimmet bir SAHA aksiyonudur ve aktörü admin olmayabilir (kurye
         # rol 5). `audit_logs` deseni (actor_role, actor_id) çifti taşıdığı
