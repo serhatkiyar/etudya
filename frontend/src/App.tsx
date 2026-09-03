@@ -136,6 +136,7 @@ const Questions = lazy(() => import("@/pages/Questions"));
 const Exams = lazy(() => import("@/pages/Exams"));
 const Reservations = lazy(() => import("@/pages/Reservations"));
 const LessonDetail = lazy(() => import("@/pages/LessonDetail"));
+const LibraryReservationDetail = lazy(() => import("@/pages/LibraryReservationDetail"));
 const Messages = lazy(() => import("@/pages/Messages"));
 const Leaderboard = lazy(() => import("@/pages/Leaderboard"));
 const Calendar = lazy(() => import("@/pages/Calendar"));
@@ -277,7 +278,7 @@ function PanelQuestions() {
 
 // Eski URL'ler → yeni düz yapı. Tek hop `replace`; query string LegacyRedirect
 // tarafından korunur (?token=, ?q=, ?to= …). Eski `/panel/*` öneki dahil.
-const LEGACY_STATIC: [string, string][] = [
+export const LEGACY_STATIC: [string, string][] = [
   // İngilizce/karışık eski yüzey
   ["/login", ROUTES.login],
   ["/register", ROUTES.register],
@@ -299,6 +300,9 @@ const LEGACY_STATIC: [string, string][] = [
   ["/messages", ROUTES.messages],
   ["/calendar", ROUTES.calendar],
   ["/leaderboard", ROUTES.leaderboard],
+  // KALICI: bilet metaforu kalktı ama bu yol SİLİNEMEZ. Veritabanındaki eski
+  // bildirim satırları ve gönderilmiş e-postalar hâlâ "/biletlerim" taşıyor;
+  // yönlendirme kalkarsa o linkler 404 olur. Nöbetçisi routes.test.ts.
   ["/biletlerim", ROUTES.bookings],
   // Eski `/panel/*` öneki → yeni düz path
   ["/panel", ROUTES.home],
@@ -459,6 +463,10 @@ function App() {
             {/* Ders talepleri — CLIENT + TUTOR ortak (rol göre içerik) */}
             <Route path={PATHS.bookings} element={<BookingsHome />} />
             <Route path={PATHS.lesson} element={<LessonDetail />} />
+            <Route
+              path={PATHS.libraryReservation}
+              element={<LibraryReservationDetail />}
+            />
           </Route>
 
           {/* ── Yalnızca CLIENT ── */}
