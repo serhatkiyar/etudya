@@ -23,6 +23,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/ozellikBayraklari", () => ({
   KUTUPHANELER_ACIK: true,
   DENEMELER_ACIK: true,
+  // 5 Eyl 2026'da eklenen iki bayrak da AÇIK: "bayrağı true yapmak tek başına
+  // yeterlidir" sözleşmesi yeni donmuş bölümler için de geçerli olmalı.
+  OGREN_ACIK: true,
+  KISISELLESTIRME_ACIK: true,
 }));
 
 import App from "@/App";
@@ -30,7 +34,8 @@ import "@/pages/NotFound";
 
 import { CategoryBar } from "@/components/CategoryBar";
 import { DashboardHeader } from "@/components/DashboardHeader";
-import { TUTOR_NAV } from "@/lib/nav";
+import { STUDENT_NAV, TUTOR_NAV } from "@/lib/nav";
+import { ROUTES } from "@/lib/routes";
 import Learn from "@/pages/Learn";
 
 function sar(ui: React.ReactNode) {
@@ -120,3 +125,40 @@ describe("bayrak AÇIK — rotalar gerçek sayfayı açar", () => {
     }
   );
 });
+
+/* ══════════ Öğren ve kişiselleştirme geri gelir (5 Eyl 2026) ══════════ */
+
+describe("bayrak AÇIK — Öğren menüye ve rotaya geri döner", () => {
+  // Menü dizileri modül yüklenirken bayraktan türüyor; `vi.mock` hoist edildiği
+  // için STATİK import da mock'lanmış değeri görür — dinamik `import()` gereksiz
+  // ve `__guards__/tembelModul.test.ts` onu gerekçesiz saymakta haklı.
+  it("öğrenci ve eğitmen menüsünde 'Öğren' yeniden var", () => {
+    for (const [ad, menu] of [
+      ["STUDENT_NAV", STUDENT_NAV],
+      ["TUTOR_NAV", TUTOR_NAV],
+    ] as const) {
+      const girdi = menu.find((i) => i.to === ROUTES.learn);
+      expect(girdi, `${ad}: bayrak açıkken Öğren geri gelmedi`).toBeDefined();
+      expect(girdi?.label).toBe("Öğren");
+      // Donuk kalıntı yok: geri gelen girdi "Yakında" rozeti taşımamalı.
+      expect(girdi?.yakinda).toBeFalsy();
+    }
+  });
+
+  it("/ogren artık 'Yakında' DEĞİL", async () => {
+    window.history.pushState({}, "", "/ogren");
+    render(
+      <HelmetProvider>
+        <App />
+      </HelmetProvider>
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("heading", { name: /^Yakında$/i })).toBeNull();
+  });
+});
+
