@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { DashboardShell } from "@/components/DashboardShell";
 import { PublicShell } from "@/components/PublicShell";
-import { STUDENT_NAV, TUTOR_NAV } from "@/lib/nav";
+import { UYE_NAV, TUTOR_NAV } from "@/lib/nav";
 import { StaticLocationMap } from "@/components/StaticLocationMap";
 import { ExamSessionsSection } from "@/components/ExamSessionsSection";
 import { LibraryReservationModal } from "@/components/LibraryReservationModal";
@@ -33,6 +33,7 @@ import { ROUTES } from "@/lib/routes";
 import { regionLabel } from "@/lib/region";
 import { PinIcon } from "@/components/PinIcon";
 import { ROLE_IDS } from "@/types";
+import { ADSIZ_UYE } from "@/lib/roles";
 import type {
   LibraryDetailOut,
   LibraryImageOut,
@@ -97,7 +98,7 @@ export default function LibraryDetail() {
   const isTutor = currentUser?.role_id === ROLE_IDS.TUTOR;
   // Öğrenci ve eğitmen kütüphaneyle mesajlaşabilir (açık).
   const canMessage = isClient || isTutor;
-  const navItems = isTutor ? TUTOR_NAV : isClient ? STUDENT_NAV : undefined;
+  const navItems = isTutor ? TUTOR_NAV : isClient ? UYE_NAV : undefined;
 
   const { center, bottom, open: searchOpen, setOpen: setSearchOpen } =
     useNavSearch("kutuphaneler");
@@ -624,7 +625,7 @@ function ReviewsModal({
                     </div>
                     <div className="flex flex-col">
                       <span className="text-sm font-semibold text-slate-800 ">
-                        {r.client_name ?? "Öğrenci"}
+                        {r.client_name ?? ADSIZ_UYE}
                       </span>
                       {r.verified && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 ">

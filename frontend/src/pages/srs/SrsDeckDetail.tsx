@@ -4,7 +4,7 @@ import { DashboardShell } from "@/components/DashboardShell";
 import { Field } from "@/components/ui/Field";
 import { ConfirmDialog } from "@/components/admin/ui/ConfirmDialog";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/admin/ui/PageState";
-import { STUDENT_NAV, TUTOR_NAV } from "@/lib/nav";
+import { UYE_NAV, TUTOR_NAV } from "@/lib/nav";
 import { useBookings } from "@/hooks/useBookings";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
@@ -317,15 +317,15 @@ function AssignmentSection({ deckId }: { deckId: number }) {
             aria-expanded={open && matches.length > 0}
             aria-controls={listId}
             aria-autocomplete="list"
-            placeholder="Öğrenci adı yaz…"
-            aria-label="Öğrenci ara"
+            placeholder="Üye adı yaz…"
+            aria-label="Üye ara"
             className="input w-64"
           />
           {open && matches.length > 0 && (
             <div
               id={listId}
               role="listbox"
-              aria-label="Öğrenci sonuçları"
+              aria-label="Üye sonuçları"
               className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-slate-200 bg-white py-1 shadow-lg "
             >
               {matches.map((s) => (
@@ -430,7 +430,7 @@ export default function SrsDeckDetail() {
   const navigate = useNavigate();
   const { data: user } = useCurrentUser();
   const isTutor = user?.role_id === ROLE_IDS.TUTOR;
-  const navItems = isTutor ? TUTOR_NAV : STUDENT_NAV;
+  const navItems = isTutor ? TUTOR_NAV : UYE_NAV;
 
   const decksQuery = useSrsDecks();
   const deck =

@@ -12,7 +12,7 @@ import {
   useMyDemands,
   useRespondDemand,
 } from "@/hooks/useDemands";
-import { STUDENT_NAV, TUTOR_NAV } from "@/lib/nav";
+import { UYE_NAV, TUTOR_NAV } from "@/lib/nav";
 import { useSubjects } from "@/hooks/useSubjects";
 import { formatTRY } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
@@ -20,6 +20,7 @@ import { getErrorMessage } from "@/lib/errors";
 import { ROUTES } from "@/lib/routes";
 import { toast } from "@/store/toastStore";
 import { ROLE_IDS, type DemandOut } from "@/types";
+import { ADSIZ_UYE } from "@/lib/roles";
 
 // Ders listesi artık koda gömülü DEĞİL, katalogdan gelir. Talep formu
 // öğrenci yüzeyidir: vitrin kapsamı (arkasında eğitmen olan dersler).
@@ -53,7 +54,7 @@ function StudentDemands() {
   const { data: demands, isLoading } = useMyDemands();
 
   return (
-    <DashboardShell title="Taleplerim" navItems={STUDENT_NAV}>
+    <DashboardShell title="Taleplerim" navItems={UYE_NAV}>
       <div className="mx-auto max-w-3xl space-y-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 ">
@@ -457,7 +458,7 @@ function BrowseDemandCard({ demand }: { demand: DemandOut }) {
       <div className="mt-3">
         {demand.responded ? (
           <Link
-            to={ROUTES.messageWith(demand.client_id, demand.client_name ?? "Öğrenci")}
+            to={ROUTES.messageWith(demand.client_id, demand.client_name ?? ADSIZ_UYE)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-marka-line px-4 py-2 text-sm font-semibold text-marka-soft-fg transition hover:bg-marka-soft "
           >
             Sohbete git →

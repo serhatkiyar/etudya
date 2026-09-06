@@ -22,6 +22,7 @@ import { BOOKING_STATUS_LABEL, BOOKING_STATUS_STYLE } from "@/lib/bookingStatus"
 import { isLessonJoinable } from "@/lib/lesson";
 import { getErrorMessage } from "@/lib/errors";
 import { toast } from "@/store/toastStore";
+import { ADSIZ_UYE } from "@/lib/roles";
 
 /* ─── stat box ───────────────────────────────────────── */
 
@@ -93,7 +94,7 @@ function BookingCard({ booking, onJoinMeeting }: { booking: BookingOut; onJoinMe
       }`}
     >
       <Link
-        to={ROUTES.studentProfile(booking.client_id)}
+        to={ROUTES.uyeProfili(booking.client_id)}
         className="flex min-w-0 items-start gap-3 transition hover:opacity-80"
       >
         <Avatar name={clientName} avatar_url={booking.client_avatar_url} size="sm" />
@@ -406,15 +407,15 @@ export default function TutorDashboard() {
               hint="Yanıtını bekleyen yeni talepler."
               bookings={groups.pending}
               alert
-              onJoinMeeting={(bk) => joinMeeting(bk.id, bk.meeting_room!, bk.tutor_name || "Eğitmen", bk.client_name || "Öğrenci")}
+              onJoinMeeting={(bk) => joinMeeting(bk.id, bk.meeting_room!, bk.tutor_name || "Eğitmen", bk.client_name || ADSIZ_UYE)}
             />
             <BookingSection
               title="Onaylı Dersler"
               hint="Yaklaşan dersler, bittiğinde tamamlandı olarak işaretle."
               bookings={groups.accepted}
-              onJoinMeeting={(bk) => joinMeeting(bk.id, bk.meeting_room!, bk.tutor_name || "Eğitmen", bk.client_name || "Öğrenci")}
+              onJoinMeeting={(bk) => joinMeeting(bk.id, bk.meeting_room!, bk.tutor_name || "Eğitmen", bk.client_name || ADSIZ_UYE)}
             />
-            <BookingSection title="Geçmiş" bookings={groups.history} onJoinMeeting={(bk) => joinMeeting(bk.id, bk.meeting_room!, bk.tutor_name || "Eğitmen", bk.client_name || "Öğrenci")} />
+            <BookingSection title="Geçmiş" bookings={groups.history} onJoinMeeting={(bk) => joinMeeting(bk.id, bk.meeting_room!, bk.tutor_name || "Eğitmen", bk.client_name || ADSIZ_UYE)} />
           </>
         )}
       </div>
