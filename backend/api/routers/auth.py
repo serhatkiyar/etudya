@@ -371,14 +371,33 @@ def _google_donus(kod: str, *, git: str | None, mod: str | None) -> RedirectResp
 
 
 @router.get("/oauth/providers")
-async def oauth_saglayicilari() -> dict[str, bool]:
-    """Public: hangi sosyal giriş açık? Frontend düğmeyi buna göre çizer.
+async def oauth_saglayicilari() -> dict:
+    """Public: hangi sosyal giriş açık ve akış NEREDEN başlatılır?
 
     Frontend tarafı bilinçli olarak FAIL-CLOSED okur (`useKayitAcik`in
     fail-open'ının tersi): yapılandırılmamış bir sağlayıcının düğmesi
     kullanıcıyı 404'e götürürdü.
+
+    `google_start_url` MUTLAK adrestir ve bu ZORUNLU — ölçülmüş bir kusurun
+    düzeltmesi. Düğme önce göreli adres (`/api/v1/auth/google/start`)
+    kullanıyordu; geliştirmede tarayıcı o adrese Vite dev sunucusu üzerinden
+    gidiyor ve Vite'ın proxy'si dış bir siteye (accounts.google.com) giden
+    303'ü iletemeyip **500** üretiyordu. Akış bir XHR değil, tam sayfa
+    gezinmedir: proxy'ye hiç uğramamalı, doğrudan API köküne gitmeli.
+
+    Kök `BACKEND_BASE_URL`den türetilir — `GOOGLE_OAUTH_REDIRECT_URI` ile aynı
+    kaynak, dolayısıyla ikisi hiçbir ortamda ayrışamaz. Üretimde ön yüz ve API
+    zaten aynı origin'de olduğu için değer orada da doğrudur.
     """
-    return {"google": settings.GOOGLE_OAUTH_ENABLED}
+    return {
+        "google": settings.GOOGLE_OAUTH_ENABLED,
+        "google_start_url": (
+            f"{settings.BACKEND_BASE_URL.rstrip('/')}"
+            f"{settings.API_V1_PREFIX}/auth/google/start"
+            if settings.GOOGLE_OAUTH_ENABLED
+            else None
+        ),
+    }
 
 
 @router.get("/google/start", dependencies=[Depends(_oauth_limit)])
@@ -393,18 +412,20 @@ async def google_start(
     """Google'ın onay ekranına yönlendirir; `state` çerezini yazar."""
     _google_acik_mi()
 
-    if mod == "kayit":
-        # Kapı burada VE callback'te denetlenir. Buradaki denetim kullanıcıyı
-        # boşuna Google'a göndermemek için; asıl kilit callback'tekidir, çünkü
-        # aradaki pencere kullanıcının Google ekranında geçirdiği süre kadar
-        # geniştir ve admin o sırada kaydı kapatmış olabilir.
-        await _kayit_kapisi(db)
-        # Onay sürümü kayıt uçlarıyla AYNI biçimde doğrulanır (RegisterRequest).
-        # Gevşek bırakmak KVKK ispat kaydına çöp yazardı.
-        if not onay_surumu or not _ONAY_SURUM_BICIMI.match(onay_surumu):
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, "Onay sürümü geçersiz."
-            )
+    # Onay sürümü HER MODDA zorunlu. Giriş akışı da hesap açabiliyor (e-posta
+    # hiçbir tabloda yoksa), dolayısıyla KVKK ispat kaydı orada da gerekiyor.
+    # Biçim kayıt uçlarıyla AYNI kuralla doğrulanır (`RegisterRequest`); gevşek
+    # bırakmak ispat kaydına çöp yazardı.
+    if not onay_surumu or not _ONAY_SURUM_BICIMI.match(onay_surumu):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Onay sürümü geçersiz."
+        )
+    # Kapı burada VE callback'te denetlenir. Buradaki denetim kullanıcıyı boşuna
+    # Google'a göndermemek için; asıl kilit callback'tekidir, çünkü aradaki
+    # pencere kullanıcının Google ekranında geçirdiği süre kadar geniştir ve
+    # admin o sırada kaydı kapatmış olabilir. Giriş modunda da denetlenir: kapı
+    # kapalıyken hiçbir yoldan yeni hesap açılmamalı.
+    await _kayit_kapisi(db)
 
     tasiyici = Response()
     try:
@@ -487,14 +508,14 @@ async def google_callback(
         logger.warning("google id_token doğrulanamadı: %s", exc)
         return _bitir("dogrulama")
 
-    if mod == "kayit":
-        # Yeni hesap açma kolu form kaydıyla AYNI kovayı tüketir; ayrı kova
-        # olsaydı Google paralel ve limitsiz bir kayıt kanalı olurdu.
-        await enforce(
-            bucket=f"rl:register:{client_ip(request)}",
-            limit=settings.RATE_LIMIT_REGISTER,
-            window_seconds=settings.RATE_LIMIT_WINDOW_SECONDS,
-        )
+    # Yeni hesap açma kolu form kaydıyla AYNI kovayı tüketir; ayrı kova olsaydı
+    # Google paralel ve limitsiz bir kayıt kanalı olurdu. Mod ayrımı YOK: giriş
+    # akışı da hesap açabildiği için aynı sınıra tabidir.
+    await enforce(
+        bucket=f"rl:register:{client_ip(request)}",
+        limit=settings.RATE_LIMIT_REGISTER,
+        window_seconds=settings.RATE_LIMIT_WINDOW_SECONDS,
+    )
 
     try:
         user, olay = await google_oauth_service.cozumle(
