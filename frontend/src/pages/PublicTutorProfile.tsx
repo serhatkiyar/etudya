@@ -156,23 +156,47 @@ export default function PublicTutorProfile() {
               Artık yüksekliği ekranla sınırlı ve gerekirse KENDİ İÇİNDE kayar;
               kısa kaldığında hiçbir şey değişmez. */}
           <aside className="lg:col-start-2 lg:row-start-1 lg:sticky lg:top-[calc(var(--yapiskan-ust,6rem)+1.5rem)] lg:max-h-[calc(100vh-var(--yapiskan-ust,6rem)-3rem)] lg:overflow-y-auto lg:overscroll-contain">
-            <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-100 ">
-              {/* Üst aksiyon: favori + paylaş (kartın yukarısında) */}
-              <div className="mb-2 flex items-center justify-end gap-2">
-                <ShareButton size="md" />
+            <section className="relative rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-100 ">
+              {/* Favori + paylaş: sağ üst köşede DİKEY sütun (Superprof deseni,
+                  kullanıcı kararı 8 Eyl). Önce fotoğrafın üstünde yatay bir
+                  satırdaydılar ve kartın en değerli yerini —ismin hemen
+                  üstünü— iki ikon için harcıyorlardı. Köşeye alınınca dikey
+                  akış doğal: ikisi de ikincil eylem, alt alta okunuyor.
+
+                  `absolute` bilinçli: normal akışta kalsalardı fotoğrafı aşağı
+                  iter ve kartı uzatırlardı; kart zaten ekrana sığması için
+                  kompaktlanmıştı (7 Eyl, 632 -> 516 px). */}
+              <div className="absolute right-4 top-4 z-10 flex flex-col items-center gap-3">
                 <BookmarkButton tutorId={tutor.id} size="md" onSolid />
+                <ShareButton size="md" />
               </div>
               <div className="flex flex-col items-center text-center">
-                <Avatar name={tutor.full_name} avatar_url={tutor.avatar_url} size="lg" shape="square" />
-                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                  <h1 className="text-xl font-bold text-slate-900 ">
+                {/* Fotoğraf 64px'ten 128px'e çıktı. Kartın tek görseli o ve
+                    eğitmen seçiminde yüz belirleyici; küçük hâli avatar değil
+                    "yer tutucu" gibi duruyordu. */}
+                <Avatar name={tutor.full_name} avatar_url={tutor.avatar_url} size="xl" shape="square" />
+                {/* İsim TAM ORTADA durur; rozet onu ittirmez.
+                    `justify-center` ile ikisi birlikte ortalanınca isim
+                    rozet kadar sola kayıyordu ve fotoğrafın merkeziyle
+                    hizasını kaybediyordu. Rozet artık akışın dışında, ismin
+                    sağ kenarına yaslı. */}
+                <div className="mt-3 flex w-full items-center justify-center">
+                  <h1 className="relative text-xl font-bold text-slate-900 ">
                     {tutor.full_name}
-                  </h1>
                   {/* Diploma artık YAYIN KAPISI değil, ayrıcalık (5 Eyl 2026):
                       belgesiz eğitmen de yayında olur, belgesi admin tarafından
                       e-Devlet üzerinden doğrulanmış olan bu rozeti alır. Rozet
                       bugüne kadar tanımlıydı ama hiçbir ekrana bağlanmamıştı. */}
-                  {hasVerifiedEducation(tutor.educations) && <DocumentedBadge />}
+                    {/* Rozet İSMİN sağ kenarına yaslı — `absolute` çıpası
+                        `h1`de, sarmalayıcıda DEĞİL. İlk denemede sarmalayıcıya
+                        bağlanmıştı ve o `w-full` olduğu için rozet kartın sağ
+                        kenarına, isimden metrelerce uzağa düştü. */}
+                    {hasVerifiedEducation(tutor.educations) && (
+                      <span className="absolute left-full top-1/2 ml-1.5 -translate-y-1/2">
+                        <DocumentedBadge />
+                      </span>
+                    )}
+                  </h1>
                 </div>
 
                 <button
