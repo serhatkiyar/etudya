@@ -517,7 +517,7 @@ export function CompactSearch({
       {/* Arama yazısı — telefonda ortalı ve koyu (hapın tek içeriği o),
           masaüstünde sola yaslı ve ikincil. */}
       <span
-        className={`truncate text-center text-[15px] font-semibold text-slate-800 md:flex-1 md:text-left md:text-sm md:font-normal ${
+        className={`min-w-0 truncate text-center text-[15px] font-semibold text-slate-800 md:flex-1 md:text-left md:text-sm md:font-normal ${
           q ? "md:text-slate-800 " : "md:text-slate-400 "
         }`}
       >
