@@ -35,39 +35,24 @@ const YOL: Record<DaireYon, string> = {
   ileri: "M5 12h14m-6-6 6 6-6 6",
 };
 
-/**
- * Ölçü, renk ve hover TEK yerde. Çağrı yerleri bu dizeyi kopyalamaz.
- *
- * DOKUNMA ALANI ile GÖRÜNEN DAİRE ayrıdır (9 Eyl 2026, kullanıcı itirazı).
- * Telefonda önce dairenin kendisi 44px yapılmıştı; 20px'lik kuşak başlığının
- * yanında kocaman duruyordu ("vitrindeki buton çok büyük"). Doğrusu: kabuk
- * 44px kalır (proje eşiği, `scripts/sihirbaz_mobil_turu.mjs`) ama ZEMİNSİZDİR;
- * gri daire içerideki 32px'lik yuvarlaktır. Parmak aynı alanı bulur, göz daha
- * küçük bir düğme görür.
- */
+/** Ölçü, renk ve hover TEK yerde. Çağrı yerleri bu dizeyi kopyalamaz. */
 const TEMEL =
-  "inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-full transition md:h-7 md:w-7";
-const ETKIN = "text-slate-700";
-const PASIF = "text-slate-300 cursor-default";
-/** Görünen daire — kabuğun içinde, ondan küçük. */
-const DAIRE = "flex h-8 w-8 items-center justify-center rounded-full transition md:h-7 md:w-7";
-const DAIRE_ETKIN = "bg-slate-100 group-hover:bg-slate-200 hover:bg-slate-200";
-const DAIRE_PASIF = "bg-slate-50";
+  "inline-flex h-7 w-7 shrink-0 select-none items-center justify-center rounded-full transition";
+const ETKIN = "bg-slate-100 text-slate-700 hover:bg-slate-200";
+const PASIF = "bg-slate-50 text-slate-300 cursor-default";
 
-function Glif({ yon, pasif = false }: { yon: DaireYon; pasif?: boolean }) {
+function Glif({ yon }: { yon: DaireYon }) {
   return (
-    <span className={`${DAIRE} ${pasif ? DAIRE_PASIF : DAIRE_ETKIN}`}>
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2.2}
-        className="h-[13px] w-[13px]"
-        aria-hidden
-      >
-        <path strokeLinecap="round" strokeLinejoin="round" d={YOL[yon]} />
-      </svg>
-    </span>
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      className="h-[13px] w-[13px]"
+      aria-hidden
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d={YOL[yon]} />
+    </svg>
   );
 }
 
@@ -84,7 +69,7 @@ export function DaireBaglanti({
   ...rest
 }: OrtakProps & { to: string }) {
   return (
-    <Link to={to} className={`group ${TEMEL} ${ETKIN}`} {...rest}>
+    <Link to={to} className={`${TEMEL} ${ETKIN}`} {...rest}>
       <Glif yon={yon} />
     </Link>
   );
@@ -102,10 +87,10 @@ export const DaireDugme = forwardRef<
     <PlainButton
       ref={ref}
       disabled={disabled}
-      className={`group ${TEMEL} ${disabled ? PASIF : ETKIN} ${className}`}
+      className={`${TEMEL} ${disabled ? PASIF : ETKIN} ${className}`}
       {...rest}
     >
-      <Glif yon={yon} pasif={disabled} />
+      <Glif yon={yon} />
     </PlainButton>
   );
 });

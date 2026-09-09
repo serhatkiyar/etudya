@@ -1,10 +1,8 @@
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
-  PAGE_PARAM,
   limitForPage,
   nextPageSearch,
-  pageFromParam,
 } from "@/lib/pagination";
 import { PublicShell } from "@/components/PublicShell";
 import { Seo } from "@/components/Seo";
@@ -18,19 +16,18 @@ import type { FeaturedTutorParams, TutorSearchParams } from "@/api/tutors";
 import { ROUTES } from "@/lib/routes";
 import { CategoryBar } from "@/components/CategoryBar";
 import { BigSearch, CompactSearch } from "@/components/HeroSearch";
-import { yeriOku, yeriYaz, yerinArananKonumu, yerEtiketi, type YerSecimi } from "@/lib/yerArama";
-import { sekliCoz, type DersSekli } from "@/components/AramaSecicileri";
+import { type YerSecimi } from "@/lib/yerArama";
+import { type DersSekli } from "@/components/AramaSecicileri";
 import { TRENDING_SEARCHES } from "@/lib/trendingSearches";
-import { useMobil } from "@/hooks/useMedyaSorgusu";
+import { useAramaDurumu } from "@/hooks/useAramaDurumu";
+import { EGITMEN_ARAMA, egitmenIstegi } from "@/lib/aramaUrl";
 
 /* ─── options ─────────────────────────────────────────── */
 
-const SORT_OPTIONS: { value: TutorSort; label: string; kisa: string }[] = [
-  // `label` masaüstü açılır menüsü (orada yer bol ve "Sıralama:" öneki
-  // menünün ne olduğunu söylüyor), `kisa` telefon çipi.
-  { value: TutorSort.RELEVANCE, label: "Sıralama: Önerilen", kisa: "Önerilen" },
-  { value: TutorSort.RATING_DESC, label: "Sıralama: En Yüksek Puan", kisa: "En yüksek puan" },
-  { value: TutorSort.PRICE_ASC, label: "Sıralama: En Düşük Fiyat", kisa: "En düşük fiyat" },
+const SORT_OPTIONS: { value: TutorSort; label: string }[] = [
+  { value: TutorSort.RELEVANCE, label: "Sıralama: Önerilen" },
+  { value: TutorSort.RATING_DESC, label: "Sıralama: En Yüksek Puan" },
+  { value: TutorSort.PRICE_ASC, label: "Sıralama: En Düşük Fiyat" },
 ];
 
 /* ─── icon helpers ─────────────────────────────────────── */
@@ -41,247 +38,74 @@ const FilterIconSvg = () => (
   </svg>
 );
 
-
-/* ─── telefon: arama SONUCU hapı ──────────────────────────────────────────
-   Bu hap ana sayfanın hapı DEĞİLDİR ve olmamalıdır. Orada hap bir DAVETtir:
-   "Aramaya başlayın" der, büyüteç taşır, boştur. Burada ise bir ÖZETtir:
-   kullanıcı zaten aramış, hapın işi ne aradığını geri okutmak. İlk sürümde
-   ana sayfanınki olduğu gibi buraya taşınmıştı; kalın duruyordu ve içeriği
-   bu ekrana ait değildi (kullanıcı itirazı, 9 Eyl 2026).
-
-   Referansta (Airbnb arama ekranı) hap iki satır METİNden ibarettir: kalın
-   başlık + gri özet, ortalı, ikon YOK. */
-function AramaOzetiHapi({
-  baslik,
-  ozet,
-  onClick,
-}: {
-  baslik: string;
-  ozet: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label="Aramayı değiştir"
-      className="flex h-[52px] w-full min-w-0 flex-col items-center justify-center rounded-full border border-slate-200 bg-white px-4 shadow-[0_1px_6px_rgba(15,23,42,0.08)] transition hover:shadow-md active:scale-[0.99]"
-    >
-      <span className="w-full truncate text-[15px] font-semibold leading-tight text-slate-900">
-        {baslik}
-      </span>
-      <span className="w-full truncate text-[13px] leading-tight text-slate-500">
-        {ozet}
-      </span>
-    </button>
-  );
-}
-
-/* ─── telefon: yatay filtre şeridi ───────────────────────────────────────
-   Referans (Airbnb arama ekranı) hapın hemen altında yatay kaydırılan çipler
-   taşır. Buradaki çipler UYDURMA DEĞİL: hepsi zaten URL'de yaşayan ve arama
-   isteğine giden filtrelerdir (`mode`, `sort`, `exam`, `subject`). Yeni bir
-   filtre icat edilmedi — yalnız var olanların bir kısmı tek dokunuşluk hâle
-   getirildi; geri kalanı sağ üstteki filtre penceresinde durmaya devam eder. */
-function MobilFiltreSeridi({
-  sekil,
-  setSekil,
-  sort,
-  setSort,
-  exam,
-  setExam,
-  subjects,
-  removeSubject,
-}: {
-  sekil: DersSekli;
-  setSekil: (v: DersSekli) => void;
-  sort: TutorSort;
-  setSort: (v: TutorSort) => void;
-  exam: string;
-  setExam: (v: string) => void;
-  subjects: string[];
-  removeSubject: (s: string) => void;
-}) {
-  /* GÖRÜNEN yükseklik ile DOKUNMA alanı ayrıdır.
-     İlk sürümde çipin kendisi 44px yapılmıştı (proje dokunma eşiği) ve şerit
-     kalın duruyordu — kullanıcı itirazı. Referanstaki çipler ~34px'tir.
-     Doğrusu: dış kabuk 44px ama ZEMİNSİZ (`py-[5px]` saydam pay), görünen
-     hap içerideki 34px'lik yuvarlak. Parmak aynı alanı bulur, göz ince bir
-     çip görür — `ui/DaireDugme`de de aynı ayrım var. */
-  const kabuk = "flex h-11 shrink-0 snap-start items-center py-[5px]";
-  const cip = (aktif: boolean) =>
-    `flex h-[34px] items-center gap-1 rounded-full border px-3.5 text-sm transition active:scale-95 ${
-      aktif
-        ? "border-slate-900 bg-slate-900 font-medium text-white"
-        : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
-    }`;
-
-  return (
-    <div
-      className="mobil-filtre flex snap-x items-center gap-2 overflow-x-auto"
-      style={{ scrollbarWidth: "none", msOverflowStyle: "none" } as CSSProperties}
-    >
-      {/* Sıralama. Etiket "Sıralama: Önerilen" değil sadece DEĞERdir:
-          yanındaki ok zaten bunun bir seçim olduğunu söylüyor ve uzun etiket
-          390px'te şeridin yarısını yiyordu. */}
-      {/* GÖRÜNEN çip bir `span`, DOKUNULAN öğe onun üstüne serilmiş şeffaf
-          `select`. Doğrudan `select`i çip gibi biçimlendirmek ikisini
-          birbirine kilitliyordu: çipi 34px'e inceltince dokunma hedefi de
-          34px'e düşüyor ve 44px eşiği kırılıyordu. Şeffaf select kabuğun
-          tamamını (44px) kaplar, görünen hap içeride ince kalır. */}
-      <span className={`relative ${kabuk}`}>
-        <span aria-hidden className={`${cip(sort !== TutorSort.RELEVANCE)} pr-8`}>
-          {SORT_OPTIONS.find((o) => o.value === sort)?.kisa}
-        </span>
-        <span
-          aria-hidden
-          className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 ${
-            sort !== TutorSort.RELEVANCE ? "text-white" : "text-slate-400"
-          }`}
-        >
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <path d="M6 9l6 6 6-6" />
-          </svg>
-        </span>
-        <select
-          value={sort}
-          aria-label="Sıralama"
-          onChange={(e) => setSort(e.target.value as TutorSort)}
-          className="absolute inset-0 h-full w-full cursor-pointer appearance-none rounded-full opacity-0 outline-none"
-        >
-          {SORT_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.kisa}
-            </option>
-          ))}
-        </select>
-      </span>
-
-      {/* Ders şekli TEK seçimdir: aynı çipe tekrar dokunmak filtreyi kaldırır
-          ("fark etmez"e döner). İki ayrı açık/kapalı kutu olsaydı ikisi birden
-          seçili görünebilir ve kullanıcıya olmayan bir kombinasyon vaat
-          ederdi (bkz. `__guards__/sekilYerSozlesmesi.test.tsx`). */}
-      <button
-        type="button"
-        onClick={() => setSekil(sekil === TeachingMode.ONLINE ? "" : TeachingMode.ONLINE)}
-        aria-pressed={sekil === TeachingMode.ONLINE}
-        className={kabuk}
-      >
-        <span className={cip(sekil === TeachingMode.ONLINE)}>Uzaktan</span>
-      </button>
-      <button
-        type="button"
-        onClick={() => setSekil(sekil === TeachingMode.IN_PERSON ? "" : TeachingMode.IN_PERSON)}
-        aria-pressed={sekil === TeachingMode.IN_PERSON}
-        className={kabuk}
-      >
-        <span className={cip(sekil === TeachingMode.IN_PERSON)}>Yüz yüze</span>
-      </button>
-
-      {/* Etkin sınav ve ders çipleri — dokunmak kaldırır. */}
-      {exam && (
-        <button type="button" onClick={() => setExam("")} className={kabuk}>
-          <span className={cip(true)}>
-            {exam}
-            <span aria-hidden className="ml-0.5 text-xs">✕</span>
-          </span>
-        </button>
-      )}
-      {subjects.map((s) => (
-        <button key={s} type="button" onClick={() => removeSubject(s)} className={kabuk}>
-          <span className={cip(true)}>
-            {s}
-            <span aria-hidden className="ml-0.5 text-xs">✕</span>
-          </span>
-        </button>
-      ))}
-      <style>{`.mobil-filtre::-webkit-scrollbar { display: none; }`}</style>
-    </div>
-  );
-}
-
 /* ─── main page ─────────────────────────────────────────── */
 
 /** Sayfa başına eğitmen sayısı. */
 const PER_PAGE = 20;
 
 export default function PublicMarketplace() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [q, setQ] = useState(() => searchParams.get("q") ?? "");
-  const [district, setDistrict] = useState<string[]>(() => searchParams.getAll("district"));
-  // Mahalle çapası — `?mahalle=Reşatbey` paylaşılabilir bağlantıdır.
-  const [yer, setYer] = useState<YerSecimi | null>(() => yeriOku(searchParams).yer);
-  // Ders şekli TEK değer. Eskiden burada `remote` adında bir boolean vardı ve
-  // yalnız ONLINE'ı ifade edebiliyordu: ana sayfadan "yüz yüze" ile gelen
-  // ANONİM ziyaretçinin filtresi bu ekranda okunmuyor, aşağıdaki URL
-  // senkronunda da geri yazılmıyordu — yani sessizce BUHARLAŞIYORDU.
-  const [sekil, setSekil] = useState<DersSekli>(() => sekliCoz(searchParams.get("mode")));
-  const [subjects, setSubjects] = useState<string[]>(() => searchParams.getAll("subject"));
-  const [exam, setExam] = useState(() => searchParams.get("exam") ?? "");
-  const [sort, setSort] = useState<TutorSort>(TutorSort.RELEVANCE);
-  // Sayfa durumu URL'de: filtreler zaten query string'de tutuluyordu ama
-  // kaçıncı sayfada olunduğu state'teydi — paylaşılan bağlantı karşı tarafta
-  // ilk 20 sonuca dönüyordu (bkz. lib/pagination.ts).
-  const page = pageFromParam(searchParams.get(PAGE_PARAM));
+  /*
+   * URL ↔ state `useAramaDurumu` üzerinden (Paket 2).
+   *
+   * Buradaki elle senkron bloğu `Libraries` ile AYNI bug'ı taşıyordu: yazma
+   * efekti URL'i `new URLSearchParams()` ile sıfırdan kuruyor, dolayısıyla
+   * aynı dosyanın okuduğu `?sayfa=` parametresini siliyordu.
+   * `/egitmenler?sayfa=3` bağlantısı karşı tarafta ilk 20 sonuca dönüyordu.
+   * Tek kök, iki yüzey → tek düzeltme.
+   */
+  const { degerler, ayarla, params: searchParams } = useAramaDurumu(EGITMEN_ARAMA);
+  const { konum, ders: subjects, sinav: exam, sayfa: page } = degerler;
+  // Anonim yüzey ders şeklini TEK değer gibi kullanıyor (UI'da değiştirilmiyor,
+  // yalnız ana sayfadan gelen filtre korunuyor); şema çoklu tuttuğu için ilki
+  // alınır.
+  const sekil = (degerler.sekil[0] ?? "") as DersSekli;
+  const district = konum.ilce;
+  const yer = konum.yer;
   const limit = limitForPage(page, PER_PAGE);
+
+  const setSubjects = (v: string[]) => ayarla({ ders: v });
+  const setDistrict = (v: string[]) => ayarla({ konum: { ...konum, ilce: v } });
+  const setYer = (v: YerSecimi | null) =>
+    ayarla({ konum: { yer: v, ilce: v ? [v.ilce] : konum.ilce } });
+  const setExam = (v: string) => ayarla({ sinav: v });
+
+  // Sıralama ADRESTE (9 Eyl 2026). Yerel state'teyken paylaşılamıyor,
+  // yenilemede sıfırlanıyor ve geri tuşu onu geri almıyordu — incelenen yedi
+  // platformun yedisinde de sıralama adreste.
+  const sort = degerler.sirala || TutorSort.RELEVANCE;
+  const setSort = (v: TutorSort) =>
+    ayarla({ sirala: v === TutorSort.RELEVANCE ? "" : v });
   const [showFilters, setShowFilters] = useState(false);
   // Daralmış arama pill'ine tıklayınca geniş navbar'ı (kategoriler + büyük
   // arama) yerinde açar — ana sayfadaki davranışın aynısı.
   const [searchOpen, setSearchOpen] = useState(false);
-  const mobil = useMobil();
-  const navigate = useNavigate();
 
-  // Dış navigasyon (geri/ileri, link) state'i günceller.
+  // Serbest metin YEREL: her tuş vuruşunda adres yazmak geçmişi kirletir.
+  const [q, setQ] = useState(degerler.q);
   useEffect(() => {
-    const qp = searchParams.get("q") ?? "";
-    const sp = searchParams.getAll("subject");
-    const dp = searchParams.getAll("district");
-    const urlYer = yeriOku(searchParams).yer;
-    const ep = searchParams.get("exam") ?? "";
-    const rp = sekliCoz(searchParams.get("mode"));
-    if (qp !== q) setQ(qp);
-    if (JSON.stringify(urlYer) !== JSON.stringify(yer)) setYer(urlYer);
-    if (JSON.stringify(sp) !== JSON.stringify(subjects)) setSubjects(sp);
-    if (JSON.stringify(dp) !== JSON.stringify(district)) setDistrict(dp);
-    if (ep !== exam) setExam(ep);
-    if (rp !== sekil) setSekil(rp);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+    setQ((onceki: string) => (degerler.q !== onceki ? degerler.q : onceki));
+  }, [degerler.q]);
 
   const debouncedQ = useDebounce(q);
-
-  // ── URL ↔ state senkronizasyonu ──────────────────────────────────────
   useEffect(() => {
-    const next = new URLSearchParams();
-    if (debouncedQ.trim()) next.set("q", debouncedQ.trim());
-    subjects.forEach((s) => next.append("subject", s));
-    yeriYaz(next, yer, district);
-    if (sekil) next.set("mode", sekil);
-    if (exam.trim()) next.set("exam", exam.trim());
-    setSearchParams(next, { replace: true });
-  }, [debouncedQ, subjects, district, yer, sekil, exam, setSearchParams]);
+    if (debouncedQ.trim() !== degerler.q) ayarla({ q: debouncedQ }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedQ]);
 
   const removeSubject = (s: string) =>
-    setSubjects((p) => p.filter((x) => x !== s));
+    setSubjects(subjects.filter((x) => x !== s));
 
-  const params = useMemo<TutorSearchParams>(() => {
-    const p: TutorSearchParams = { limit, offset: 0, sort };
-    if (debouncedQ.trim()) p.q = debouncedQ.trim();
-    if (subjects.length) p.subject = subjects;
-    if (district.length) p.district = district;
-    // Mahalle seçiliyse ÇEVRESİNDE aranır (konum çapası, eşitlik filtresi
-    // değil). İlçe filtresi yanında kalır: yarıçap koordinatsız eğitmeni
-    // eler, ilçe onu yakalamaya devam eder.
-    const yerKonumu = yerinArananKonumu(yer);
-    if (yerKonumu) {
-      p.lat = yerKonumu.lat;
-      p.lng = yerKonumu.lng;
-      p.radius_km = yerKonumu.radius_km;
-    }
-    if (sekil) p.mode = [sekil];
-    if (exam.trim()) p.exam = exam.trim();
-    return p;
-  }, [debouncedQ, subjects, district, yer, sekil, exam, sort, limit]);
+  /*
+   * Şema değeri → API isteği: `Marketplace` ile AYNI fonksiyon.
+   *
+   * Bu çeviri burada elle yazılıyken bir kusur barındırıyordu: eski `remote:
+   * boolean` alanı seçilen ders şeklini sessizce buharlaştırıyordu. Aynı
+   * çevirinin dört kopyası olmasının bedeli buydu.
+   */
+  const params = useMemo<TutorSearchParams>(
+    () => egitmenIstegi({ ...degerler, q: debouncedQ }, { limit, offset: 0 }),
+    [degerler, debouncedQ, limit]
+  );
 
   const { data, isLoading, isFetching, isError, error } = useTutorSearch(params);
 
@@ -290,13 +114,17 @@ export default function PublicMarketplace() {
   // alınmaz). Yalnız ilk sayfada çizilir: 2. sayfada reklam beklenmez ve
   // aynı kartın iki sayfada birden çıkması kafa karıştırır.
   const featuredParams = useMemo<FeaturedTutorParams>(() => {
-    const p: FeaturedTutorParams = {};
-    if (debouncedQ.trim()) p.q = debouncedQ.trim();
-    if (subjects.length) p.subject = subjects;
-    if (district.length) p.district = district;
-    if (sekil) p.mode = [sekil];
-    return p;
-  }, [debouncedQ, subjects, district, sekil]);
+    // Aramanın isteğinden ÇIKARARAK türetilir: elle ikinci kez kurulunca
+    // (bugüne kadar öyleydi) blok ile liste sessizce ayrışıyordu.
+    const {
+      sort: _sort,
+      exam: _exam,
+      limit: _limit,
+      offset: _offset,
+      ...rest
+    } = params;
+    return rest;
+  }, [params]);
 
   const featuredOnFirstPage = page === 1;
   const [featuredIds, setFeaturedIds] = useState<number[]>([]);
@@ -434,72 +262,8 @@ export default function PublicMarketplace() {
 
   const navBottom = searchOpen ? bigSearchRow : filterBar;
 
-  /* ── TELEFON: geri + arama hapı + filtre ikonu, altında yatay filtreler ──
-     Kullanıcı kararı (9 Eyl 2026), referans Airbnb arama ekranı. Burada
-     eskiden ana sayfanın kabuğu vardı: logo, "Ders Ver", "Giriş Yap",
-     kategori şeridi, ayrı bir "Filtreler" düğmesi ve turuncu kayıt afişi.
-     Kullanıcı: *"geri kalan şeylere gerek yok."* Sonuç ekranında gereken üç
-     şey var — nereden geldiğin, ne aradığın, nasıl daraltacağın. */
-  const mobilAramaOzeti = [
-    yer ? yerEtiketi(yer) : district.length === 1 ? district[0] : district.length ? `${district.length} ilçe` : null,
-    sekil === TeachingMode.ONLINE ? "Uzaktan" : sekil === TeachingMode.IN_PERSON ? "Yüz yüze" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-  const mobilUst = mobil ? (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          aria-label="Geri"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-700 transition hover:bg-slate-100 active:scale-95"
-        >
-          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-          </svg>
-        </button>
-        <div className="min-w-0 flex-1">
-          <AramaOzetiHapi
-            baslik={q || (subjects.length === 1 ? subjects[0] : subjects.length ? `${subjects.length} ders` : "Eğitmen ara")}
-            ozet={mobilAramaOzeti || "Tüm Adana"}
-            onClick={() => setSearchOpen(true)}
-          />
-        </div>
-        <button
-          type="button"
-          onClick={() => setShowFilters(true)}
-          aria-label="Filtreler"
-          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition active:scale-95 ${
-            hasActiveFilters
-              ? "border-slate-900 bg-slate-900 text-white"
-              : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
-          }`}
-        >
-          <FilterIconSvg />
-        </button>
-      </div>
-      <MobilFiltreSeridi
-        sekil={sekil}
-        setSekil={setSekil}
-        sort={sort}
-        setSort={setSort}
-        exam={exam}
-        setExam={setExam}
-        subjects={subjects}
-        removeSubject={removeSubject}
-      />
-    </div>
-  ) : undefined;
-
   return (
-    <PublicShell
-      center={mobil ? undefined : navCenter}
-      bottom={mobil ? undefined : navBottom}
-      mobilUst={mobilUst}
-      mobilSade={mobil}
-    >
+    <PublicShell center={navCenter} bottom={navBottom}>
       <Seo title={seoTitle} description={seoDesc} canonicalPath="/egitmenler" />
       {/* Geniş arama açıkken sayfayı hafifçe karart; tıklayınca kapat. */}
       {searchOpen && (
@@ -509,11 +273,8 @@ export default function PublicMarketplace() {
         />
       )}
       <div className="mx-auto max-w-[1050px] space-y-4 pt-4">
-        {/* Login CTA banner — TELEFONDA ÇİZİLMEZ (kullanıcı kararı, 9 Eyl
-            2026: *"geri kalan şeylere gerek yok"*). Sonuç ekranında ilk
-            görülen şey sonuç olmalı; giriş zaten alt sekme çubuğunda tek
-            dokunuş uzakta. */}
-        <div className="hidden flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-marka to-marka-hover px-5 py-3.5 text-marka-fg md:flex">
+        {/* Login CTA banner */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-marka to-marka-hover px-5 py-3.5 text-marka-fg">
           <p className="text-sm font-medium">
             Eğitmenleri keşfet. Ders talebi ve mesaj için ücretsiz hesap aç.
           </p>
