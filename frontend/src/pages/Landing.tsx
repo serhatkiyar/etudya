@@ -19,6 +19,9 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { DersArama, CompactSearch } from "@/components/HeroSearch";
 import type { DersSekli } from "@/components/AramaSecicileri";
 import { FeaturedTutorRow, TutorRow } from "@/components/VitrinSeridi";
+import { MobilAltSekmeler } from "@/components/MobilAltSekmeler";
+import { MobilAramaSheet } from "@/components/MobilAramaSheet";
+import { useMobil } from "@/hooks/useMedyaSorgusu";
 import { type YerSecimi } from "@/lib/yerArama";
 
 /* ─── ana sayfa ──────────────────────────────────────────
@@ -43,6 +46,9 @@ export default function Landing() {
   // Daralmışken kompakt aramaya tıklayınca geniş navbar'ı YERİNDE aç (sayfa
   // kaymaz). Tekrar kaydırınca kapanır.
   const [searchOpen, setSearchOpen] = useState(false);
+  // Telefonda tam ekran arama yüzeyi açık mı (`MobilAramaSheet`).
+  const [mobilAramaAcik, setMobilAramaAcik] = useState(false);
+  const mobil = useMobil();
   const navigate = useNavigate();
   const setSurface = useSurfaceStore((s) => s.setSurface);
 
@@ -51,16 +57,36 @@ export default function Landing() {
     setSurface("discover");
   }, [setSurface]);
 
-  // Airbnb scroll davranışı: birazcık kaydırınca daralt (ve açık aramayı kapat).
+  /**
+   * Airbnb scroll davranışı: birazcık kaydırınca daralt (ve açık aramayı kapat).
+   *
+   * TELEFONDA ÇALIŞMAZ ve bu bilinçlidir. İki sebep: (1) mobil üst bar zaten
+   * kompakt — daraltacak bir şey yok; (2) yumuşak klavye açılınca sayfa kayar,
+   * bu dinleyici de her kaymada `setSearchOpen(false)` çağırdığı için kullanıcı
+   * yazmaya başlar başlamaz aramayı kendi üstüne kapatıyordu.
+   *
+   * Masaüstünde her scroll olayında setState yerine `requestAnimationFrame`
+   * ile tek kare başına bir güncelleme yapılır.
+   */
   useEffect(() => {
+    if (mobil) {
+      setScrolled(false);
+      return;
+    }
+    let bekleyen = false;
     const onScroll = () => {
-      setScrolled(window.scrollY > 56);
-      setSearchOpen(false);
+      if (bekleyen) return;
+      bekleyen = true;
+      requestAnimationFrame(() => {
+        bekleyen = false;
+        setScrolled(window.scrollY > 56);
+        setSearchOpen(false);
+      });
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+  }, [mobil]);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,7 +112,9 @@ export default function Landing() {
   // key ile swap'te fade-in yeniden tetiklenir; sert geçiş yerine yumuşak.
   const center = (
     <div key={expanded ? "cats" : "compact"} className="animate-in fade-in duration-300">
-      {expanded ? (
+      {/* Telefonda swap YOK: kompakt arama `mobilUst` yuvasında kalıcı olarak
+          durur, bu yuva her zaman kategori çiplerini taşır. */}
+      {expanded || mobil ? (
         <CategoryBar active="egitmenler" />
       ) : (
         <CompactSearch
@@ -112,23 +140,42 @@ export default function Landing() {
   // serbest metin; sekme değişince çubuğun kendisi değişiyordu. Artık ikisi de
   // aynı kabuk, aynı sıralama, aynı eşit bölmeler; fark yalnız sağ bölmenin
   // seçicisinde. Nöbetçi: `__guards__/aramaHapiIkizligi.test.ts`.
-  const bottom = (
-    <div className="flex justify-center px-4 pb-3 pt-1 sm:px-6">
-      <DersArama
-        ders={ders}
-        dersEtiket={dersEtiket}
-        onDersChange={(qDeger, etiket) => {
-          setDers(qDeger);
-          setDersEtiket(etiket);
-        }}
-        sekil={sekil}
-        setSekil={setSekil}
-        yer={yer}
-        setYer={setYer}
-        onSubmit={submit}
-      />
-    </div>
+  const hap = (
+    <DersArama
+      ders={ders}
+      dersEtiket={dersEtiket}
+      onDersChange={(qDeger, etiket) => {
+        setDers(qDeger);
+        setDersEtiket(etiket);
+      }}
+      sekil={sekil}
+      setSekil={setSekil}
+      yer={yer}
+      setYer={setYer}
+      onSubmit={submit}
+    />
   );
+
+  /* Masaüstünün ikinci navbar satırı. Telefonda BU YUVA HİÇ DOLDURULMAZ:
+     aynı hapın iki kopyası mount edilseydi `htmlFor` kimlikleri belgede
+     ikilenir, etiket-girdi bağı belirsizleşirdi. Mobilde hap yalnız tam ekran
+     arama açıkken, tek kopya olarak yaşar. */
+  const bottom = mobil ? undefined : (
+    <div className="flex justify-center px-4 pb-3 pt-1 sm:px-6">{hap}</div>
+  );
+
+  const mobilUst = mobil ? (
+    <CompactSearch
+      active="egitmenler"
+      // Telefonda hap sekmeye göre değişen bir metin taşımaz: kategori zaten
+      // hemen altındaki çip şeridinde seçili, hapın işi davet etmek.
+      placeholder="Aramaya başlayın"
+      q={dersEtiket}
+      district={sekil === TeachingMode.IN_PERSON && yer ? [yer.ilce] : []}
+      remote={sekil === TeachingMode.ONLINE}
+      onOpen={() => setMobilAramaAcik(true)}
+    />
+  ) : undefined;
 
   return (
     <div className="min-h-screen bg-white antialiased ">
@@ -159,12 +206,25 @@ export default function Landing() {
           ]}
         />
       </Seo>
-      <Navbar center={center} bottom={bottom} expanded={expanded} />
+      <Navbar
+        center={center}
+        bottom={bottom}
+        mobilUst={mobilUst}
+        mobilSade
+        expanded={expanded}
+      />
       {/* Mağaza çapraz tanıtım banner'ı KALDIRILDI (kullanıcı kararı, 29 Ağu):
           "kocaman hero" özel ders sayfasında yer kaplıyordu; mağazaya geçiş
           navbar'daki Mağaza linkinden yapılır. */}
       <CategoryContent />
       <SiteFooter />
+      <MobilAramaSheet
+        open={mobilAramaAcik}
+        onClose={() => setMobilAramaAcik(false)}
+      >
+        {hap}
+      </MobilAramaSheet>
+      <MobilAltSekmeler />
     </div>
   );
 }
@@ -175,10 +235,14 @@ export default function Landing() {
 function Navbar({
   center,
   bottom,
+  mobilUst,
+  mobilSade = false,
   expanded,
 }: {
   center: ReactNode;
   bottom?: ReactNode;
+  mobilUst?: ReactNode;
+  mobilSade?: boolean;
   expanded: boolean;
 }) {
   const token = useAuthStore((s) => s.token);
@@ -198,19 +262,29 @@ function Navbar({
         transparent
         center={center}
         bottom={bottom}
+        mobilUst={mobilUst}
+        mobilSade={mobilSade}
         expanded={expanded}
       />
     );
   }
 
-  return <PublicNavbar center={center} bottom={bottom} expanded={expanded} />;
+  return (
+    <PublicNavbar
+      center={center}
+      bottom={bottom}
+      mobilUst={mobilUst}
+      mobilSade={mobilSade}
+      expanded={expanded}
+    />
+  );
 }
 
 /* ─── sekmeye göre değişen içerik = yatay listeler ──────── */
 
 function CategoryContent() {
   return (
-    <main className="space-y-12 pb-24 pt-8">
+    <main className="space-y-8 pb-8 pt-4 md:space-y-12 md:pb-24 md:pt-8">
       {/* ── EĞİTMENLER: TEK kuşak ──────────────────────────────────────────
           Burada eskiden "TYT'ye hazırlık" / "YKS Hazırlık" / "AYT'ye
           hazırlık" / "Ortaokul Matematik" / "LGS Matematik" diye SABİT

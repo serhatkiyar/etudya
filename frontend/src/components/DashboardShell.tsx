@@ -9,6 +9,7 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { DashboardHeader } from "@/components/DashboardHeader";
 import { PanelSekmeleri } from "@/components/PanelSekmeleri";
+import { MobilAltSekmeler } from "@/components/MobilAltSekmeler";
 import { useAuthStore } from "@/store/authStore";
 import { resendEmailVerification } from "@/api/auth";
 import { toast } from "@/store/toastStore";
@@ -62,6 +63,13 @@ interface DashboardShellProps {
    * nöbetçisi `__guards__/panelGenisligi.test.ts`.
    */
   genislik?: PanelGenisligi;
+  /** Telefonda (yalnız `<md`) en üstte duran içerik — bkz. `PublicNavbar`. */
+  mobilUst?: ReactNode;
+  /**
+   * Telefonda logo ve hesap ikonlarını üst bardan kaldırır. Yalnız kendi
+   * gezinmesini taşıyan (geri düğmesi + alt sekme çubuğu) yüzeyler açar.
+   */
+  mobilSade?: boolean;
 }
 
 export type PanelGenisligi = "dar" | "orta";
@@ -79,6 +87,8 @@ export function DashboardShell({
   flush = false,
   center,
   bottom,
+  mobilUst,
+  mobilSade = false,
   sekmeler,
   genislik,
 }: DashboardShellProps) {
@@ -159,7 +169,15 @@ export function DashboardShell({
       {/* Başlık + şerit TEK yapışkan yığın: şerit akışta kalsaydı kaydırınca
           gider, yanındaki yapışkan kartı da peşinden sürüklerdi. */}
       <div ref={yiginRef} className="sticky top-0 z-40">
-        <DashboardHeader navItems={menuOgeleri} transparent center={center} bottom={bottom} expanded />
+        <DashboardHeader
+          navItems={menuOgeleri}
+          transparent
+          center={center}
+          bottom={bottom}
+          mobilUst={mobilUst}
+          mobilSade={mobilSade}
+          expanded
+        />
 
         {/* Şerit yapışkan yığının İÇİNDE: akışta kalsaydı kaydırınca gider,
             sayfa değiştikçe sekmeler kaybolurdu. Yığının yüksekliği zaten
@@ -233,6 +251,9 @@ export function DashboardShell({
           children
         )}
       </main>
+      {/* Yalnız CLIENT ve TUTOR'da çizilir; panel rolleri (ADMIN, operatör,
+          kurye) bileşenin kendi içinde elenir — bkz. tasarım dili §4.3. */}
+      <MobilAltSekmeler />
     </div>
   );
 }

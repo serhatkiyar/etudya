@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   limitForPage,
   nextPageSearch,
@@ -23,13 +23,16 @@ import { EGITMEN_ARAMA, egitmenIstegi } from "@/lib/aramaUrl";
 import { filtreliMi } from "@/lib/urlSemasi";
 import { EgitmenFiltreModali } from "@/components/EgitmenFiltreModali";
 import { useKonumStore } from "@/store/konumStore";
+import { useMobil } from "@/hooks/useMedyaSorgusu";
+import { AramaMobilBaslik, type FiltreCipi } from "@/components/AramaMobilBaslik";
+import { yerEtiketi } from "@/lib/yerArama";
 
 /* ─── options ─────────────────────────────────────────── */
 
-const SORT_OPTIONS: { value: TutorSort; label: string }[] = [
-  { value: TutorSort.RELEVANCE, label: "Sıralama: Önerilen" },
-  { value: TutorSort.RATING_DESC, label: "Sıralama: En Yüksek Puan" },
-  { value: TutorSort.PRICE_ASC, label: "Sıralama: En Düşük Fiyat" },
+const SORT_OPTIONS: { value: TutorSort; label: string; kisa: string }[] = [
+  { value: TutorSort.RELEVANCE, label: "Sıralama: Önerilen", kisa: "Önerilen" },
+  { value: TutorSort.RATING_DESC, label: "Sıralama: En Yüksek Puan", kisa: "En yüksek puan" },
+  { value: TutorSort.PRICE_ASC, label: "Sıralama: En Düşük Fiyat", kisa: "En düşük fiyat" },
 ];
 
 /* ─── icon helpers ─────────────────────────────────────── */
@@ -83,6 +86,8 @@ export default function PublicMarketplace() {
   // Daralmış arama pill'ine tıklayınca geniş navbar'ı (kategoriler + büyük
   // arama) yerinde açar — ana sayfadaki davranışın aynısı.
   const [searchOpen, setSearchOpen] = useState(false);
+  const mobil = useMobil();
+  const navigate = useNavigate();
 
   // Serbest metin YEREL: her tuş vuruşunda adres yazmak geçmişi kirletir.
   const [q, setQ] = useState(degerler.q);
@@ -270,8 +275,95 @@ export default function PublicMarketplace() {
 
   const navBottom = searchOpen ? bigSearchRow : filterBar;
 
+  /* ── TELEFON: geri · hap · filtre, altında yatay filtre şeridi ──
+     Kullanıcı kararı (9 Eyl 2026), referans Airbnb arama ekranı. Burada
+     eskiden ana sayfanın kabuğu vardı: logo, "Ders Ver", "Giriş Yap",
+     kategori şeridi ve ayrı bir "Filtreler" düğmesi. Sonuç ekranında gereken
+     üç şey var — nereden geldiğin, ne aradığın, nasıl daraltacağın.
+
+     Görünüm `Marketplace` (oturumlu) ile ORTAK bileşenden gelir; durum
+     değil — iki sayfanın filtre modeli farklıdır. */
+  const mobilAramaOzeti = [
+    yer
+      ? yerEtiketi(yer)
+      : district.length === 1
+        ? district[0]
+        : district.length
+          ? `${district.length} ilçe`
+          : null,
+    sekil === TeachingMode.ONLINE
+      ? "Uzaktan"
+      : sekil === TeachingMode.IN_PERSON
+        ? "Yüz yüze"
+        : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  /* Çipler UYDURMA DEĞİL: hepsi zaten adreste yaşayan ve arama isteğine giden
+     filtrelerdir. Ders şekli TEK seçimdir — aynı çipe tekrar dokunmak filtreyi
+     kaldırır; iki çip birden seçili görünseydi kullanıcıya olmayan bir
+     kombinasyon vaat edilirdi. */
+  const setSekil = (v: DersSekli) => ayarla({ sekil: v ? [v] : [] });
+  const mobilCipler: FiltreCipi[] = [
+    {
+      id: "uzaktan",
+      etiket: "Uzaktan",
+      aktif: sekil === TeachingMode.ONLINE,
+      onClick: () =>
+        setSekil(sekil === TeachingMode.ONLINE ? "" : TeachingMode.ONLINE),
+    },
+    {
+      id: "yuzyuze",
+      etiket: "Yüz yüze",
+      aktif: sekil === TeachingMode.IN_PERSON,
+      onClick: () =>
+        setSekil(sekil === TeachingMode.IN_PERSON ? "" : TeachingMode.IN_PERSON),
+    },
+    ...(exam
+      ? [{ id: "exam", etiket: `${exam} ✕`, aktif: true, onClick: () => setExam("") }]
+      : []),
+    ...subjects.map((s) => ({
+      id: `subject-${s}`,
+      etiket: `${s} ✕`,
+      aktif: true,
+      onClick: () => removeSubject(s),
+    })),
+  ];
+
+  const mobilUst = mobil ? (
+    <AramaMobilBaslik
+      baslik={
+        q ||
+        (subjects.length === 1
+          ? subjects[0]
+          : subjects.length
+            ? `${subjects.length} ders`
+            : "Eğitmen ara")
+      }
+      ozet={mobilAramaOzeti || "Tüm Adana"}
+      onHap={() => setSearchOpen(true)}
+      onGeri={() => navigate(-1)}
+      onFiltre={() => setShowFilters(true)}
+      filtreAktif={hasActiveFilters}
+      siralama={{
+        deger: sort,
+        secenekler: SORT_OPTIONS.map((o) => ({ value: o.value, kisa: o.kisa })),
+        onChange: (v) => setSort(v as TutorSort),
+        varsayilan: TutorSort.RELEVANCE,
+      }}
+      cipler={mobilCipler}
+      filtreIkonu={<FilterIconSvg />}
+    />
+  ) : undefined;
+
   return (
-    <PublicShell center={navCenter} bottom={navBottom}>
+    <PublicShell
+      center={mobil ? undefined : navCenter}
+      bottom={mobil ? undefined : navBottom}
+      mobilUst={mobilUst}
+      mobilSade={mobil}
+    >
       <Seo title={seoTitle} description={seoDesc} canonicalPath="/egitmenler" />
       {/* Geniş arama açıkken sayfayı hafifçe karart; tıklayınca kapat. */}
       {searchOpen && (

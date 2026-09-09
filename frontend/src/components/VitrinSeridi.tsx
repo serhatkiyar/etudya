@@ -21,8 +21,15 @@ import type { LibrarySearchParams } from "@/api/libraries";
 import type { TutorSearchParams } from "@/api/tutors";
 import type { TutorSearchOut } from "@/types";
 
+/**
+ * TELEFONDA ölçü Airbnb'nin kendi ölçüsüdür (referans ekrandan ölçüldü: 24px
+ * kenar boşluğu, ~165px kart, 12px boşluk, ~12px "peek"). Sabit `190px`
+ * kalsaydı 390px'te ikinci kart 34px dışarıda kalıyor ve fiyat satırı yarıda
+ * kesiliyordu; oran ise 360-414 bandının tamamında iki kart + peek verir.
+ * `md:` ve üstü DEĞİŞMEDİ.
+ */
 const VITRIN_KART =
-  "shrink-0 w-[190px] md:w-[calc((100%-40px)/3)] lg:w-[calc((100%-60px)/4)] xl:w-[calc((100%-80px)/5)]";
+  "shrink-0 snap-start w-[calc((100%-12px)/2)] md:w-[calc((100%-40px)/3)] lg:w-[calc((100%-60px)/4)] xl:w-[calc((100%-80px)/5)]";
 
 function RowHeader({ heading, href }: { heading: string; href: string }) {
   // Airbnb deseni (29 Ağu): sağdaki "Tümü →" metni yerine başlığın hemen
@@ -44,11 +51,13 @@ function RowHeader({ heading, href }: { heading: string; href: string }) {
 
 function RowSkeleton() {
   return (
-    <div className="flex gap-5 overflow-hidden">
+    <div className="flex gap-3 overflow-hidden md:gap-5">
       {Array.from({ length: 7 }).map((_, i) => (
         <div
           key={i}
-          className="h-60 w-[175px] shrink-0 animate-pulse rounded-2xl bg-slate-100 "
+          // Genişlik gerçek kartla AYNI kaynaktan: 175px sabitken yükleme
+          // bitince satır 15px yana kayıyordu (CLS).
+          className={`${VITRIN_KART} h-60 animate-pulse rounded-2xl bg-slate-100`}
         />
       ))}
     </div>
@@ -61,9 +70,9 @@ export function FeaturedTutorRow() {
   if (tutors.length === 0) return null;
 
   return (
-    <section aria-label="Reklam" className="mx-auto max-w-[1216px] px-6">
+    <section aria-label="Reklam" className="mx-auto w-full max-w-[1216px] px-4 md:px-6">
       <HScroll
-        className="gap-5 pb-2"
+        className="snap-x snap-mandatory gap-3 pb-2 md:snap-none md:gap-5"
         etiket="Reklam"
         baslik={
           <div className="flex min-w-0 flex-1 items-baseline justify-between gap-3">
@@ -108,7 +117,7 @@ export function TutorRow({
   });
 
   return (
-    <section className="mx-auto max-w-[1216px] px-6">
+    <section className="mx-auto w-full max-w-[1216px] px-4 md:px-6">
       {isLoading ? (
         <>
           <div className="mb-4">
@@ -118,7 +127,7 @@ export function TutorRow({
         </>
       ) : (
         <HScroll
-          className="gap-5 pb-2"
+          className="snap-x snap-mandatory gap-3 pb-2 md:snap-none md:gap-5"
           etiket={heading}
           baslik={<RowHeader heading={heading} href={href} />}
         >
@@ -149,7 +158,7 @@ export function LibraryRow({
   });
 
   return (
-    <section className="mx-auto max-w-[1216px] px-6">
+    <section className="mx-auto w-full max-w-[1216px] px-4 md:px-6">
       {isLoading ? (
         <>
           <div className="mb-4">
@@ -159,7 +168,7 @@ export function LibraryRow({
         </>
       ) : (
         <HScroll
-          className="gap-5 pb-2"
+          className="snap-x snap-mandatory gap-3 pb-2 md:snap-none md:gap-5"
           etiket={heading}
           baslik={<RowHeader heading={heading} href={href} />}
         >
