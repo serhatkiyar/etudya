@@ -87,6 +87,15 @@ const GoogleDonus = lazy(() => import("@/pages/GoogleDonus"));
 const HesapSilmeOnayi = lazy(() => import("@/pages/HesapSilmeOnayi"));
 const AdminLayout = lazy(() => import("@/components/admin/layout/AdminLayout"));
 const PanelShell = lazy(() => import("@/panel/layout/PanelShell").then((m) => ({ default: m.PanelShell })));
+const GostergePaneli = lazy(() =>
+  import("@/panel/pages/gosterge/GostergePaneli").then((m) => ({ default: m.GostergePaneli })),
+);
+const StokSayimiListesi = lazy(() =>
+  import("@/panel/pages/urunler/StokSayimiListesi").then((m) => ({ default: m.StokSayimiListesi })),
+);
+const StokSayimiDetayi = lazy(() =>
+  import("@/panel/pages/urunler/StokSayimiDetayi").then((m) => ({ default: m.StokSayimiDetayi })),
+);
 const UrunListesi = lazy(() =>
   import("@/panel/pages/urunler/UrunListesi").then((m) => ({ default: m.UrunListesi })),
 );
@@ -680,9 +689,11 @@ function App() {
               <Route path="duyuru-seridi" element={<Navigate replace to={ROUTES.adminStoreProducts} />} />
             </Route>
             <Route path={PATHS.adminNew} element={<PanelShell />}>
-              <Route index element={<div>Panel kuruldu.</div>} />
+              <Route index element={<GostergePaneli />} />
               <Route path="urunler" element={<UrunListesi />} />
               <Route path="urunler/yeni" element={<UrunFormu />} />
+              <Route path="urunler/stok-sayimi" element={<StokSayimiListesi />} />
+              <Route path="urunler/stok-sayimi/:id" element={<StokSayimiDetayi />} />
               <Route path="urunler/:id" element={<UrunFormu />} />
               <Route path="siparisler" element={<SiparisListesi />} />
               <Route path="musteriler" element={<MusteriListesi />} />

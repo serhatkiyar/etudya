@@ -372,6 +372,9 @@ export const OLCUM_TABANI = [
   // `musteriListesiRota.test.ts`) kapsam dışıdır — walk ile aynı gerekçe
   // (fixture'lardaki ham etiketler borç değildir).
   "src/panel/pages/musteriler/MusteriListesi.tsx",
+  // Gösterge paneli (`/yonetim-yeni` iniş sayfası): saf AntD (Select, Tag,
+  // Link) — ham `<button>`/`<input>` yok, pencere durumu yok.
+  "src/panel/pages/gosterge/GostergePaneli.tsx",
   // Siparişler modülünün ilk ekranı (commit `06ab4d2`). Test dosyaları
   // (`siparisListesi.test.tsx`, `siparisListesiRota.test.ts`) kapsam dışıdır
   // — walk ile aynı gerekçe (fixture'lardaki ham etiketler borç değildir).
@@ -394,6 +397,13 @@ export const OLCUM_TABANI = [
   // kırılırdı. Saf AntD + bir tek `hidden` dosya girdisi (`aria-label`lı,
   // dolayısıyla `olcumDisiKontrol`) — dört metriğe katkısı sıfır.
   "src/panel/pages/urunler/UrunAracCubugu.tsx",
+  // Stok sayımı listesi ve yeni sayım çekmecesi: saf AntD, pencere durumu
+  // çekmece dosyasında prop olarak gelir.
+  "src/panel/pages/urunler/StokSayimiListesi.tsx",
+  "src/panel/pages/urunler/StokSayimiDetayi.tsx",
+  "src/panel/pages/urunler/StokSayimiPencereleri.tsx",
+  "src/panel/pages/urunler/UrunSecici.tsx",
+  "src/panel/pages/urunler/YeniSayimCekmecesi.tsx",
 ];
 
 /**
