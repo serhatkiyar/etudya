@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { Button } from "antd";
+import { Button, Dropdown } from "antd";
 import type { TableProps } from "antd";
-import { PlusOutlined } from "@ant-design/icons";
+import { PlusOutlined, MoreOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import { ListePage } from "@/panel/components/ListePage";
 import { TipSecimi } from "@/panel/components/TipSecimi";
@@ -39,23 +39,64 @@ export function UrunListesi() {
   // durumda toplamı göstermemeli — bkz. store.ts listProductsAdmin notu.
   const toplam = data && data.total >= 0 ? data.total : undefined;
 
+  // AntD `Table`, `ListePage` içinde sarmalı; satır tıklaması için `onRow`
+  // orada açılmıyor (15 modülü etkileyen prop sözleşmesi değişikliği olurdu).
+  // Bunun yerine her veri hücresine `onCell` ile aynı tıklamayı veriyoruz.
+  // Satır menüsü düğmesi kendi tıklamasında olayı durdurur, böylece satır
+  // gezinmesi tetiklenmez. Yardımcılar `useMemo` İÇİNDE tanımlı — dışarıda
+  // olsalardı her render'da yeni referans üretip bağımlılık kuralını
+  // susturmayı gerektiriyordu.
   const kolonlar: TableProps<ProductSearchOut>["columns"] = useMemo(
-    () => [
-      { title: "Ürün", dataIndex: "title", key: "title" },
+    () => {
+    const duzenlemeyeGit = (kayit: ProductSearchOut) =>
+      navigate(ROUTES.adminNewProductEdit(kayit.id));
+    const satirTiklama = (kayit: ProductSearchOut) => ({
+      onClick: () => duzenlemeyeGit(kayit),
+      style: { cursor: "pointer" },
+    });
+    return [
+      { title: "Ürün", dataIndex: "title", key: "title", onCell: satirTiklama },
       {
         title: "Satış Fiyatı",
         dataIndex: "price",
         key: "price",
         render: (v: string | number) => formatTL(v),
+        onCell: satirTiklama,
       },
       {
         title: "Envanter",
         dataIndex: "stock",
         key: "stock",
         render: (v?: number | null) => (v == null ? "—" : `${v} adet`),
+        onCell: satirTiklama,
       },
-    ],
-    [],
+      {
+        title: "",
+        key: "aksiyonlar",
+        width: 48,
+        render: (_, kayit) => (
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              items: [{ key: "duzenle", label: "Düzenle" }],
+              onClick: ({ domEvent }) => {
+                domEvent.stopPropagation();
+                duzenlemeyeGit(kayit);
+              },
+            }}
+          >
+            <Button
+              type="text"
+              icon={<MoreOutlined />}
+              aria-label="satır aksiyonları"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </Dropdown>
+        ),
+      },
+    ];
+    },
+    [navigate],
   );
 
   return (

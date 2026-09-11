@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -20,6 +20,12 @@ const createVariantGroup = vi.fn();
 // gövdesi, barkod doğrulaması) `varyant.test.tsx`te.
 const previewVariantMatrix = vi.fn();
 const createVariantMatrix = vi.fn();
+// Madde 1 (kritik): Kategori seçici `useCategories()` → `fetchCategories`
+// tüketir. Varsayılan tek leaf kategori — "kategori yok" durumunu ayrıca
+// sınayan testler kendi `mockResolvedValueOnce([])`unu koyar.
+const fetchCategories = vi.fn().mockResolvedValue([
+  { id: 1, slug: "kirtasiye", name: "Kırtasiye", parent_id: null, sort_order: 0, is_active: true },
+]);
 vi.mock("@/api/store", () => ({
   createProduct: (...a: unknown[]) => createProduct(...a),
   updateProduct: (...a: unknown[]) => updateProduct(...a),
@@ -29,6 +35,7 @@ vi.mock("@/api/store", () => ({
   createVariantGroup: (...a: unknown[]) => createVariantGroup(...a),
   previewVariantMatrix: (...a: unknown[]) => previewVariantMatrix(...a),
   createVariantMatrix: (...a: unknown[]) => createVariantMatrix(...a),
+  fetchCategories: (...a: unknown[]) => fetchCategories(...a),
 }));
 
 afterEach(() => {
@@ -104,6 +111,25 @@ function kurDuzenleme(id: number | string = 9) {
   );
 }
 
+/**
+ * AntD Form alanına TEK olayla değer yazar.
+ *
+ * `userEvent.type` karakter karakter yazar; her tuş bir React render + AntD
+ * Form doğrulaması tetikler. Bu dosyanın ağır testleri (13 haneli barkod, üç
+ * zorunlu alan, ardından Select tıklamaları) bu yüzden ölçülmüş 9000 ms
+ * bütçesini YÜK ALTINDA aşıyordu: tek başına koşulunca geçiyor, tam suite'te
+ * düşüyordu. `vitest.config.ts`'teki politika açık — "Bir test bu bütçeye
+ * sığmıyorsa çözüm bütçeyi büyütmek değil, testi incelemektir." Depodaki
+ * emsal: `components/admin/inventory/DamageDialog.test.tsx`.
+ *
+ * Tuş tuş yazmak sınanan bir davranış DEĞİL; sınanan şey alanın değerinin
+ * gövdeye doğru gitmesi. Tuş davranışının kendisi önemli olan yerlerde
+ * (klavyeyle seçim, canlı zorunluluk tepkisi) `userEvent` KORUNDU.
+ */
+function yaz(alan: HTMLElement, deger: string) {
+  fireEvent.change(alan, { target: { value: deger } });
+}
+
 describe("UrunFormu", () => {
   it("zorunlu alanlar boşken kaydetmez", async () => {
     kur();
@@ -115,15 +141,143 @@ describe("UrunFormu", () => {
   // (`ProductCreate.tax_rate`) KDV oranının sunucuda varsayılanı YOK ve
   // formda da sessizce doldurulmuyor (eski panelle aynı kural) — bu yüzden
   // üçüncü alan da girilmeden istek atılmıyor.
+  //
+  // `tax_rate` bir STRING olarak gider ("0.2000") — `lib/tax.ts::yuzdedenOran`
+  // sabit 4 ondalıklı bir dize üretir (Madde 3); eski kod `d.tax_rate_yuzde /
+  // 100` ile kayan nokta SAYISI üretiyordu.
   it("ad, fiyat ve KDV oranı girilince createProduct çağrılır", async () => {
     kur();
-    await userEvent.type(screen.getByLabelText("Ürün Adı"), "Deneme Kalem Seti");
-    await userEvent.type(screen.getByLabelText("Satış Fiyatı"), "120");
-    await userEvent.type(screen.getByLabelText("KDV Oranı (%)"), "20");
+    yaz(screen.getByLabelText("Ürün Adı"), "Deneme Kalem Seti");
+    yaz(screen.getByLabelText("Satış Fiyatı"), "120");
+    yaz(screen.getByLabelText("KDV Oranı (%)"), "20");
     await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
     expect(createProduct).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Deneme Kalem Seti", price: 120, tax_rate: 0.2 }),
+      expect.objectContaining({ title: "Deneme Kalem Seti", price: 120, tax_rate: "0.2000" }),
     );
+  });
+
+  // Madde 1 (kritik): Durum + Kategori formda yoksa panelde yaratılan ürün
+  // hiçbir zaman yayına alınamıyordu (`status` varsayılanı sunucuda DRAFT).
+  describe("durum ve kategori", () => {
+    it("Durum ve Kategori alanları formda görünür", () => {
+      kur();
+      expect(screen.getByLabelText("Durum")).toBeInTheDocument();
+      expect(screen.getByLabelText("Kategori")).toBeInTheDocument();
+    });
+
+    it("durum seçilmezse gövde varsayılan olarak DRAFT taşır", async () => {
+      kur();
+      yaz(screen.getByLabelText("Ürün Adı"), "Taslak Ürün");
+      yaz(screen.getByLabelText("Satış Fiyatı"), "80");
+      yaz(screen.getByLabelText("KDV Oranı (%)"), "18");
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+      await waitFor(() => expect(createProduct).toHaveBeenCalled());
+      expect(createProduct.mock.calls[0][0]).toMatchObject({ status: "DRAFT" });
+    });
+
+    it("durum ACTIVE seçilip kategori seçilmezse kaydedilemez (backend kuralının istemci aynası)", async () => {
+      kur();
+      yaz(screen.getByLabelText("Ürün Adı"), "Yeni Ürün");
+      yaz(screen.getByLabelText("Satış Fiyatı"), "100");
+      yaz(screen.getByLabelText("KDV Oranı (%)"), "20");
+
+      await userEvent.click(screen.getByLabelText("Durum"));
+      await userEvent.click(await screen.findByTitle("Yayında"));
+
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+      expect(await screen.findByText("Aktif ürün için kategori zorunludur.")).toBeInTheDocument();
+      expect(createProduct).not.toHaveBeenCalled();
+    });
+
+    it("durum ACTIVE ve kategori seçilince gövde status ve category_id taşır", async () => {
+      kur();
+      yaz(screen.getByLabelText("Ürün Adı"), "Yeni Ürün");
+      yaz(screen.getByLabelText("Satış Fiyatı"), "100");
+      yaz(screen.getByLabelText("KDV Oranı (%)"), "20");
+
+      await userEvent.click(screen.getByLabelText("Durum"));
+      await userEvent.click(await screen.findByTitle("Yayında"));
+      await userEvent.click(screen.getByLabelText("Kategori"));
+      await userEvent.click(await screen.findByTitle("Kırtasiye"));
+
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+      await waitFor(() => expect(createProduct).toHaveBeenCalled());
+      expect(createProduct.mock.calls[0][0]).toMatchObject({ status: "ACTIVE", category_id: 1 });
+    });
+
+    it("düzenlemede dokunulmayan durum ve kategori mevcut değeriyle gövdeye gider", async () => {
+      fetchProductAdmin.mockResolvedValueOnce({ ...DUZENLENECEK_URUN, status: "HIDDEN", category_id: 1 });
+      kurDuzenleme();
+      await screen.findByDisplayValue("Kırmızı Defter");
+
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+      await waitFor(() => expect(updateProduct).toHaveBeenCalled());
+      expect(updateProduct.mock.calls[0][1]).toMatchObject({ status: "HIDDEN", category_id: 1 });
+    });
+  });
+
+  // Madde 2 (önemli): boş bırakılan "Eski Fiyat" sessizce DB'de kalıyordu
+  // (`undefined` → JSON'dan düşer → backend `exclude_unset` eski değeri korur).
+  describe("eski fiyat (compare_at_price)", () => {
+    it("dolu eski fiyat silinip kaydedilince gövde compare_at_price: null taşır", async () => {
+      fetchProductAdmin.mockResolvedValueOnce({ ...DUZENLENECEK_URUN, compare_at_price: "60.00" });
+      kurDuzenleme();
+      await screen.findByDisplayValue("Kırmızı Defter");
+
+      const eskiFiyatAlani = screen.getByLabelText("Eski Fiyat");
+      expect(eskiFiyatAlani).toHaveValue("60");
+      await userEvent.clear(eskiFiyatAlani);
+
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+      await waitFor(() => expect(updateProduct).toHaveBeenCalled());
+      expect(updateProduct.mock.calls[0][1]).toMatchObject({ compare_at_price: null });
+    });
+
+    it("eski fiyat satış fiyatından küçük ya da eşitse kaydedilemez", async () => {
+      kur();
+      yaz(screen.getByLabelText("Ürün Adı"), "Test Ürün");
+      yaz(screen.getByLabelText("Satış Fiyatı"), "100");
+      yaz(screen.getByLabelText("Eski Fiyat"), "80");
+      yaz(screen.getByLabelText("KDV Oranı (%)"), "20");
+
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+      expect(
+        await screen.findByText("Eski fiyat satış fiyatından büyük olmalı."),
+      ).toBeInTheDocument();
+      expect(createProduct).not.toHaveBeenCalled();
+    });
+  });
+
+  // Madde 3 (önemli): `lib/tax.ts` atlanmış — yüklerken kayan nokta artığı.
+  describe("KDV oranı dönüşümü (lib/tax.ts)", () => {
+    it("%7'lik oran forma artıksız (\"7\") yüklenir", async () => {
+      fetchProductAdmin.mockResolvedValueOnce({ ...DUZENLENECEK_URUN, tax_rate: "0.0700" });
+      kurDuzenleme();
+      await screen.findByDisplayValue("Kırmızı Defter");
+      expect(screen.getByLabelText("KDV Oranı (%)")).toHaveValue("7");
+    });
+  });
+
+  // Madde 4 (önemli): `lib/errors.ts::getErrorDetail` atlanmış — sunucunun
+  // anlamlı mesajı jenerik "Ürün kaydedilemedi." ile eziliyordu.
+  it("sunucunun anlamlı hata mesajı jenerik metin yerine gösterilir", async () => {
+    fetchProductAdmin.mockResolvedValueOnce(DUZENLENECEK_URUN);
+    updateProduct.mockRejectedValueOnce({
+      response: { data: { detail: "İndirimli fiyat eski fiyattan küçük olmalı" } },
+    });
+    kurDuzenleme();
+    await screen.findByDisplayValue("Kırmızı Defter");
+
+    await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+    expect(
+      await screen.findByText("İndirimli fiyat eski fiyattan küçük olmalı"),
+    ).toBeInTheDocument();
   });
 
   it("?tip=varyantli ile açılınca varyant sekmesi görünür", () => {
@@ -173,7 +327,7 @@ describe("UrunFormu", () => {
       await userEvent.click(screen.getByRole("tab", { name: "Envanter" }));
       const stokAlani = screen.getByLabelText("Stok");
       await userEvent.clear(stokAlani);
-      await userEvent.type(stokAlani, "20");
+      yaz(stokAlani, "20");
 
       await userEvent.click(screen.getByLabelText("Stok Gerekçesi"));
       await userEvent.click(await screen.findByTitle("Sayım farkı"));
@@ -208,7 +362,7 @@ describe("UrunFormu", () => {
       await userEvent.click(screen.getByRole("tab", { name: "Envanter" }));
       const stokAlani = screen.getByLabelText("Stok");
       await userEvent.clear(stokAlani);
-      await userEvent.type(stokAlani, "20");
+      yaz(stokAlani, "20");
 
       await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
 
@@ -245,6 +399,37 @@ describe("UrunFormu", () => {
           option1_value: null,
           option2_value: null,
           barcode: null,
+        });
+      });
+
+      it("grup temizlendikten SONRA yazılan yeni barkod gövdede korunur", async () => {
+        // Bulgu: `barcode` açık satırı spread'den ÖNCE yazıldığı için,
+        // `varyantUyelikGovdesi` çıkış dalındaki `barcode: null` onu eziyordu;
+        // kullanıcı grubu temizleyip yeni bir barkod yazsa bile değeri
+        // sessizce siliniyordu. Gövde ALANIN GERÇEK DEĞERİNİ taşımalı.
+        listVariantGroups.mockResolvedValueOnce([
+          { id: 1, title: "Defter Rengi", option1_name: "Renk", option2_name: null, member_count: 3 },
+        ]);
+        fetchProductAdmin.mockResolvedValueOnce(DUZENLENECEK_URUN_VARYANTLI);
+        const { container } = kurDuzenleme();
+        await screen.findByDisplayValue("Kırmızı Defter");
+
+        await userEvent.click(screen.getByRole("tab", { name: "Varyantlar" }));
+        await screen.findByLabelText("Varyant Grubu");
+
+        await userEvent.click(container.querySelector(".ant-select-clear") as Element);
+
+        // Grup gittikten sonra kullanıcı barkodu yeniden yazıyor.
+        const barkodAlani = screen.getByLabelText("Barkod");
+        await userEvent.clear(barkodAlani);
+        yaz(barkodAlani, "99998888");
+
+        await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+        await waitFor(() => expect(updateProduct).toHaveBeenCalled());
+        expect(updateProduct.mock.calls[0][1]).toMatchObject({
+          variant_group_id: null,
+          barcode: "99998888",
         });
       });
 
@@ -294,14 +479,14 @@ describe("UrunFormu", () => {
         { id: 1, title: "Kalem Rengi", option1_name: "Renk", option2_name: null, member_count: 1 },
       ]);
       kur("/yonetim-yeni/urunler/yeni?tip=varyantli");
-      await userEvent.type(screen.getByLabelText("Ürün Adı"), "Fosforlu Kalem");
-      await userEvent.type(screen.getByLabelText("Satış Fiyatı"), "50");
-      await userEvent.type(screen.getByLabelText("KDV Oranı (%)"), "20");
+      yaz(screen.getByLabelText("Ürün Adı"), "Fosforlu Kalem");
+      yaz(screen.getByLabelText("Satış Fiyatı"), "50");
+      yaz(screen.getByLabelText("KDV Oranı (%)"), "20");
 
       await userEvent.click(screen.getByRole("tab", { name: "Varyantlar" }));
       await userEvent.click(await screen.findByLabelText("Varyant Grubu"));
       await userEvent.click(await screen.findByTitle("Kalem Rengi (Renk)"));
-      await userEvent.type(await screen.findByLabelText("Renk"), "Sarı");
+      yaz(await screen.findByLabelText("Renk"), "Sarı");
       // Barkod BİLEREK boş bırakılıyor.
 
       await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
@@ -314,9 +499,9 @@ describe("UrunFormu", () => {
 
     it("gruba bağlı olmayan (basit) üründe barkod zorunlu değildir", async () => {
       kur();
-      await userEvent.type(screen.getByLabelText("Ürün Adı"), "Defter");
-      await userEvent.type(screen.getByLabelText("Satış Fiyatı"), "30");
-      await userEvent.type(screen.getByLabelText("KDV Oranı (%)"), "10");
+      yaz(screen.getByLabelText("Ürün Adı"), "Defter");
+      yaz(screen.getByLabelText("Satış Fiyatı"), "30");
+      yaz(screen.getByLabelText("KDV Oranı (%)"), "10");
 
       await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
 
@@ -329,16 +514,16 @@ describe("UrunFormu", () => {
         { id: 3, title: "Kalem Rengi", option1_name: "Renk", option2_name: "Beden", member_count: 0 },
       ]);
       kur("/yonetim-yeni/urunler/yeni?tip=varyantli");
-      await userEvent.type(screen.getByLabelText("Ürün Adı"), "Fosforlu Kalem Sarı L");
-      await userEvent.type(screen.getByLabelText("Satış Fiyatı"), "60");
-      await userEvent.type(screen.getByLabelText("KDV Oranı (%)"), "20");
+      yaz(screen.getByLabelText("Ürün Adı"), "Fosforlu Kalem Sarı L");
+      yaz(screen.getByLabelText("Satış Fiyatı"), "60");
+      yaz(screen.getByLabelText("KDV Oranı (%)"), "20");
 
       await userEvent.click(screen.getByRole("tab", { name: "Varyantlar" }));
       await userEvent.click(await screen.findByLabelText("Varyant Grubu"));
       await userEvent.click(await screen.findByTitle("Kalem Rengi (Renk × Beden)"));
-      await userEvent.type(await screen.findByLabelText("Renk"), "Sarı");
-      await userEvent.type(screen.getByLabelText("Beden"), "L");
-      await userEvent.type(screen.getByLabelText("Barkod"), "8690000000029");
+      yaz(await screen.findByLabelText("Renk"), "Sarı");
+      yaz(screen.getByLabelText("Beden"), "L");
+      yaz(screen.getByLabelText("Barkod"), "8690000000029");
 
       await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
 
@@ -375,14 +560,14 @@ describe("UrunFormu", () => {
         { id: 1, title: "Kalem Rengi", option1_name: "Renk", option2_name: null, member_count: 1 },
       ]);
       const { container } = kur("/yonetim-yeni/urunler/yeni?tip=varyantli");
-      await userEvent.type(screen.getByLabelText("Ürün Adı"), "Fosforlu Kalem");
-      await userEvent.type(screen.getByLabelText("Satış Fiyatı"), "50");
-      await userEvent.type(screen.getByLabelText("KDV Oranı (%)"), "20");
+      yaz(screen.getByLabelText("Ürün Adı"), "Fosforlu Kalem");
+      yaz(screen.getByLabelText("Satış Fiyatı"), "50");
+      yaz(screen.getByLabelText("KDV Oranı (%)"), "20");
 
       await userEvent.click(screen.getByRole("tab", { name: "Varyantlar" }));
       await userEvent.click(await screen.findByLabelText("Varyant Grubu"));
       await userEvent.click(await screen.findByTitle("Kalem Rengi (Renk)"));
-      await userEvent.type(await screen.findByLabelText("Renk"), "Sarı");
+      yaz(await screen.findByLabelText("Renk"), "Sarı");
 
       await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
       expect(
@@ -405,12 +590,12 @@ describe("UrunFormu", () => {
     // barkod sunucudan jenerik 422/"Ürün kaydedilemedi." ile dönüyordu.
     it("çok kısa barkod istemcide reddedilir, istek atılmaz", async () => {
       kur();
-      await userEvent.type(screen.getByLabelText("Ürün Adı"), "Kısa Barkodlu Ürün");
-      await userEvent.type(screen.getByLabelText("Satış Fiyatı"), "40");
-      await userEvent.type(screen.getByLabelText("KDV Oranı (%)"), "10");
+      yaz(screen.getByLabelText("Ürün Adı"), "Kısa Barkodlu Ürün");
+      yaz(screen.getByLabelText("Satış Fiyatı"), "40");
+      yaz(screen.getByLabelText("KDV Oranı (%)"), "10");
 
       await userEvent.click(screen.getByRole("tab", { name: "Envanter" }));
-      await userEvent.type(screen.getByLabelText("Barkod"), "12");
+      yaz(screen.getByLabelText("Barkod"), "12");
 
       await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
 
