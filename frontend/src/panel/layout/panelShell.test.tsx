@@ -117,14 +117,13 @@ describe("PanelShell", () => {
     expect(screen.getByRole("button", { name: /menü/i })).toBeInTheDocument();
   });
 
-  it("her menü öğesi (kök ve alt) bir ikon taşır", () => {
-    function dogrula(items: typeof PANEL_MENU) {
-      for (const item of items) {
-        expect(item.icon, `"${item.label}" ikon taşımıyor`).toBeTruthy();
-        if (item.children) dogrula(item.children);
+  it("her KÖK menü öğesi bir ikon taşır, alt öğeler ikon taşımaz (referans §7 ikinci tur ölçüm)", () => {
+    for (const kok of PANEL_MENU) {
+      expect(kok.icon, `"${kok.label}" (kök) ikon taşımıyor`).toBeTruthy();
+      for (const alt of kok.children ?? []) {
+        expect(alt.icon, `"${alt.label}" (alt öğe) ikon taşımamalı`).toBeUndefined();
       }
     }
-    dogrula(PANEL_MENU);
   });
 
   it("masaüstünde menü öğeleri AntD ikonlarıyla render olur", () => {
@@ -184,6 +183,17 @@ describe("PanelShell", () => {
     );
     expect(container.querySelector(".ant-layout-sider")).not.toBeNull();
     expect(screen.queryByRole("button", { name: /menü/i })).not.toBeInTheDocument();
+  });
+
+  it("Sider genişliği ikas referansından ölçülen 224px'tir (docs/ikas-panel-referans.md §7)", () => {
+    setViewport(1280);
+    const { container } = render(
+      <MemoryRouter>
+        <PanelShell />
+      </MemoryRouter>,
+    );
+    const sider = container.querySelector(".ant-layout-sider") as HTMLElement | null;
+    expect(sider?.style.width).toBe("224px");
   });
 
   it("mobil menü düğmesi büyük dokunma hedefi boyutundadır", () => {
