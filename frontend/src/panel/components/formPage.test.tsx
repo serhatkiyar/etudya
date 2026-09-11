@@ -61,6 +61,56 @@ describe("FormPage", () => {
     expect(screen.queryByRole("tab", { name: "Temel Bilgi" })).not.toBeInTheDocument();
   });
 
+  it("hata doluyken Kaydet düğmesi gösterilmez (gösterilemeyen form kaydedilemez)", () => {
+    render(
+      <PanelProvider>
+        <FormPage
+          baslik="Basit Ürün Ekle"
+          geriTiklandi={() => {}}
+          kaydet={() => {}}
+          ikincilAksiyon={<button type="button">Sil</button>}
+          hata="Kayıt yüklenemedi"
+          hataAksiyon={<button type="button">Tekrar dene</button>}
+          bolumler={[{ anahtar: "temel", baslik: "Temel Bilgi", icerik: <div>temel alanlar</div> }]}
+        />
+      </PanelProvider>,
+    );
+    expect(screen.queryByRole("button", { name: "Kaydet" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sil" })).not.toBeInTheDocument();
+    // Geri düğmesi ve hata içindeki "Tekrar dene" hâlâ kullanılabilir olmalı.
+    expect(screen.getByRole("button", { name: "Geri" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tekrar dene" })).toBeInTheDocument();
+  });
+
+  it("hata varken duyuru rolü taşır", () => {
+    render(
+      <PanelProvider>
+        <FormPage
+          baslik="Basit Ürün Ekle"
+          geriTiklandi={() => {}}
+          kaydet={() => {}}
+          hata="Kayıt yüklenemedi"
+          bolumler={[{ anahtar: "temel", baslik: "Temel Bilgi", icerik: <div>temel alanlar</div> }]}
+        />
+      </PanelProvider>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Kayıt yüklenemedi");
+  });
+
+  it("geri düğmesi büyük dokunma hedefi boyutundadır", () => {
+    render(
+      <PanelProvider>
+        <FormPage
+          baslik="Basit Ürün Ekle"
+          geriTiklandi={() => {}}
+          kaydet={() => {}}
+          bolumler={[{ anahtar: "temel", baslik: "Temel Bilgi", icerik: <div>içerik</div> }]}
+        />
+      </PanelProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Geri" })).toHaveClass("ant-btn-lg");
+  });
+
   it("kaydediyorken kaydet düğmesi loading olur ve tekrar tıklanamaz", async () => {
     const kaydet = vi.fn();
     render(

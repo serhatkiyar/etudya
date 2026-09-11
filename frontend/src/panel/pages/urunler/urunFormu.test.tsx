@@ -1,0 +1,452 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { PanelProvider } from "@/panel/PanelProvider";
+import { UrunFormu } from "@/panel/pages/urunler/UrunFormu";
+import { PATHS } from "@/lib/routes";
+
+const createProduct = vi.fn().mockResolvedValue({ id: 7 });
+const updateProduct = vi.fn().mockResolvedValue({ id: 9 });
+const fetchProductAdmin = vi.fn();
+// Varyant grubu sözlüğü boş dizi ile YOKMUŞ gibi başlar; her test kendi
+// `mockResolvedValueOnce`'unu koyar (bkz. `vi.clearAllMocks` — implementasyon
+// KORUNUR, yalnız çağrı geçmişi silinir; bu yüzden varsayılan burada sabit).
+const fetchVariantConfig = vi.fn().mockResolvedValue({ axes: ["Renk", "Beden"], book_root_slugs: [] });
+const listVariantGroups = vi.fn().mockResolvedValue([]);
+const createVariantGroup = vi.fn();
+// Task 8b: toplu kardeş matrisi. Bu dosyanın testleri KAPIYI sınar (açılır
+// mı); matrisin kendi davranışı (`previewVariantMatrix`/`createVariantMatrix`
+// gövdesi, barkod doğrulaması) `varyant.test.tsx`te.
+const previewVariantMatrix = vi.fn();
+const createVariantMatrix = vi.fn();
+vi.mock("@/api/store", () => ({
+  createProduct: (...a: unknown[]) => createProduct(...a),
+  updateProduct: (...a: unknown[]) => updateProduct(...a),
+  fetchProductAdmin: (...a: unknown[]) => fetchProductAdmin(...a),
+  fetchVariantConfig: (...a: unknown[]) => fetchVariantConfig(...a),
+  listVariantGroups: (...a: unknown[]) => listVariantGroups(...a),
+  createVariantGroup: (...a: unknown[]) => createVariantGroup(...a),
+  previewVariantMatrix: (...a: unknown[]) => previewVariantMatrix(...a),
+  createVariantMatrix: (...a: unknown[]) => createVariantMatrix(...a),
+}));
+
+afterEach(() => {
+  // Her testte YENİ bir `render()` ile YENİ bir `UrunFormu` örneği kuruluyor
+  // (kendi `Form` instance'ıyla); ama mock çağrı geçmişi paylaşılan modül
+  // seviyesindeki spy'larda birikir — sıradaki testin `mock.calls[0]`
+  // okuması bir önceki testin isteğini görmesin diye temizlenir. Varsayılan
+  // `mockResolvedValue` implementasyonları KORUNUR (`clearAllMocks` yalnız
+  // çağrı geçmişini siler, implementasyonu değil).
+  vi.clearAllMocks();
+});
+
+const DUZENLENECEK_URUN = {
+  id: 9,
+  title: "Kırmızı Defter",
+  kind: "PHYSICAL",
+  price: "45.50",
+  compare_at_price: null,
+  tax_rate: "0.20",
+  stock: 12,
+  barcode: "8690000000012",
+  variants: null,
+};
+
+const DUZENLENECEK_URUN_VARYANTLI = {
+  ...DUZENLENECEK_URUN,
+  variant_group_id: 1,
+  option1_value: "Kırmızı",
+  option2_value: null,
+  variants: {
+    group_id: 1,
+    title: "Defter Rengi",
+    option1_name: "Renk",
+    option2_name: null,
+    members: [],
+  },
+};
+
+// `MemoryRouter` doğrudan `UrunFormu`yu sarıyor (aradaki `<Routes>` YOK) —
+// bu yüzden `useParams()` hep boş döner (id yok, hep YENİ kayıt akışı);
+// `useSearchParams` ise Route eşleşmesine ihtiyaç duymaz, `?tip` bu yolla
+// okunur.
+function kur(baslangicYolu = "/yonetim-yeni/urunler/yeni") {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <PanelProvider>
+        <MemoryRouter initialEntries={[baslangicYolu]}>
+          <UrunFormu />
+        </MemoryRouter>
+      </PanelProvider>
+    </QueryClientProvider>,
+  );
+}
+
+// Düzenleme akışı `useParams()`e ihtiyaç duyar; bunun için gerçek bir
+// `<Route path=":id">` eşleşmesi kurulur.
+function kurDuzenleme(id: number | string = 9) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <PanelProvider>
+        <MemoryRouter initialEntries={[`/yonetim-yeni/urunler/${id}`]}>
+          <Routes>
+            <Route path={PATHS.adminNewProductEdit} element={<UrunFormu />} />
+            {/* Kayıt sonrası `navigate(ROUTES.adminNewProducts)` gerçekleşir —
+                eşleşen bir rota olmadan RR konsola uyarı basar. */}
+            <Route path={PATHS.adminNewProducts} element={<div>Ürünler</div>} />
+          </Routes>
+        </MemoryRouter>
+      </PanelProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe("UrunFormu", () => {
+  it("zorunlu alanlar boşken kaydetmez", async () => {
+    kur();
+    await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    expect(createProduct).not.toHaveBeenCalled();
+  });
+
+  // Not: brief yalnız "ad ve fiyat" varsayıyordu; gerçek sözleşmede
+  // (`ProductCreate.tax_rate`) KDV oranının sunucuda varsayılanı YOK ve
+  // formda da sessizce doldurulmuyor (eski panelle aynı kural) — bu yüzden
+  // üçüncü alan da girilmeden istek atılmıyor.
+  it("ad, fiyat ve KDV oranı girilince createProduct çağrılır", async () => {
+    kur();
+    await userEvent.type(screen.getByLabelText("Ürün Adı"), "Deneme Kalem Seti");
+    await userEvent.type(screen.getByLabelText("Satış Fiyatı"), "120");
+    await userEvent.type(screen.getByLabelText("KDV Oranı (%)"), "20");
+    await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+    expect(createProduct).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Deneme Kalem Seti", price: 120, tax_rate: 0.2 }),
+    );
+  });
+
+  it("?tip=varyantli ile açılınca varyant sekmesi görünür", () => {
+    kur("/yonetim-yeni/urunler/yeni?tip=varyantli");
+    expect(screen.getByRole("tab", { name: "Varyantlar" })).toBeInTheDocument();
+  });
+
+  it("?tip=basit ile varyant sekmesi görünmez", () => {
+    kur("/yonetim-yeni/urunler/yeni?tip=basit");
+    expect(screen.queryByRole("tab", { name: "Varyantlar" })).not.toBeInTheDocument();
+  });
+
+  it("tip parametresi yokken (elle açılmış URL) varyant sekmesi görünmez", () => {
+    kur("/yonetim-yeni/urunler/yeni");
+    expect(screen.queryByRole("tab", { name: "Varyantlar" })).not.toBeInTheDocument();
+  });
+
+  describe("düzenleme modu", () => {
+    it("mevcut ürün verisi forma dolar", async () => {
+      fetchProductAdmin.mockResolvedValueOnce(DUZENLENECEK_URUN);
+      kurDuzenleme();
+
+      expect(await screen.findByDisplayValue("Kırmızı Defter")).toBeInTheDocument();
+      expect(screen.getByLabelText("Satış Fiyatı")).toHaveValue("45.5");
+      expect(screen.getByLabelText("KDV Oranı (%)")).toHaveValue("20");
+
+      await userEvent.click(screen.getByRole("tab", { name: "Envanter" }));
+      expect(screen.getByLabelText("Stok")).toHaveValue("12");
+      expect(screen.getByLabelText("Barkod")).toHaveValue("8690000000012");
+    });
+
+    it("kayıt çekilemediğinde hata alanı gösterir, Kaydet yok ve updateProduct çağrılmaz", async () => {
+      fetchProductAdmin.mockRejectedValueOnce(new Error("ağ hatası"));
+      kurDuzenleme();
+
+      expect(await screen.findByText("Ürün yüklenemedi.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Tekrar dene" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Kaydet" })).not.toBeInTheDocument();
+      expect(updateProduct).not.toHaveBeenCalled();
+    });
+
+    it("stok değiştirilip gerekçe seçilince updateProduct'a giden gövde stock ve stock_reason_code içerir", async () => {
+      fetchProductAdmin.mockResolvedValueOnce(DUZENLENECEK_URUN);
+      kurDuzenleme();
+      await screen.findByDisplayValue("Kırmızı Defter");
+
+      await userEvent.click(screen.getByRole("tab", { name: "Envanter" }));
+      const stokAlani = screen.getByLabelText("Stok");
+      await userEvent.clear(stokAlani);
+      await userEvent.type(stokAlani, "20");
+
+      await userEvent.click(screen.getByLabelText("Stok Gerekçesi"));
+      await userEvent.click(await screen.findByTitle("Sayım farkı"));
+
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+      await waitFor(() => expect(updateProduct).toHaveBeenCalled());
+      expect(updateProduct).toHaveBeenCalledWith(
+        9,
+        expect.objectContaining({ stock: 20, stock_reason_code: "SAYIM_FARKI" }),
+      );
+    });
+
+    it("stok değişmediyse gövdede stock alanı hiç gitmez", async () => {
+      fetchProductAdmin.mockResolvedValueOnce(DUZENLENECEK_URUN);
+      kurDuzenleme();
+      await screen.findByDisplayValue("Kırmızı Defter");
+
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+      await waitFor(() => expect(updateProduct).toHaveBeenCalled());
+      const govde = updateProduct.mock.calls[0][1];
+      expect(govde).not.toHaveProperty("stock");
+      expect(govde).not.toHaveProperty("stock_reason_code");
+    });
+
+    it("stok değiştirilip gerekçe seçilmezse form uyarır ve istek atılmaz", async () => {
+      fetchProductAdmin.mockResolvedValueOnce(DUZENLENECEK_URUN);
+      kurDuzenleme();
+      await screen.findByDisplayValue("Kırmızı Defter");
+
+      await userEvent.click(screen.getByRole("tab", { name: "Envanter" }));
+      const stokAlani = screen.getByLabelText("Stok");
+      await userEvent.clear(stokAlani);
+      await userEvent.type(stokAlani, "20");
+
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+      expect(await screen.findByText("Stok değiştiyse gerekçe zorunludur.")).toBeInTheDocument();
+      expect(updateProduct).not.toHaveBeenCalled();
+    });
+
+    // Bulgu 1 — sessiz veri hatası: grup Select'i `allowClear` taşıyor ama
+    // gövdeye `variant_group_id` anahtarı hiç girmiyordu; backend
+    // `exclude_unset=True` kullandığından eski grup + eski eksen değerleri +
+    // eski barkod DB'de aynen kalıyordu (bkz. UrunFormu.tsx `varyantUyelikGovdesi`).
+    describe("gruptan çıkarma", () => {
+      it("gruplu ürünün grubu temizlenip kaydedilince gövde variant_group_id, option değerleri ve barkodu null taşır", async () => {
+        listVariantGroups.mockResolvedValueOnce([
+          { id: 1, title: "Defter Rengi", option1_name: "Renk", option2_name: null, member_count: 3 },
+        ]);
+        fetchProductAdmin.mockResolvedValueOnce(DUZENLENECEK_URUN_VARYANTLI);
+        const { container } = kurDuzenleme();
+        await screen.findByDisplayValue("Kırmızı Defter");
+
+        await userEvent.click(screen.getByRole("tab", { name: "Varyantlar" }));
+        await screen.findByLabelText("Varyant Grubu");
+
+        const temizleDugmesi = container.querySelector(".ant-select-clear");
+        expect(temizleDugmesi).toBeTruthy();
+        await userEvent.click(temizleDugmesi as Element);
+
+        await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+        await waitFor(() => expect(updateProduct).toHaveBeenCalled());
+        const govde = updateProduct.mock.calls[0][1];
+        expect(govde).toMatchObject({
+          variant_group_id: null,
+          option1_value: null,
+          option2_value: null,
+          barcode: null,
+        });
+      });
+
+      it("Varyant sekmesine hiç dokunulmadan kaydedilince bu alanlar gövdeye hiç girmez", async () => {
+        fetchProductAdmin.mockResolvedValueOnce(DUZENLENECEK_URUN_VARYANTLI);
+        kurDuzenleme();
+        await screen.findByDisplayValue("Kırmızı Defter");
+
+        // Varyant sekmesi hiç açılmıyor — mevcut "dokunulmadı" davranışı
+        // (stok gerekçesi desenindeki gibi) korunmalı.
+        await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+        await waitFor(() => expect(updateProduct).toHaveBeenCalled());
+        const govde = updateProduct.mock.calls[0][1];
+        expect(govde).not.toHaveProperty("variant_group_id");
+        expect(govde).not.toHaveProperty("option1_value");
+        expect(govde).not.toHaveProperty("option2_value");
+        // `barcode` — Varyant alanlarından FARKLI olarak her zaman gövdede
+        // literal bir anahtardır (bkz. `guncelleGovdesi`, koşulsuz alan);
+        // dokunulmadığında değeri `undefined` kalır ve istek gövdesi
+        // serileştirilirken (JSON.stringify) düşer — "gönderilmedi" ile
+        // eşdeğerdir. Bu test yalnız Bulgu 1'in konusu olan üç varyant
+        // alanının GERÇEKTEN spread'e bağlı (var/yok) davrandığını sınar.
+        expect(govde.barcode).toBeUndefined();
+      });
+    });
+  });
+
+  describe("varyant grubu üyeliği", () => {
+    it("grup seçilince seçili grubun eksen adlarına göre değer alanları görünür", async () => {
+      listVariantGroups.mockResolvedValueOnce([
+        { id: 1, title: "Kalem Rengi", option1_name: "Renk", option2_name: "Beden", member_count: 2 },
+      ]);
+      kur("/yonetim-yeni/urunler/yeni?tip=varyantli");
+
+      await userEvent.click(screen.getByRole("tab", { name: "Varyantlar" }));
+      await userEvent.click(await screen.findByLabelText("Varyant Grubu"));
+      await userEvent.click(await screen.findByTitle("Kalem Rengi (Renk × Beden)"));
+
+      expect(await screen.findByLabelText("Renk")).toBeInTheDocument();
+      expect(screen.getByLabelText("Beden")).toBeInTheDocument();
+      expect(screen.getByLabelText("Barkod")).toBeInTheDocument();
+    });
+
+    it("gruba bağlı üründe barkod boşken kaydedilemez (istek atılmaz)", async () => {
+      listVariantGroups.mockResolvedValueOnce([
+        { id: 1, title: "Kalem Rengi", option1_name: "Renk", option2_name: null, member_count: 1 },
+      ]);
+      kur("/yonetim-yeni/urunler/yeni?tip=varyantli");
+      await userEvent.type(screen.getByLabelText("Ürün Adı"), "Fosforlu Kalem");
+      await userEvent.type(screen.getByLabelText("Satış Fiyatı"), "50");
+      await userEvent.type(screen.getByLabelText("KDV Oranı (%)"), "20");
+
+      await userEvent.click(screen.getByRole("tab", { name: "Varyantlar" }));
+      await userEvent.click(await screen.findByLabelText("Varyant Grubu"));
+      await userEvent.click(await screen.findByTitle("Kalem Rengi (Renk)"));
+      await userEvent.type(await screen.findByLabelText("Renk"), "Sarı");
+      // Barkod BİLEREK boş bırakılıyor.
+
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+      expect(
+        await screen.findByText("Varyant grubundaki ürün için barkod zorunludur."),
+      ).toBeInTheDocument();
+      expect(createProduct).not.toHaveBeenCalled();
+    });
+
+    it("gruba bağlı olmayan (basit) üründe barkod zorunlu değildir", async () => {
+      kur();
+      await userEvent.type(screen.getByLabelText("Ürün Adı"), "Defter");
+      await userEvent.type(screen.getByLabelText("Satış Fiyatı"), "30");
+      await userEvent.type(screen.getByLabelText("KDV Oranı (%)"), "10");
+
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+      await waitFor(() => expect(createProduct).toHaveBeenCalled());
+      expect(createProduct.mock.calls[0][0]).not.toHaveProperty("variant_group_id");
+    });
+
+    it("kaydetme gövdesi variant_group_id, option1_value, option2_value ve barcode alanlarını taşır", async () => {
+      listVariantGroups.mockResolvedValueOnce([
+        { id: 3, title: "Kalem Rengi", option1_name: "Renk", option2_name: "Beden", member_count: 0 },
+      ]);
+      kur("/yonetim-yeni/urunler/yeni?tip=varyantli");
+      await userEvent.type(screen.getByLabelText("Ürün Adı"), "Fosforlu Kalem Sarı L");
+      await userEvent.type(screen.getByLabelText("Satış Fiyatı"), "60");
+      await userEvent.type(screen.getByLabelText("KDV Oranı (%)"), "20");
+
+      await userEvent.click(screen.getByRole("tab", { name: "Varyantlar" }));
+      await userEvent.click(await screen.findByLabelText("Varyant Grubu"));
+      await userEvent.click(await screen.findByTitle("Kalem Rengi (Renk × Beden)"));
+      await userEvent.type(await screen.findByLabelText("Renk"), "Sarı");
+      await userEvent.type(screen.getByLabelText("Beden"), "L");
+      await userEvent.type(screen.getByLabelText("Barkod"), "8690000000029");
+
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+      await waitFor(() => expect(createProduct).toHaveBeenCalled());
+      expect(createProduct).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variant_group_id: 3,
+          option1_value: "Sarı",
+          option2_value: "L",
+          barcode: "8690000000029",
+        }),
+      );
+    });
+
+    it("yeni grup için eksen adları sözlükten seçilir, serbest metin girilemez", async () => {
+      fetchVariantConfig.mockResolvedValueOnce({ axes: ["Renk", "Beden", "Boyut"], book_root_slugs: [] });
+      kur("/yonetim-yeni/urunler/yeni?tip=varyantli");
+
+      await userEvent.click(screen.getByRole("tab", { name: "Varyantlar" }));
+      await userEvent.click(await screen.findByRole("button", { name: "+ Yeni grup oluştur" }));
+
+      expect(screen.queryByRole("textbox", { name: "1. eksen" })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByLabelText("1. eksen"));
+      expect(await screen.findByTitle("Renk")).toBeInTheDocument();
+      expect(screen.getByTitle("Beden")).toBeInTheDocument();
+      expect(screen.getByTitle("Boyut")).toBeInTheDocument();
+    });
+
+    // Bulgu 2 — tek `barcode` alanı, zorunluluğu grup seçimine CANLI
+    // tepki verir: aynı oturumda grup seçilince engeller, temizlenince
+    // serbest bırakır (alan kaybolmaz/yeniden mount olmaz, aynı Form.Item).
+    it("barkod zorunluluğu grup seçimine canlı tepki verir: seçiliyken engeller, temizlenince serbest bırakır", async () => {
+      listVariantGroups.mockResolvedValueOnce([
+        { id: 1, title: "Kalem Rengi", option1_name: "Renk", option2_name: null, member_count: 1 },
+      ]);
+      const { container } = kur("/yonetim-yeni/urunler/yeni?tip=varyantli");
+      await userEvent.type(screen.getByLabelText("Ürün Adı"), "Fosforlu Kalem");
+      await userEvent.type(screen.getByLabelText("Satış Fiyatı"), "50");
+      await userEvent.type(screen.getByLabelText("KDV Oranı (%)"), "20");
+
+      await userEvent.click(screen.getByRole("tab", { name: "Varyantlar" }));
+      await userEvent.click(await screen.findByLabelText("Varyant Grubu"));
+      await userEvent.click(await screen.findByTitle("Kalem Rengi (Renk)"));
+      await userEvent.type(await screen.findByLabelText("Renk"), "Sarı");
+
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+      expect(
+        await screen.findByText("Varyant grubundaki ürün için barkod zorunludur."),
+      ).toBeInTheDocument();
+      expect(createProduct).not.toHaveBeenCalled();
+
+      const temizleDugmesi = container.querySelector(".ant-select-clear");
+      expect(temizleDugmesi).toBeTruthy();
+      await userEvent.click(temizleDugmesi as Element);
+
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+      await waitFor(() => expect(createProduct).toHaveBeenCalled());
+      expect(createProduct.mock.calls[0][0]).toMatchObject({ variant_group_id: null, barcode: null });
+    });
+
+    // Bulgu 3 — backend `ProductUpdate.barcode`/`VariantMemberFields.barcode`
+    // (`backend/schemas/store.py:291,527,578`) `min_length=4, max_length=32`
+    // ister; istemci önceden yalnız boş olmadığını kontrol ediyordu, kısa
+    // barkod sunucudan jenerik 422/"Ürün kaydedilemedi." ile dönüyordu.
+    it("çok kısa barkod istemcide reddedilir, istek atılmaz", async () => {
+      kur();
+      await userEvent.type(screen.getByLabelText("Ürün Adı"), "Kısa Barkodlu Ürün");
+      await userEvent.type(screen.getByLabelText("Satış Fiyatı"), "40");
+      await userEvent.type(screen.getByLabelText("KDV Oranı (%)"), "10");
+
+      await userEvent.click(screen.getByRole("tab", { name: "Envanter" }));
+      await userEvent.type(screen.getByLabelText("Barkod"), "12");
+
+      await userEvent.click(screen.getByRole("button", { name: "Kaydet" }));
+
+      expect(await screen.findByText("Barkod 4-32 karakter olmalıdır.")).toBeInTheDocument();
+      expect(createProduct).not.toHaveBeenCalled();
+    });
+  });
+
+  // Task 8b — toplu kardeş matrisi yalnız DÜZENLEME modunda VE ürün zaten
+  // bir gruba bağlıyken açılır (karar belgesi, Faz 2). Matrisin kendi
+  // davranışı `varyant.test.tsx`te; burada yalnız KAPI sınanır.
+  describe("toplu kardeş varyant üretimi (kapı)", () => {
+    it("yeni üründe (kaydedilmemiş) toplu kardeş üretimi tetikleyicisi görünmez", async () => {
+      listVariantGroups.mockResolvedValueOnce([
+        { id: 1, title: "Kalem Rengi", option1_name: "Renk", option2_name: null, member_count: 1 },
+      ]);
+      kur("/yonetim-yeni/urunler/yeni?tip=varyantli");
+
+      await userEvent.click(screen.getByRole("tab", { name: "Varyantlar" }));
+      await userEvent.click(await screen.findByLabelText("Varyant Grubu"));
+      await userEvent.click(await screen.findByTitle("Kalem Rengi (Renk)"));
+      // Grup seçili olsa bile — bu ürünün henüz `productId`si yok.
+      await screen.findByLabelText("Renk");
+
+      expect(screen.queryByRole("button", { name: "Kardeş Varyant Üret" })).not.toBeInTheDocument();
+      expect(previewVariantMatrix).not.toHaveBeenCalled();
+    });
+
+    it("düzenlemede gruba bağlı üründe toplu kardeş üretimi tetikleyicisi görünür", async () => {
+      fetchProductAdmin.mockResolvedValueOnce(DUZENLENECEK_URUN_VARYANTLI);
+      kurDuzenleme();
+      await screen.findByDisplayValue("Kırmızı Defter");
+
+      await userEvent.click(screen.getByRole("tab", { name: "Varyantlar" }));
+
+      expect(await screen.findByRole("button", { name: "Kardeş Varyant Üret" })).toBeInTheDocument();
+    });
+  });
+});
