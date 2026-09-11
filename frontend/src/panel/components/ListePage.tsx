@@ -1,6 +1,7 @@
-import { Alert, Card, Empty, Flex, Input, Table, Typography } from "antd";
+import { Card, Flex, Input, Table, Typography } from "antd";
 import type { TableProps } from "antd";
 import type { ReactNode } from "react";
+import { BosDurumu, HataDurumu } from "@/panel/components/Durum";
 
 export type ListePageProps<T> = {
   baslik: string;
@@ -10,6 +11,16 @@ export type ListePageProps<T> = {
   kolonlar: TableProps<T>["columns"];
   veri: T[] | undefined;
   yukleniyor: boolean;
+  /**
+   * `hata` doluyken bunun anlamı "liste VERİSİ hiç gelmedi" (ör. sorgu
+   * başarısız oldu) — bir SATIR AKSİYONUNUN (silme, durum değiştirme,
+   * dışa aktarma vb.) başarısız olması DEĞİLDİR. `hata` doluyken tablo
+   * ve boş durum hiç render edilmez (aşağıdaki `bos` hesaplamasına bkz.),
+   * yalnız `HataDurumu` durur; `hataAksiyon` genelde "Tekrar dene"
+   * düğmesidir. Satır aksiyonu hataları kendi geri bildirimini
+   * (bildirim/toast) modülün kendisi gösterir — bu prop'a KONMAZ (aynı
+   * ayrım `FormPage.hata`'da da var: "kaydetme hatası buraya konmaz").
+   */
   hata?: string | null;
   hataAksiyon?: ReactNode;
   toplam?: number;
@@ -20,11 +31,29 @@ export type ListePageProps<T> = {
   bosAciklama: string;
   bosAksiyon?: ReactNode;
   rowKey: (kayit: T) => string | number;
+  /**
+   * AntD `Table.onChange` kanalının HAM geçişi (sayfalama hariç — o zaten
+   * `sayfaDegisti` ile taşınıyor). `ListePage` sıralama/filtre semantiğine
+   * karar vermez: hangi kolonun sıralanabilir/filtrelenebilir olduğu
+   * tüketicinin `kolonlar` tanımından (`sorter`/`filters`) gelir, burada
+   * yalnız olay dışarı aktarılır. Opsiyonel — verilmezse davranış hiç
+   * değişmez (geriye dönük uyum): AntD `onChange` prop'u `undefined`
+   * geçtiğinde no-op'tur.
+   *
+   * Tek prop'ta (ayrı `siralamaDegisti`/`filtreDegisti` yerine) tutulmasının
+   * nedeni: AntD zaten sorter+filters+extra'yı TEK olayda birlikte veriyor;
+   * burada onu yeniden modelleyip iki prop'a bölmek yüzeyi büyütür ve
+   * `ListePage`'e (kullanmadığı) bir normalize sözleşmesi yükler. Tüketici
+   * kendi normalize ettiği alanları kendi sorgusuna çevirir (bkz.
+   * `UrunListesi`).
+   */
+  tabloDegisti?: TableProps<T>["onChange"];
 };
 
 export function ListePage<T extends object>({
   baslik, aksiyonlar, aramaDegeri, aramaDegisti, kolonlar, veri, yukleniyor,
   hata, hataAksiyon, toplam, sayfa, sayfaBoyutu, sayfaDegisti, bosBaslik, bosAciklama, bosAksiyon, rowKey,
+  tabloDegisti,
 }: ListePageProps<T>) {
   const bos = !hata && !yukleniyor && (veri?.length ?? 0) === 0;
 
@@ -39,7 +68,15 @@ export function ListePage<T extends object>({
 
       <Card>
         <Flex justify="space-between" wrap gap={12} style={{ marginBottom: 16 }}>
-          <Input.Search
+          {/* `Input.Search` DEĞİL: onSearch verilmediği için tıklanabilir ama
+              hiçbir şey yapmayan bir büyüteç düğmesi basıyordu. Etkisi olmayan
+              kontrol kullanıcıyı yanıltır (aynı gerekçeyle VaryantPenceresi'nden
+              "Seçim Stili" söküldü). Arama zaten her tuşta tüketiciye gidiyor.
+              Erişilebilir ad başlıktan türetilir: 15 modülün her biri "Ürünler
+              içinde ara" gibi anlamlı bir ad alır; placeholder tek başına
+              güvenilir bir erişilebilir ad değildir. */}
+          <Input
+            aria-label={`${baslik} içinde ara`}
             placeholder="Tabloda arama yapın"
             allowClear
             value={aramaDegeri}
@@ -49,20 +86,9 @@ export function ListePage<T extends object>({
         </Flex>
 
         {hata ? (
-          <Alert type="error" showIcon message={hata} action={hataAksiyon} />
+          <HataDurumu hata={hata} hataAksiyon={hataAksiyon} />
         ) : bos ? (
-          <div role="status" aria-live="polite">
-            <Empty
-              description={
-                <Flex vertical gap={4} align="center">
-                  <Typography.Text strong>{bosBaslik}</Typography.Text>
-                  <Typography.Text type="secondary">{bosAciklama}</Typography.Text>
-                </Flex>
-              }
-            >
-              {bosAksiyon}
-            </Empty>
-          </div>
+          <BosDurumu baslik={bosBaslik} aciklama={bosAciklama} aksiyon={bosAksiyon} />
         ) : (
           <Table<T>
             columns={kolonlar}
@@ -70,6 +96,7 @@ export function ListePage<T extends object>({
             loading={yukleniyor}
             rowKey={rowKey}
             scroll={{ x: "max-content" }}
+            onChange={tabloDegisti}
             pagination={{
               current: sayfa,
               pageSize: sayfaBoyutu,

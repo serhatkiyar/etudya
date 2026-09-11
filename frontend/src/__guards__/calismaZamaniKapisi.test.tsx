@@ -177,6 +177,19 @@ const KAPI_DISI: Record<string, { tur: "props" | "bilesen-yok" | "baglam"; gerek
     tur: "bilesen-yok",
     gerekce: "yalniz useKirliFormBekcisi hook'u",
   },
+  // ── İ9 · Boşluk 1: `src/panel/**` (ikas tarzı yeni panel) ──
+  //
+  // İkisi de EMPİRİK olarak sınandı: propsuz mount gerçekten TypeError
+  // fırlatıyor (`bolumler.map`/`secenekler.map` — `Array.prototype.map`
+  // `undefined` üzerinde).
+  "src/panel/components/FormPage.tsx": {
+    tur: "props",
+    gerekce: "zorunlu bolumler (sekme listesi) + geriTiklandi/kaydet",
+  },
+  "src/panel/components/TipSecimi.tsx": {
+    tur: "props",
+    gerekce: "zorunlu secenekler (dizi) + acik/baslik/kapat/secildi",
+  },
 };
 
 /**
@@ -278,6 +291,25 @@ const CALISMA_ZAMANI_ADSIZ: Record<string, number> = {
   // düşüşü RAPORLATIR (aksi hâlde "sayı düştü" ile "ekran ölçümden çıktı"
   // ayırt edilemez).
   "src/components/ImageCropModal.tsx": 1, // yakınlaştırma kaydırağı (type=range)
+  // ── İ9 · Boşluk 1 KAPANDI: `ListePage`in arama kutusu (11 Eyl, 4b2bcc9) ──
+  //
+  // `ListePage`in arama kutusu (`Input.Search`) `placeholder` DIŞINDA ad
+  // taşımıyordu — `aria-label` yok, `htmlFor`lu bir `<label>` yoktu.
+  // `placeholder` bu depoda BİLİNÇLİ OLARAK ad sayılmaz
+  // (`test-utils/alanAdlari.ts` başı). Bu satırlar bir süre (`ListePage`: 1,
+  // `UrunListesi`: 1) burada GERÇEK borç olarak durdu.
+  //
+  // Düzeltme aynı zamanda ikinci bir borcu da kapattı: kutu `Input.Search`
+  // olduğu için `onSearch` verilmeyince tıklanabilir ama hiçbir şey yapmayan
+  // ölü bir büyüteç düğmesi basıyordu — `Input`e indirildi (arama zaten her
+  // tuşta tüketiciye gidiyordu, ayrı bir "ara" eylemine ihtiyaç yoktu).
+  // `aria-label` başlıktan türetildi (`"${baslik} içinde ara"`), yani
+  // `ListePage`i kopyalayacak 15 modülün hepsi bu adı miras alıyor.
+  //
+  // Bu paket panel koduna DOKUNMADI (nöbetçi koruduğu kodu değiştirmez);
+  // kapanış ayrı bir committen (4b2bcc9) geldi. Kayıt kaldırılınca satır
+  // kaybolur — "sayı düştü" ile "ekran ölçümden çıktı" ayrımı için bu not
+  // burada duruyor.
 };
 
 /**
@@ -404,6 +436,17 @@ const KAPI_KAPSAMI = [
   "src/pages/dashboards/OperatorHome.tsx",
   "src/pages/dashboards/OperatorLibrary.tsx",
   "src/pages/dashboards/OperatorSessions.tsx",
+  // ── İ9 · Boşluk 1: `src/panel/**` — dokuzu propsuz mount ediliyor ──
+  // (ikisi — `FormPage`/`TipSecimi` — propsuz ATIYOR, `KAPI_DISI`'nda).
+  "src/panel/PanelProvider.tsx",
+  "src/panel/components/Durum.tsx",
+  "src/panel/components/ListePage.tsx",
+  "src/panel/components/Matris.tsx",
+  "src/panel/components/YanPencere.tsx",
+  "src/panel/layout/PanelShell.tsx",
+  "src/panel/pages/urunler/UrunFormu.tsx",
+  "src/panel/pages/urunler/UrunListesi.tsx",
+  "src/panel/pages/urunler/VaryantPenceresi.tsx",
 ];
 
 /**
@@ -553,6 +596,22 @@ const KONTROLSUZ_EKRANLAR: Record<string, "sunum" | "kabuk" | "pencere-kabugu" |
   "src/pages/dashboards/OperatorHome.tsx": "kosullu",
   "src/pages/dashboards/OperatorLibrary.tsx": "kosullu",
   "src/pages/dashboards/OperatorSessions.tsx": "kosullu",
+  // ── İ9 · Boşluk 1: `src/panel/**` ──
+  // `PanelProvider`/`PanelShell`: sağlayıcı + gezinme kabuğu, kendi form
+  // alanı yok (masaüstünde hamburger düğmesi de basmaz — yalnız mobilde).
+  "src/panel/PanelProvider.tsx": "kabuk",
+  "src/panel/layout/PanelShell.tsx": "kabuk",
+  // `Durum` modülünün ilk büyük harfli export'u `HataDurumu` (AntD `Alert`) —
+  // sunum, form kontrolü taşımaz.
+  "src/panel/components/Durum.tsx": "sunum",
+  // Kardeş varyant matrisi: satırlar (`satirlar`) olmadan tablo boş —
+  // fiyat/barkod/stok girdileri yalnız veri gelince doğar.
+  "src/panel/components/Matris.tsx": "kosullu",
+  // Kapalı pencere hiçbir şey render etmez (AntD `Drawer` varsayılanı
+  // `open` olana dek gövdeyi mount etmez) — `ConfirmDialog`/`Dialog` ile
+  // aynı sınıf.
+  "src/panel/components/YanPencere.tsx": "pencere-kabugu",
+  "src/panel/pages/urunler/VaryantPenceresi.tsx": "pencere-kabugu",
 };
 
 /**

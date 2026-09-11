@@ -346,6 +346,30 @@ export const OLCUM_TABANI = [
   "src/pages/dashboards/OperatorHome.tsx",
   "src/pages/dashboards/OperatorLibrary.tsx",
   "src/pages/dashboards/OperatorSessions.tsx",
+  // ── İ9 · Boşluk 1: `src/panel/**` (ikas tarzı yeni panel) ──
+  //
+  // Bağımsız denetimin bulduğu ölçüm boşluğu: bu ağaç `OLCUM_TABANI`nın DIŞINDA
+  // doğdu, dört eşik de onu hiç ölçmeden yeşil kaldı. `kesfedilenTaban()`
+  // artık `src/panel`i DİZİN KURALIYLA yürüyor (yukarıdaki not), bu liste onun
+  // BUGÜNKÜ karşılığı. Panel AntD kullanıyor (`<Button>`, `<Input.Search>`,
+  // `<Modal>`…) — ham `<button>`/`<input>` JSX etiketi YAZMIYOR, bu yüzden
+  // `rawButton`/`adsizKontrol`a (kaynak AST metrikleri) katkısı sıfırdır; bu
+  // ikisinin doğruluk kaynağı zaten çalışma zamanı kapısıdır (bkz. dosya başı
+  // BULGU-1 notu) — `calismaZamaniKapisi.test.tsx` panel ekranlarını GERÇEK
+  // DOM üzerinden ölçer.
+  "src/panel/PanelProvider.tsx",
+  "src/panel/theme.ts",
+  "src/panel/layout/menu.ts",
+  "src/panel/layout/PanelShell.tsx",
+  "src/panel/components/Durum.tsx",
+  "src/panel/components/FormPage.tsx",
+  "src/panel/components/ListePage.tsx",
+  "src/panel/components/Matris.tsx",
+  "src/panel/components/TipSecimi.tsx",
+  "src/panel/components/YanPencere.tsx",
+  "src/panel/pages/urunler/UrunFormu.tsx",
+  "src/panel/pages/urunler/UrunListesi.tsx",
+  "src/panel/pages/urunler/VaryantPenceresi.tsx",
 ];
 
 /**
@@ -487,9 +511,27 @@ export function tsHamButonlari() {
     .sort();
 }
 
-/** Dizin kuralıyla BULUNAN taban adayları — artık ölçümün kaynağı DEĞİL, denetleyicisi. */
+/**
+ * Dizin kuralıyla BULUNAN taban adayları — artık ölçümün kaynağı DEĞİL,
+ * denetleyicisi.
+ *
+ * `src/panel/**` (İ9 · Boşluk 1) buraya eklendi. Bağımsız denetim ölçtü:
+ * `ikas` tarzı yeni panel `OLCUM_TABANI`nın (isimle sabit liste) DIŞINDA
+ * doğdu ve dört eşiğin dördü de onu hiç görmeden yeşil kaldı — TB-A5-1'in
+ * aynısı, yeni ağaçta. `admin/`/`pages/admin` gibi elle her dosyayı listeye
+ * eklemek yerine tüm alt ağaç DİZİN KURALINA bağlandı: yeni bir panel
+ * modülü doğduğu an `fazlaDosyalar`a düşer ve nöbetçi kırılır — yani 15
+ * modül boyunca bu satır bir daha ELLE güncellenmesi gerekmez, yalnız
+ * `OLCUM_TABANI` listesi (aşağıda) her yeni dosyada güncellenir. Bu, depoda
+ * zaten `components/admin`/`pages/admin` için kurulu olan ikinci-denetleyici
+ * desenin AYNISI — yeni bir mekanizma icat edilmedi.
+ */
 export function kesfedilenTaban() {
-  const files = [...walk("src/components/admin"), ...walk("src/pages/admin")];
+  const files = [
+    ...walk("src/components/admin"),
+    ...walk("src/pages/admin"),
+    ...walk("src/panel"),
+  ];
   for (const f of walk("src/pages/dashboards")) {
     if (/\/Admin[^/]*\.tsx$/.test(f)) files.push(f);
   }
@@ -643,6 +685,60 @@ const PENCERE_OZNITELIKLERI = new Set([
   "yuzey",
 ]);
 
+/**
+ * ── İ9 · Boşluk 1 kapanışı: GEZİNME ÇEKMECESİ, KAYIT DÜZENLEME'den AYRI KATEGORİ ──
+ *
+ * `PanelShell.tsx`'in mobil gezinme çekmecesi (`<Drawer open={mobilAcik}>`)
+ * yukarıdaki `PENCERE_BILESENI` deseniyle MEKANİK olarak eşleşiyor — bileşen
+ * adı `Drawer`, öznitelik `open`. Eşleşme YANLIŞ değil: sayaç sözdizimsel bir
+ * PENCERE durumu buluyor, tam istendiği gibi. Ama bu pencere
+ * `useDuzenlemeYuzeyi`nin ölçtüğü sınıftan (bir KAYIT düzenleme/yeni kayıt
+ * açma yüzeyi — `hedef: {tur:"kayit"|"yeni"}`, bkz.
+ * `components/admin/ui2/yuzeyDurumu.ts`) FARKLI bir şey: bir gezinme menüsü.
+ * Kaydı yok, "yeni" hâli yok, kapanırken kirli form onayı gerekmez.
+ *
+ * Çözüm eşiği gevşetmek DEĞİL (o korumayı değersizleştirirdi) ve pencereyi
+ * `useDuzenlemeYuzeyi`ye taşımak da DEĞİL (hook'un anlamını bozardı — bir
+ * gezinme menüsünü "düzenlenen kayıt" gibi göstermek yanlış olurdu). Yerine:
+ * bu BİLİNEN gezinme çekmecelerini isimle sabit bir listeyle KENDİ
+ * KATEGORİSİNE ayırmak — tıpkı `PRINT_LAYERS`in baskı katmanlarını overlay
+ * sayımından ayırdığı gibi, deponun zaten kullandığı desenin bir örneği daha.
+ *
+ * ## Eşleşme KATI'dır (yanlış tarafa kaçamaz)
+ *
+ * Bir bağ ancak HEM dosyası HEM adı HEM DE bağlandığı TEK bileşen adı bu
+ * listedeki bir kayıtla `dosya`+`ad`+`bilesen` olarak TAM eşleşirse gezinme
+ * çekmecesi sayılır. Varsayılan yön "kayıt düzenleme durumu"dur (katı, sıfır
+ * toleranslı `modalDurumu` kovası) — yeni/bilinmeyen bir bağ HER ZAMAN önce
+ * bu sert kovaya düşer:
+ *
+ *   - Başka bir dosyada aynı adla bir `Drawer` doğarsa → dosya eşleşmez →
+ *     KAYIT DÜZENLEME kovasına düşer, `modalDurumu` KIRILIR.
+ *   - Aynı dosyada farklı adla İKİNCİ bir gezinme çekmecesi doğarsa → ad
+ *     eşleşmez → aynı şekilde KIRILIR; insan listeye ekleyip bilinçli
+ *     onaylamadan geçemez.
+ *   - `mobilAcik` aynı dosyada GERÇEK bir düzenleme penceresine de
+ *     (`<KayitDialog open={mobilAcik}>` gibi) verilirse bağın bağlandığı
+ *     bileşen kümesi `{Drawer, KayitDialog}` olur — TEK bileşen şartı
+ *     bozulur, bağ yine KAYIT DÜZENLEME kovasına düşer.
+ *
+ * Yani liste bir "affet" listesi değil, dar bir eşleşmeyle çalışan İKİNCİ bir
+ * sınıflandırıcıdır; varsayılanı her zaman daha katı kovadır (aynı gerekçe
+ * `OLCUM_TABANI`/`PRINT_LAYERS`'ta da geçerli: bilinmeyen borç önce en sert
+ * kovaya düşer, listeye girmeden asla yumuşamaz). Kendi doğruluğu
+ * `uiBaseline.test.ts`teki iki mutasyon provasıyla sınanır (kayıt düzenleme
+ * kaçamaz / ikinci çekmece kaçamaz).
+ */
+export const GEZINME_CEKMECELERI = [
+  {
+    dosya: "src/panel/layout/PanelShell.tsx",
+    ad: "mobilAcik",
+    bilesen: "Drawer",
+    gerekce:
+      'mobil gezinme menüsü — kaydı yok, "yeni" hâli yok, kirli form onayı gerekmez',
+  },
+];
+
 /** Bir kontrolü "adlandırılmış" sayan sarmalayıcı bileşenler. */
 const KONTROL_SARMALAYICILARI = new Set(["Form.Control"]);
 
@@ -687,8 +783,12 @@ export function dosyaOlcumu(kaynak, dosyaAdi = "olcum.tsx") {
     adsizKontrol: 0,
     adsizKontrolSatirlari: [],
     olcumDisiKontrol: 0,
-    // İP-A4: ekranda yaşayan pencere durumu (bağ adları).
+    // İP-A4: ekranda yaşayan pencere durumu (bağ adları) — KAYIT DÜZENLEME
+    // kovası (katı, sıfır toleranslı).
     modalDurumAdlari: [],
+    // İ9 · Boşluk 1 kapanışı: GEZİNME ÇEKMECESİ kovası — `GEZINME_CEKMECELERI`
+    // ile dosya+ad+bileşen TAM eşleşen bağlar (bkz. sabitin yanındaki not).
+    gezinmeCekmecesiAdlari: [],
   };
 
   // Kontrol ↔ etiket bağı DOSYA ÖLÇEĞİNDE kurulur: `<label htmlFor={x}>` ile
@@ -1067,7 +1167,10 @@ export function dosyaOlcumu(kaynak, dosyaAdi = "olcum.tsx") {
     }
   }
 
-  const modalBaglari = new Set();
+  // Bağ → bağlandığı PENCERE bileşenlerinin adları (Set). Kategori ayrımı
+  // (kayıt düzenleme / gezinme çekmecesi) bu kümenin TEK bir bileşene mi
+  // indiğine bakar (bkz. `GEZINME_CEKMECELERI`nin yanındaki not).
+  const modalBagEtiketleri = new Map();
   const modalAra = (n) => {
     if (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) {
       const etiket = n.tagName.getText(sf);
@@ -1090,16 +1193,39 @@ export function dosyaOlcumu(kaynak, dosyaAdi = "olcum.tsx") {
         gezIfade(ifade.expression);
         for (const t of tanimlayicilar) {
           const bag = bagiCozumle(n, t);
-          if (bag) modalBaglari.add(bag);
+          if (!bag) continue;
+          if (!modalBagEtiketleri.has(bag)) modalBagEtiketleri.set(bag, new Set());
+          modalBagEtiketleri.get(bag).add(etiket);
         }
       }
     }
     ts.forEachChild(n, modalAra);
   };
   modalAra(sf);
+
+  // ── İ9 · Boşluk 1 kapanışı: KAYIT DÜZENLEME vs GEZİNME ÇEKMECESİ ──
+  //
+  // Varsayılan kova KAYIT DÜZENLEME'dir (katı, sıfır toleranslı). Bir bağ
+  // ancak `GEZINME_CEKMECELERI`nde dosya+ad eşleşen bir kayıt varsa VE o
+  // bağın bağlandığı bileşen kümesi TAM OLARAK o kaydın `bilesen`inden
+  // ibaretse (başka hiçbir pencereye de akmıyorsa) gezinme çekmecesi
+  // kovasına düşer. Aksi hâlde — dosya farklı, ad farklı, ya da bağ aynı
+  // zamanda başka bir pencereye de akıyorsa — KAYIT DÜZENLEME kovasında
+  // kalır. Gerekçe ve üç kaçamama senaryosu sabitin yanındaki yorumda.
+  const kayitBaglari = [];
+  const gezinmeBaglari = [];
+  for (const [bag, etiketler] of modalBagEtiketleri) {
+    const izinli = GEZINME_CEKMECELERI.find((g) => g.dosya === dosyaAdi && g.ad === bag.ad);
+    if (izinli && etiketler.size === 1 && etiketler.has(izinli.bilesen)) {
+      gezinmeBaglari.push(bag);
+    } else {
+      kayitBaglari.push(bag);
+    }
+  }
   // Çıktı hâlâ ADLARDIR (mevcut nöbetçiler ada bakıyor), ama artık BAĞ
   // sayısı kadar eleman taşır: aynı adlı iki ayrı bağ iki kez listelenir.
-  o.modalDurumAdlari = [...modalBaglari].map((b) => b.ad).sort();
+  o.modalDurumAdlari = kayitBaglari.map((b) => b.ad).sort();
+  o.gezinmeCekmecesiAdlari = gezinmeBaglari.map((b) => b.ad).sort();
 
   return o;
 }
@@ -1119,6 +1245,8 @@ export function sayim() {
   const adsizKontrolDosyalari = [];
   let modalDurumu = 0;
   const modalDurumDosyalari = [];
+  let gezinmeCekmecesiDurumu = 0;
+  const gezinmeCekmecesiDosyalari = [];
 
   for (const f of base) {
     const o = dosyaOlcumu(read(f), f);
@@ -1131,6 +1259,10 @@ export function sayim() {
     if (o.modalDurumAdlari.length > 0) {
       modalDurumu += o.modalDurumAdlari.length;
       modalDurumDosyalari.push({ dosya: f, adlar: o.modalDurumAdlari });
+    }
+    if (o.gezinmeCekmecesiAdlari.length > 0) {
+      gezinmeCekmecesiDurumu += o.gezinmeCekmecesiAdlari.length;
+      gezinmeCekmecesiDosyalari.push({ dosya: f, adlar: o.gezinmeCekmecesiAdlari });
     }
     olcumDisiKontrol += o.olcumDisiKontrol;
     if (o.adsizKontrol > 0) {
@@ -1192,9 +1324,15 @@ export function sayim() {
     adsizKontrol,
     olcumDisiKontrol,
     adsizKontrolDosyalari,
-    // İP-A4 nöbetçi metriği: ekranda yaşayan pencere (modal) durumu.
+    // İP-A4 nöbetçi metriği: ekranda yaşayan KAYIT DÜZENLEME pencere durumu
+    // (katı kova — gezinme çekmecesi hariç, bkz. `GEZINME_CEKMECELERI`).
     modalDurumu,
     modalDurumDosyalari,
+    // İ9 · Boşluk 1 kapanışı: ayrı kategori — bilinen gezinme çekmeceleri.
+    // Tavan değil KİMLİK: listeye yeni bir çekmece elle eklenmeden büyümez
+    // (`GEZINME_CEKMECELERI`nin uzunluğuyla aynı olması beklenir).
+    gezinmeCekmecesiDurumu,
+    gezinmeCekmecesiDosyalari,
     medusaDirectImports,
     unlabeledOverlays,
     overlayOffenders: overlayOffenders.sort(),
