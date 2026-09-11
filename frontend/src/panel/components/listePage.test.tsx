@@ -131,6 +131,66 @@ describe("ListePage", () => {
     expect(sayfaDegisti).toHaveBeenCalledWith(2, 20);
   });
 
+  describe("uyari (hata değil — liste ile BİRLİKTE görünen şerit)", () => {
+    it("verilmediğinde hiçbir şey değişmiyor (geriye dönük uyum)", () => {
+      kur([{ id: 1, ad: "9. Sınıf Matematik" }]);
+      expect(screen.getByText("9. Sınıf Matematik")).toBeInTheDocument();
+      expect(screen.queryAllByRole("alert")).toHaveLength(0);
+    });
+
+    it("verildiğinde liste ile birlikte görünüyor (hatanın aksine gövdenin yerine geçmiyor)", () => {
+      render(
+        <PanelProvider>
+          <ListePage<Satir>
+            baslik="Ürünler"
+            aramaDegeri=""
+            aramaDegisti={() => {}}
+            kolonlar={[{ title: "Ürün", dataIndex: "ad", key: "ad" }]}
+            veri={[{ id: 1, ad: "9. Sınıf Matematik" }]}
+            yukleniyor={false}
+            uyari="Test uyarı metni"
+            toplam={1}
+            sayfa={1}
+            sayfaBoyutu={20}
+            sayfaDegisti={() => {}}
+            bosBaslik="İlk Ürününüzü Yükleyin!"
+            bosAciklama="Ürünlerinizi yükleyin ve satışa başlayın."
+            rowKey={(k) => k.id}
+          />
+        </PanelProvider>,
+      );
+      expect(screen.getByText("9. Sınıf Matematik")).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("Test uyarı metni");
+    });
+
+    it("hata (role=alert, assertive) DEĞİL, polite duyuru semantiği taşır — role=status'tur, ikinci bir role=alert eklenmez", () => {
+      render(
+        <PanelProvider>
+          <ListePage<Satir>
+            baslik="Ürünler"
+            aramaDegeri=""
+            aramaDegisti={() => {}}
+            kolonlar={[{ title: "Ürün", dataIndex: "ad", key: "ad" }]}
+            veri={[{ id: 1, ad: "9. Sınıf Matematik" }]}
+            yukleniyor={false}
+            uyari="Test uyarı metni"
+            toplam={1}
+            sayfa={1}
+            sayfaBoyutu={20}
+            sayfaDegisti={() => {}}
+            bosBaslik="İlk Ürününüzü Yükleyin!"
+            bosAciklama="Ürünlerinizi yükleyin ve satışa başlayın."
+            rowKey={(k) => k.id}
+          />
+        </PanelProvider>,
+      );
+      // `role="status"` WAI-ARIA'da örtük `aria-live="polite"` taşır — bkz.
+      // `ListePage.tsx`teki kaynak yorumu. Assertive `role="alert"` hiç yok.
+      expect(screen.getByRole("status")).toHaveTextContent("Test uyarı metni");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+  });
+
   describe("sıralama/filtre kanalı (tabloDegisti)", () => {
     function kurSiralanabilir(tabloDegisti?: (...args: unknown[]) => void) {
       return render(
