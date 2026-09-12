@@ -470,6 +470,14 @@ const KAPI_KAPSAMI = [
   // veri döner, arama kutusu `ListePage`den ADLI gelir (aynı sınıf
   // `MusteriListesi.tsx`in kardeşleri `SiparisListesi.tsx`/`UrunListesi.tsx`).
   "src/panel/pages/musteriler/MusteriListesi.tsx",
+  // Müşteri detayı: propsuz mount'ta rota parametresi yok → dostane hata + "Müşterilere dön" düğmesi.
+  "src/panel/pages/musteriler/MusteriDetayi.tsx",
+  // Hesap silme penceresi: kapalıyken gövde mount edilmez (pencere kabuğu).
+  "src/panel/pages/musteriler/MusteriDetayPencereleri.tsx",
+  // Denetim kayıtları: propsuz mount olur; izinli oturumda arama kutusu ListePage'den ADLI gelir.
+  "src/panel/pages/ayarlar/DenetimKayitlariListesi.tsx",
+  // Denetim ayrıntı penceresi: `kayit` yokken kapalı, gövde mount edilmez.
+  "src/panel/pages/ayarlar/DenetimKaydiPenceresi.tsx",
   // Gösterge paneli: propsuz mount olur; dönem seçici (adlı) her durumda çizilir.
   "src/panel/pages/gosterge/GostergePaneli.tsx",
   // İadeler: propsuz mount olur; izinli oturumda Filtre/sayfalayıcı ADLI gelir.
@@ -492,6 +500,12 @@ const KAPI_KAPSAMI = [
   "src/panel/pages/urunler/KategoriListesi.tsx",
   // Kategori çekmecesi: `acik` yokken kapalı, gövde mount edilmez.
   "src/panel/pages/urunler/KategoriCekmecesi.tsx",
+  // Tanımlamalar hub'ı: yalnız kartlar/bağlantılar, form kontrolü yok.
+  "src/panel/pages/urunler/Tanimlamalar.tsx",
+  // Tedarikçiler: propsuz mount olur; izinli oturumda arama kutusu ListePage'den ADLI gelir.
+  "src/panel/pages/urunler/TedarikciListesi.tsx",
+  // Tedarikçi çekmeceleri: `acik` yokken kapalı, gövde mount edilmez.
+  "src/panel/pages/urunler/TedarikciCekmecesi.tsx",
   // Hasarlı stok: propsuz mount olur, Filtre/işlem düğmeleri ListePage'den ADLI gelir.
   "src/panel/pages/urunler/HasarliStokListesi.tsx",
   // Hasar penceresi: `kind` yokken çekmece kapalı, gövde mount edilmez.
@@ -708,7 +722,13 @@ const KONTROLSUZ_EKRANLAR: Record<string, "sunum" | "kabuk" | "pencere-kabugu" |
   "src/panel/pages/urunler/StokSayimiPencereleri.tsx": "pencere-kabugu",
   "src/panel/pages/urunler/HasarliStokPencereleri.tsx": "pencere-kabugu",
   "src/panel/pages/urunler/KategoriCekmecesi.tsx": "pencere-kabugu",
+  "src/panel/pages/urunler/TedarikciCekmecesi.tsx": "pencere-kabugu",
+  "src/panel/pages/urunler/Tanimlamalar.tsx": "sunum",
   "src/panel/pages/siparisler/IadePenceresi.tsx": "pencere-kabugu",
+  "src/panel/pages/musteriler/MusteriDetayPencereleri.tsx": "pencere-kabugu",
+  "src/panel/pages/ayarlar/DenetimKaydiPenceresi.tsx": "pencere-kabugu",
+  // Müşteri detayı: form kontrolü yalnız silme çekmecesinde; propsuz mount hata kartı basar.
+  "src/panel/pages/musteriler/MusteriDetayi.tsx": "kosullu",
   "src/panel/pages/urunler/StokSayimiDetayi.tsx": "kosullu",
 };
 

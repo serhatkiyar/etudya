@@ -372,6 +372,10 @@ export const OLCUM_TABANI = [
   // `musteriListesiRota.test.ts`) kapsam dışıdır — walk ile aynı gerekçe
   // (fixture'lardaki ham etiketler borç değildir).
   "src/panel/pages/musteriler/MusteriListesi.tsx",
+  "src/panel/pages/musteriler/MusteriDetayi.tsx",
+  "src/panel/pages/musteriler/MusteriDetayPencereleri.tsx",
+  "src/panel/pages/ayarlar/DenetimKayitlariListesi.tsx",
+  "src/panel/pages/ayarlar/DenetimKaydiPenceresi.tsx",
   // Gösterge paneli (`/yonetim-yeni` iniş sayfası): saf AntD (Select, Tag,
   // Link) — ham `<button>`/`<input>` yok, pencere durumu yok.
   "src/panel/pages/gosterge/GostergePaneli.tsx",
@@ -408,6 +412,9 @@ export const OLCUM_TABANI = [
   "src/panel/pages/urunler/HasarliStokPencereleri.tsx",
   "src/panel/pages/urunler/KategoriListesi.tsx",
   "src/panel/pages/urunler/KategoriCekmecesi.tsx",
+  "src/panel/pages/urunler/Tanimlamalar.tsx",
+  "src/panel/pages/urunler/TedarikciListesi.tsx",
+  "src/panel/pages/urunler/TedarikciCekmecesi.tsx",
   "src/panel/pages/urunler/StokSayimiDetayi.tsx",
   "src/panel/pages/urunler/StokSayimiPencereleri.tsx",
   "src/panel/pages/urunler/UrunSecici.tsx",

@@ -242,10 +242,14 @@ export const PATHS = {
   adminNewStockMovements: "/yonetim-yeni/urunler/stok-hareketleri",
   adminNewInventory: "/yonetim-yeni/urunler/envanter",
   adminNewDamageEvents: "/yonetim-yeni/urunler/hasarli-stok",
+  adminNewDefinitions: "/yonetim-yeni/urunler/tanimlamalar",
   adminNewCategories: "/yonetim-yeni/urunler/kategoriler",
+  adminNewSuppliers: "/yonetim-yeni/urunler/tedarikciler",
   adminNewReturns: "/yonetim-yeni/siparisler/iadeler",
+  adminNewCustomer: "/yonetim-yeni/musteriler/:role/:id",
   adminNewOrders: "/yonetim-yeni/siparisler",
   adminNewCustomers: "/yonetim-yeni/musteriler",
+  adminNewAuditLogs: "/yonetim-yeni/ayarlar/denetim-kayitlari",
 } as const;
 
 export const ROUTES = {
@@ -408,10 +412,14 @@ export const ROUTES = {
   adminNewStockMovements: PATHS.adminNewStockMovements,
   adminNewInventory: PATHS.adminNewInventory,
   adminNewDamageEvents: PATHS.adminNewDamageEvents,
+  adminNewDefinitions: PATHS.adminNewDefinitions,
   adminNewCategories: PATHS.adminNewCategories,
+  adminNewSuppliers: PATHS.adminNewSuppliers,
   adminNewReturns: PATHS.adminNewReturns,
+  adminNewCustomer: (role: "admin" | "tutor" | "client", id: string | number) => `/yonetim-yeni/musteriler/${role}/${id}`,
   adminNewOrders: PATHS.adminNewOrders,
   adminNewCustomers: PATHS.adminNewCustomers,
+  adminNewAuditLogs: PATHS.adminNewAuditLogs,
 } as const;
 
 // Yasal belge id'si (lib/legalContent.ts) → URL. LegalPage kenar gezinmesi ve

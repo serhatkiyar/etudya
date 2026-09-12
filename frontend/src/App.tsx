@@ -108,8 +108,20 @@ const HasarliStokListesi = lazy(() =>
 const KategoriListesi = lazy(() =>
   import("@/panel/pages/urunler/KategoriListesi").then((m) => ({ default: m.KategoriListesi })),
 );
+const Tanimlamalar = lazy(() =>
+  import("@/panel/pages/urunler/Tanimlamalar").then((m) => ({ default: m.Tanimlamalar })),
+);
+const TedarikciListesi = lazy(() =>
+  import("@/panel/pages/urunler/TedarikciListesi").then((m) => ({ default: m.TedarikciListesi })),
+);
 const IadeListesi = lazy(() =>
   import("@/panel/pages/siparisler/IadeListesi").then((m) => ({ default: m.IadeListesi })),
+);
+const DenetimKayitlariListesi = lazy(() =>
+  import("@/panel/pages/ayarlar/DenetimKayitlariListesi").then((m) => ({ default: m.DenetimKayitlariListesi })),
+);
+const MusteriDetayi = lazy(() =>
+  import("@/panel/pages/musteriler/MusteriDetayi").then((m) => ({ default: m.MusteriDetayi })),
 );
 const UrunListesi = lazy(() =>
   import("@/panel/pages/urunler/UrunListesi").then((m) => ({ default: m.UrunListesi })),
@@ -712,11 +724,15 @@ function App() {
               <Route path="urunler/stok-hareketleri" element={<StokHareketleriListesi />} />
               <Route path="urunler/envanter" element={<EnvanterGenelBakis />} />
               <Route path="urunler/hasarli-stok" element={<HasarliStokListesi />} />
+              <Route path="urunler/tanimlamalar" element={<Tanimlamalar />} />
               <Route path="urunler/kategoriler" element={<KategoriListesi />} />
+              <Route path="urunler/tedarikciler" element={<TedarikciListesi />} />
               <Route path="urunler/:id" element={<UrunFormu />} />
               <Route path="siparisler" element={<SiparisListesi />} />
               <Route path="siparisler/iadeler" element={<IadeListesi />} />
               <Route path="musteriler" element={<MusteriListesi />} />
+              <Route path="musteriler/:role/:id" element={<MusteriDetayi />} />
+              <Route path="ayarlar/denetim-kayitlari" element={<DenetimKayitlariListesi />} />
             </Route>
           </Route>
 
