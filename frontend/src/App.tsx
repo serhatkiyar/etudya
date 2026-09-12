@@ -123,6 +123,15 @@ const IadeListesi = lazy(() =>
 const KuponListesi = lazy(() =>
   import("@/panel/pages/indirimler/KuponListesi").then((m) => ({ default: m.KuponListesi })),
 );
+const PaketlemeKuyrugu = lazy(() =>
+  import("@/panel/pages/paketleme/PaketlemeKuyrugu").then((m) => ({ default: m.PaketlemeKuyrugu })),
+);
+const HataCozme = lazy(() =>
+  import("@/panel/pages/ayarlar/HataCozme").then((m) => ({ default: m.HataCozme })),
+);
+const PersonelYetkiler = lazy(() =>
+  import("@/panel/pages/ayarlar/PersonelYetkiler").then((m) => ({ default: m.PersonelYetkiler })),
+);
 const GenelAyarlar = lazy(() =>
   import("@/panel/pages/ayarlar/GenelAyarlar").then((m) => ({ default: m.GenelAyarlar })),
 );
@@ -744,6 +753,9 @@ function App() {
               <Route path="musteriler" element={<MusteriListesi />} />
               <Route path="musteriler/:role/:id" element={<MusteriDetayi />} />
               <Route path="ayarlar/genel" element={<GenelAyarlar />} />
+              <Route path="ayarlar/personel-yetkiler" element={<PersonelYetkiler />} />
+              <Route path="ayarlar/hata-cozme" element={<HataCozme />} />
+              <Route path="paketleme" element={<PaketlemeKuyrugu />} />
               <Route path="ayarlar/denetim-kayitlari" element={<DenetimKayitlariListesi />} />
               <Route path="indirimler/kuponlar" element={<KuponListesi />} />
             </Route>
