@@ -484,6 +484,14 @@ const KAPI_KAPSAMI = [
   "src/panel/pages/urunler/UrunAracCubugu.tsx",
   // Stok sayımı listesi: propsuz mount olur, `useCountSessions` boş veri döner,
   // arama kutusu `ListePage`den ADLI gelir (`UrunListesi.tsx` ile aynı sınıf).
+  // Hasarlı stok: propsuz mount olur, Filtre/işlem düğmeleri ListePage'den ADLI gelir.
+  "src/panel/pages/urunler/HasarliStokListesi.tsx",
+  // Hasar penceresi: `kind` yokken çekmece kapalı, gövde mount edilmez.
+  "src/panel/pages/urunler/HasarliStokPencereleri.tsx",
+  // Envanter genel bakış: propsuz mount olur; izinli oturumda sayaç/ilgili ekran bağlantıları çizilir.
+  "src/panel/pages/urunler/EnvanterGenelBakis.tsx",
+  // Stok hareketleri: propsuz mount olur, arama kutusu `ListePage`den ADLI gelir.
+  "src/panel/pages/urunler/StokHareketleriListesi.tsx",
   // Sayım detayı: propsuz mount olur (`id` yok), sorgu yanıtsız → yükleniyor; kontroller veri dalında.
   "src/panel/pages/urunler/StokSayimiDetayi.tsx",
   // Sayım pencereleri: kapalıyken gövde mount edilmez (pencere kabuğu).
@@ -680,6 +688,8 @@ const KONTROLSUZ_EKRANLAR: Record<string, "sunum" | "kabuk" | "pencere-kabugu" |
   // Liste kabuğu: arama kutusu ve sayfalayıcı prop/veriyle gelir; propsuz
   // mount (arama ucu yok, veri yok) hiç kontrol çizmez.
   "src/panel/components/ListePage.tsx": "kosullu",
+  // Envanter genel bakış: sayaç kartları ve bağlantılar; form kontrolü yalnız izinli/verili dalda yok.
+  "src/panel/pages/urunler/EnvanterGenelBakis.tsx": "kosullu",
   "src/panel/pages/urunler/UrunOlusturCekmecesi.tsx": "pencere-kabugu",
   // Araç çubuğu yüzeyleri: kapıda mount edilen ilk export `FiltreCekmecesi`
   // ve `acik` propu geçilmediği için AntD `Drawer` gövdeyi hiç mount etmez —
@@ -688,6 +698,7 @@ const KONTROLSUZ_EKRANLAR: Record<string, "sunum" | "kabuk" | "pencere-kabugu" |
   "src/panel/pages/urunler/VaryantPenceresi.tsx": "pencere-kabugu",
   "src/panel/pages/urunler/YeniSayimCekmecesi.tsx": "pencere-kabugu",
   "src/panel/pages/urunler/StokSayimiPencereleri.tsx": "pencere-kabugu",
+  "src/panel/pages/urunler/HasarliStokPencereleri.tsx": "pencere-kabugu",
   "src/panel/pages/urunler/StokSayimiDetayi.tsx": "kosullu",
 };
 
