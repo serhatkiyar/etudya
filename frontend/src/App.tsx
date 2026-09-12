@@ -105,6 +105,12 @@ const EnvanterGenelBakis = lazy(() =>
 const HasarliStokListesi = lazy(() =>
   import("@/panel/pages/urunler/HasarliStokListesi").then((m) => ({ default: m.HasarliStokListesi })),
 );
+const KategoriListesi = lazy(() =>
+  import("@/panel/pages/urunler/KategoriListesi").then((m) => ({ default: m.KategoriListesi })),
+);
+const IadeListesi = lazy(() =>
+  import("@/panel/pages/siparisler/IadeListesi").then((m) => ({ default: m.IadeListesi })),
+);
 const UrunListesi = lazy(() =>
   import("@/panel/pages/urunler/UrunListesi").then((m) => ({ default: m.UrunListesi })),
 );
@@ -706,8 +712,10 @@ function App() {
               <Route path="urunler/stok-hareketleri" element={<StokHareketleriListesi />} />
               <Route path="urunler/envanter" element={<EnvanterGenelBakis />} />
               <Route path="urunler/hasarli-stok" element={<HasarliStokListesi />} />
+              <Route path="urunler/kategoriler" element={<KategoriListesi />} />
               <Route path="urunler/:id" element={<UrunFormu />} />
               <Route path="siparisler" element={<SiparisListesi />} />
+              <Route path="siparisler/iadeler" element={<IadeListesi />} />
               <Route path="musteriler" element={<MusteriListesi />} />
             </Route>
           </Route>
