@@ -254,6 +254,9 @@ export const PATHS = {
   adminNewStaffPermissions: "/yonetim-yeni/ayarlar/personel-yetkiler",
   adminNewOperations: "/yonetim-yeni/ayarlar/hata-cozme",
   adminNewPacking: "/yonetim-yeni/paketleme",
+  adminNewPackingPackages: "/yonetim-yeni/paketleme/paketler",
+  adminNewPackingPackage: "/yonetim-yeni/paketleme/paket/:id",
+  adminNewPackingReturns: "/yonetim-yeni/paketleme/geri-donus",
   adminNewAuditLogs: "/yonetim-yeni/ayarlar/denetim-kayitlari",
   adminNewCoupons: "/yonetim-yeni/indirimler/kuponlar",
 } as const;
@@ -430,6 +433,9 @@ export const ROUTES = {
   adminNewStaffPermissions: PATHS.adminNewStaffPermissions,
   adminNewOperations: PATHS.adminNewOperations,
   adminNewPacking: PATHS.adminNewPacking,
+  adminNewPackingPackages: PATHS.adminNewPackingPackages,
+  adminNewPackingPackage: (id: string | number) => `/yonetim-yeni/paketleme/paket/${id}`,
+  adminNewPackingReturns: PATHS.adminNewPackingReturns,
   adminNewAuditLogs: PATHS.adminNewAuditLogs,
   adminNewCoupons: PATHS.adminNewCoupons,
 } as const;
