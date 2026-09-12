@@ -248,8 +248,11 @@ export const PATHS = {
   adminNewReturns: "/yonetim-yeni/siparisler/iadeler",
   adminNewCustomer: "/yonetim-yeni/musteriler/:role/:id",
   adminNewOrders: "/yonetim-yeni/siparisler",
+  adminNewOrderDetail: "/yonetim-yeni/siparisler/:id",
   adminNewCustomers: "/yonetim-yeni/musteriler",
+  adminNewGeneralSettings: "/yonetim-yeni/ayarlar/genel",
   adminNewAuditLogs: "/yonetim-yeni/ayarlar/denetim-kayitlari",
+  adminNewCoupons: "/yonetim-yeni/indirimler/kuponlar",
 } as const;
 
 export const ROUTES = {
@@ -418,8 +421,11 @@ export const ROUTES = {
   adminNewReturns: PATHS.adminNewReturns,
   adminNewCustomer: (role: "admin" | "tutor" | "client", id: string | number) => `/yonetim-yeni/musteriler/${role}/${id}`,
   adminNewOrders: PATHS.adminNewOrders,
+  adminNewOrder: (id: string | number) => `/yonetim-yeni/siparisler/${id}`,
   adminNewCustomers: PATHS.adminNewCustomers,
+  adminNewGeneralSettings: PATHS.adminNewGeneralSettings,
   adminNewAuditLogs: PATHS.adminNewAuditLogs,
+  adminNewCoupons: PATHS.adminNewCoupons,
 } as const;
 
 // Yasal belge id'si (lib/legalContent.ts) → URL. LegalPage kenar gezinmesi ve

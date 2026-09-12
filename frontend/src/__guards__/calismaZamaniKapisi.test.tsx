@@ -478,12 +478,24 @@ const KAPI_KAPSAMI = [
   "src/panel/pages/ayarlar/DenetimKayitlariListesi.tsx",
   // Denetim ayrıntı penceresi: `kayit` yokken kapalı, gövde mount edilmez.
   "src/panel/pages/ayarlar/DenetimKaydiPenceresi.tsx",
+  // Genel ayarlar: propsuz mount olur; satırlar hook verisiyle doğar, form kontrolü yalnız gerekçe penceresinde.
+  "src/panel/pages/ayarlar/GenelAyarlar.tsx",
+  // Bayrak gerekçesi penceresi: `acik` yokken kapalı, gövde mount edilmez.
+  "src/panel/pages/ayarlar/BayrakGerekcePenceresi.tsx",
+  // Kuponlar: propsuz mount olur; izinli oturumda "Kupon Ekle" ve sayfalayıcı ADLI çizilir.
+  "src/panel/pages/indirimler/KuponListesi.tsx",
+  // Kupon oluşturma çekmecesi: `acik` yokken kapalı, gövde mount edilmez.
+  "src/panel/pages/indirimler/KuponCekmecesi.tsx",
   // Gösterge paneli: propsuz mount olur; dönem seçici (adlı) her durumda çizilir.
   "src/panel/pages/gosterge/GostergePaneli.tsx",
   // İadeler: propsuz mount olur; izinli oturumda Filtre/sayfalayıcı ADLI gelir.
   "src/panel/pages/siparisler/IadeListesi.tsx",
   // İade pencereleri: kapalıyken gövde mount edilmez (pencere kabuğu).
   "src/panel/pages/siparisler/IadePenceresi.tsx",
+  // Sipariş detayı: propsuz mount'ta rota parametresi yok → dostane hata + "Listeye dön".
+  "src/panel/pages/siparisler/SiparisDetayi.tsx",
+  // Sipariş detayı pencereleri: kapalıyken gövde mount edilmez (pencere kabuğu).
+  "src/panel/pages/siparisler/SiparisDetayPencereleri.tsx",
   // Siparişler modülü (commit `06ab4d2`): propsuz mount olur, `useAdminOrders`
   // boş veri döner, arama kutusu `ListePage`den ADLI gelir (aynı sınıf
   // `UrunListesi.tsx`) — `KONTROLSUZ_EKRANLAR`a değil kapıya girer.
@@ -725,8 +737,13 @@ const KONTROLSUZ_EKRANLAR: Record<string, "sunum" | "kabuk" | "pencere-kabugu" |
   "src/panel/pages/urunler/TedarikciCekmecesi.tsx": "pencere-kabugu",
   "src/panel/pages/urunler/Tanimlamalar.tsx": "sunum",
   "src/panel/pages/siparisler/IadePenceresi.tsx": "pencere-kabugu",
+  "src/panel/pages/siparisler/SiparisDetayPencereleri.tsx": "pencere-kabugu",
+  "src/panel/pages/siparisler/SiparisDetayi.tsx": "kosullu",
   "src/panel/pages/musteriler/MusteriDetayPencereleri.tsx": "pencere-kabugu",
   "src/panel/pages/ayarlar/DenetimKaydiPenceresi.tsx": "pencere-kabugu",
+  "src/panel/pages/ayarlar/BayrakGerekcePenceresi.tsx": "pencere-kabugu",
+  "src/panel/pages/ayarlar/GenelAyarlar.tsx": "kosullu",
+  "src/panel/pages/indirimler/KuponCekmecesi.tsx": "pencere-kabugu",
   // Müşteri detayı: form kontrolü yalnız silme çekmecesinde; propsuz mount hata kartı basar.
   "src/panel/pages/musteriler/MusteriDetayi.tsx": "kosullu",
   "src/panel/pages/urunler/StokSayimiDetayi.tsx": "kosullu",

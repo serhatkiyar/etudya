@@ -114,8 +114,17 @@ const Tanimlamalar = lazy(() =>
 const TedarikciListesi = lazy(() =>
   import("@/panel/pages/urunler/TedarikciListesi").then((m) => ({ default: m.TedarikciListesi })),
 );
+const SiparisDetayi = lazy(() =>
+  import("@/panel/pages/siparisler/SiparisDetayi").then((m) => ({ default: m.SiparisDetayi })),
+);
 const IadeListesi = lazy(() =>
   import("@/panel/pages/siparisler/IadeListesi").then((m) => ({ default: m.IadeListesi })),
+);
+const KuponListesi = lazy(() =>
+  import("@/panel/pages/indirimler/KuponListesi").then((m) => ({ default: m.KuponListesi })),
+);
+const GenelAyarlar = lazy(() =>
+  import("@/panel/pages/ayarlar/GenelAyarlar").then((m) => ({ default: m.GenelAyarlar })),
 );
 const DenetimKayitlariListesi = lazy(() =>
   import("@/panel/pages/ayarlar/DenetimKayitlariListesi").then((m) => ({ default: m.DenetimKayitlariListesi })),
@@ -730,9 +739,13 @@ function App() {
               <Route path="urunler/:id" element={<UrunFormu />} />
               <Route path="siparisler" element={<SiparisListesi />} />
               <Route path="siparisler/iadeler" element={<IadeListesi />} />
+              {/* Statik `iadeler` yukarıda; `:id` yalnız sayısal kimlik için. */}
+              <Route path="siparisler/:id" element={<SiparisDetayi />} />
               <Route path="musteriler" element={<MusteriListesi />} />
               <Route path="musteriler/:role/:id" element={<MusteriDetayi />} />
+              <Route path="ayarlar/genel" element={<GenelAyarlar />} />
               <Route path="ayarlar/denetim-kayitlari" element={<DenetimKayitlariListesi />} />
+              <Route path="indirimler/kuponlar" element={<KuponListesi />} />
             </Route>
           </Route>
 
