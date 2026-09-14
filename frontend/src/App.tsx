@@ -129,11 +129,20 @@ const PaketListesi = lazy(() =>
 const EgitmenOnBasvurulari = lazy(() =>
   import("@/panel/pages/egitmenler/EgitmenOnBasvurulari").then((m) => ({ default: m.EgitmenOnBasvurulari })),
 );
+const EgitmenOneCikarmalar = lazy(() =>
+  import("@/panel/pages/egitmenler/EgitmenOneCikarmalar").then((m) => ({ default: m.EgitmenOneCikarmalar })),
+);
 const EgitmenDiplomaDogrulama = lazy(() =>
   import("@/panel/pages/egitmenler/EgitmenDiplomaDogrulama").then((m) => ({ default: m.EgitmenDiplomaDogrulama })),
 );
 const EgitmenIlanlari = lazy(() =>
   import("@/panel/pages/egitmenler/EgitmenIlanlari").then((m) => ({ default: m.EgitmenIlanlari })),
+);
+const KutuphaneListesi = lazy(() =>
+  import("@/panel/pages/kutuphaneler/KutuphaneListesi").then((m) => ({ default: m.KutuphaneListesi })),
+);
+const DenemeKataloglari = lazy(() =>
+  import("@/panel/pages/kutuphaneler/DenemeKataloglari").then((m) => ({ default: m.DenemeKataloglari })),
 );
 const DagitimTahtasi = lazy(() =>
   import("@/panel/pages/dagitim/DagitimTahtasi").then((m) => ({ default: m.DagitimTahtasi })),
@@ -814,6 +823,9 @@ function App() {
               <Route path="egitmenler" element={<EgitmenIlanlari />} />
               <Route path="egitmenler/on-basvurular" element={<EgitmenOnBasvurulari />} />
               <Route path="egitmenler/diplomalar" element={<EgitmenDiplomaDogrulama />} />
+              <Route path="egitmenler/one-cikarmalar" element={<EgitmenOneCikarmalar />} />
+              <Route path="kutuphaneler" element={<KutuphaneListesi />} />
+              <Route path="kutuphaneler/deneme-kataloglari" element={<DenemeKataloglari />} />
               <Route path="ayarlar/denetim-kayitlari" element={<DenetimKayitlariListesi />} />
               <Route path="indirimler/kuponlar" element={<KuponListesi />} />
             </Route>
