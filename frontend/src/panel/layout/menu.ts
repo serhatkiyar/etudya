@@ -294,7 +294,25 @@ export const PANEL_MENU: PanelMenuItem[] = [
       { key: "dagitim-araclar", label: "Araçlar", path: PATHS.adminNewDeliveryVehicles, requiredPermission: "delivery" },
     ],
   },
-  { key: "dersler", label: "Dersler", icon: "read" },
+  {
+    key: "dersler",
+    label: "Dersler",
+    icon: "read",
+    children: [
+      {
+        key: "rezervasyonlar",
+        label: "Rezervasyonlar",
+        path: PATHS.adminNewBookings,
+        requiredPermission: "bookings",
+      },
+      {
+        key: "talepler",
+        label: "Talepler",
+        path: PATHS.adminNewDemands,
+        requiredPermission: "demands",
+      },
+    ],
+  },
   {
     key: "egitmenler",
     label: "Eğitmenler",
@@ -326,7 +344,20 @@ export const PANEL_MENU: PanelMenuItem[] = [
       },
     ],
   },
-  { key: "moderasyon", label: "Moderasyon", icon: "safety" },
+  {
+    key: "moderasyon",
+    label: "Moderasyon",
+    icon: "safety",
+    children: [
+      {
+        key: "sikayetler",
+        label: "Şikayetler",
+        path: PATHS.adminNewReports,
+        requiredPermission: "reports",
+      },
+      { key: "ad-degisiklikleri", label: "Ad Değişiklikleri" },
+    ],
+  },
   { key: "finans", label: "Finans", icon: "wallet" },
 ];
 

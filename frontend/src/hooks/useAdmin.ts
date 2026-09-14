@@ -129,11 +129,12 @@ export function useAdminAuditLogs(params: AdminAuditParams, enabled = true) {
   });
 }
 
-export function useAdminDemands(params: AdminDemandsParams) {
+export function useAdminDemands(params: AdminDemandsParams, enabled = true) {
   return useQuery({
     queryKey: ["admin", "demands", params],
     queryFn: () => fetchAdminDemands(params),
     placeholderData: (previous) => previous,
+    enabled,
   });
 }
 
@@ -215,11 +216,12 @@ export function useAdminBookings(params: { limit?: number; offset?: number } = {
   });
 }
 
-export function useAdminBookingList(params: AdminBookingsParams) {
+export function useAdminBookingList(params: AdminBookingsParams, enabled = true) {
   return useQuery({
     queryKey: ["admin", "bookings", "list", params],
     queryFn: () => fetchAdminBookingList(params),
     placeholderData: (previous) => previous,
+    enabled,
   });
 }
 
