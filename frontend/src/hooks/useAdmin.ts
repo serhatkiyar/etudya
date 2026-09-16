@@ -38,16 +38,16 @@ import {
 } from "@/api/admin";
 import type { AdminRoleCreate, AdminRoleInput, AdminUserRolePath } from "@/types";
 
-export function useAdminPermissions(enabled = true) {
-  return useQuery({ queryKey: ["admin", "access", "permissions"], queryFn: fetchAdminPermissions, enabled });
+export function useAdminPermissions() {
+  return useQuery({ queryKey: ["admin", "access", "permissions"], queryFn: fetchAdminPermissions });
 }
 
-export function useAdminRoles(enabled = true) {
-  return useQuery({ queryKey: ["admin", "access", "roles"], queryFn: fetchAdminRoles, enabled });
+export function useAdminRoles() {
+  return useQuery({ queryKey: ["admin", "access", "roles"], queryFn: fetchAdminRoles });
 }
 
-export function useAdminRoleAssignments(enabled = true) {
-  return useQuery({ queryKey: ["admin", "access", "assignments"], queryFn: fetchAdminRoleAssignments, enabled });
+export function useAdminRoleAssignments() {
+  return useQuery({ queryKey: ["admin", "access", "assignments"], queryFn: fetchAdminRoleAssignments });
 }
 
 function useInvalidateAdminAccess() {
@@ -88,21 +88,19 @@ export function useAdminStats() {
   });
 }
 
-export function useAdminRevenue(range: "day" | "week" | "month", enabled = true) {
+export function useAdminRevenue(range: "day" | "week" | "month") {
   return useQuery({
     queryKey: ["admin", "revenue", range],
     queryFn: () => fetchAdminRevenue(range),
     staleTime: 60_000,
-    enabled,
   });
 }
 
-export function useAdminDashboard(range: "day" | "week" | "month", enabled = true) {
+export function useAdminDashboard(range: "day" | "week" | "month") {
   return useQuery({
     queryKey: ["admin", "dashboard", range],
     queryFn: () => fetchAdminDashboard(range),
     refetchInterval: 60_000,
-    enabled,
   });
 }
 
@@ -114,29 +112,27 @@ export function useAdminUsers(params: AdminUsersParams = { limit: 25, offset: 0 
   });
 }
 
-export function useAdminUser(role: AdminUserRolePath | undefined, id: number, enabled = true) {
+export function useAdminUser(role: AdminUserRolePath | undefined, id: number) {
   return useQuery({
     queryKey: ["admin", "users", "detail", role, id],
     queryFn: () => fetchAdminUser(role!, id),
-    enabled: enabled && role !== undefined && Number.isInteger(id) && id > 0,
+    enabled: role !== undefined && Number.isInteger(id) && id > 0,
   });
 }
 
-export function useAdminAuditLogs(params: AdminAuditParams, enabled = true) {
+export function useAdminAuditLogs(params: AdminAuditParams) {
   return useQuery({
     queryKey: ["admin", "audit-logs", params],
     queryFn: () => fetchAdminAuditLogs(params),
     placeholderData: (previous) => previous,
-    enabled,
   });
 }
 
-export function useAdminDemands(params: AdminDemandsParams, enabled = true) {
+export function useAdminDemands(params: AdminDemandsParams) {
   return useQuery({
     queryKey: ["admin", "demands", params],
     queryFn: () => fetchAdminDemands(params),
     placeholderData: (previous) => previous,
-    enabled,
   });
 }
 
@@ -152,12 +148,11 @@ export function useCancelAdminDemand() {
   });
 }
 
-export function useAdminTutors(enabled = true) {
+export function useAdminTutors() {
   return useQuery({
     queryKey: ["admin", "tutors"],
     queryFn: fetchAdminTutors,
     refetchInterval: 30_000,
-    enabled,
   });
 }
 
@@ -218,12 +213,11 @@ export function useAdminBookings(params: { limit?: number; offset?: number } = {
   });
 }
 
-export function useAdminBookingList(params: AdminBookingsParams, enabled = true) {
+export function useAdminBookingList(params: AdminBookingsParams) {
   return useQuery({
     queryKey: ["admin", "bookings", "list", params],
     queryFn: () => fetchAdminBookingList(params),
     placeholderData: (previous) => previous,
-    enabled,
   });
 }
 
@@ -246,19 +240,11 @@ export function useAdminToggleDisputeBooking() {
 
 // ── Diploma doğrulama kuyruğu ──
 
-/**
- * Diploma doğrulama kuyruğu. Yanıt TCKN ve kısa ömürlü imzalı belge adresi taşır:
- *  - `enabled=false` (yetkisiz oturum) hem ilk isteği hem 30 sn'lik yoklamayı tamamen kapatır;
- *  - `gcTime: 0` ile son gözlemci gidince önbellekteki PII anında düşer (ekran kapanınca artık bellekte durmaz).
- * Parametre varsayılanlı: eski çağıran (`AdminHome`) davranışını aynen korur.
- */
-export function usePendingEducations(enabled = true) {
+export function usePendingEducations() {
   return useQuery({
     queryKey: ["admin", "educations", "pending"],
     queryFn: fetchPendingEducations,
-    enabled,
-    refetchInterval: enabled ? 30_000 : false,
-    gcTime: 0,
+    refetchInterval: 30_000,
   });
 }
 
@@ -276,11 +262,10 @@ export function useVerifyEducation() {
 
 // ── Eğitmen ön başvuruları (lead) ──
 
-export function useAdminTutorPreApplications(status?: string, enabled = true, limit = 100, offset = 0) {
+export function useAdminTutorPreApplications(status?: string) {
   return useQuery({
-    queryKey: ["admin", "tutor-pre-applications", status ?? "all", limit, offset],
-    queryFn: () => fetchAdminTutorPreApplications(status, limit, offset),
-    enabled,
+    queryKey: ["admin", "tutor-pre-applications", status ?? "all"],
+    queryFn: () => fetchAdminTutorPreApplications(status),
   });
 }
 
@@ -297,15 +282,10 @@ export function useUpdateTutorPreApplicationStatus() {
 
 // ── İlan öne çıkarma ──
 
-/**
- * Öne çıkarma satışları. `enabled=false` (yetkisiz oturum) isteği tamamen kapatır; `limit`/`offset`
- * gerçek sunucu sayfalamasıdır. Parametreler varsayılanlı: eski çağıran aynen çalışır.
- */
-export function useAdminPromotions(status?: string, enabled = true, limit = 100, offset = 0) {
+export function useAdminPromotions(status?: string) {
   return useQuery({
-    queryKey: ["admin", "promotions", status ?? "all", limit, offset],
-    queryFn: () => fetchAdminPromotions(status, limit, offset),
-    enabled,
+    queryKey: ["admin", "promotions", status ?? "all"],
+    queryFn: () => fetchAdminPromotions(status),
   });
 }
 

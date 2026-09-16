@@ -103,11 +103,10 @@ export function useDeleteLibraryReview(libraryId: number) {
 
 /* ── Admin ── */
 
-export function useAdminLibraries(enabled = true) {
+export function useAdminLibraries() {
   return useQuery({
     queryKey: ["libraries", "admin"],
     queryFn: listLibrariesAdmin,
-    enabled,
   });
 }
 

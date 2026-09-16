@@ -6,11 +6,10 @@ import {
 } from "@/api/nameChanges";
 import type { NameChangeStatus } from "@/types";
 
-export function useAdminNameChangeRequests(status?: NameChangeStatus, enabled = true) {
+export function useAdminNameChangeRequests(status?: NameChangeStatus) {
   return useQuery({
     queryKey: ["admin", "name-change-requests", status ?? "all"],
     queryFn: () => fetchAdminNameChangeRequests(status),
-    enabled,
   });
 }
 
