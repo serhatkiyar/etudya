@@ -20,7 +20,8 @@ import { useMobil } from "@/hooks/useMedyaSorgusu";
 import { useGeriDonus } from "@/hooks/useGeriDonus";
 import { ROUTES } from "@/lib/routes";
 import { useAramaDurumu } from "@/hooks/useAramaDurumu";
-import { ilceOzeti } from "@/lib/yerArama";
+import { kutuphaneHapBasligi } from "@/lib/aramaBasligi";
+import { konumOzeti } from "@/lib/yerArama";
 import { useYakinimdaKonum } from "@/hooks/useYakinimdaKonum";
 import { useKonumStore } from "@/store/konumStore";
 import { KUTUPHANE_ARAMA, kutuphaneIstegi } from "@/lib/aramaUrl";
@@ -88,7 +89,6 @@ export default function Libraries() {
   const { degerler, ayarla, filtreli, params: searchParams } = useAramaDurumu(KUTUPHANE_ARAMA);
   const { konum, sayfa: page } = degerler;
   const district = konum.ilce;
-  const setDistrict = (v: string[]) => ayarla({ konum: { ...konum, ilce: v } });
 
   const [view, setView] = useState<ViewMode>("list");
   const mobil = useMobil();
@@ -250,17 +250,9 @@ export default function Libraries() {
         </div>
       </div>
 
-      {/* Aktif ilçe chip'leri */}
-      {district.map((d) => (
-        <button
-          key={d}
-          onClick={() => setDistrict(district.filter((x) => x !== d))}
-          className="shrink-0 inline-flex items-center gap-1 rounded-full border border-marka-line bg-marka-soft px-3.5 py-1.5 text-sm font-medium text-marka-metin-hover transition hover:bg-marka-line "
-        >
-          {d}
-          <span aria-hidden className="ml-0.5 text-xs">✕</span>
-        </button>
-      ))}
+      {/* İLÇE ÇİPİ YOK (16 Eyl 2026): konum hapta yazıyor ("Merkez"); Merkez
+          seçimi burada dört ayrı ilçe çipine açılıyordu. Eğitmen şeridiyle
+          aynı kural — hapta olan şeritte tekrar etmez. */}
 
       {/* Aktif olanak chip'leri */}
       {amenities.map((a) => (
@@ -287,13 +279,8 @@ export default function Libraries() {
      (`mobilUstGizle`) ve sayfa kendi başlığını çizer. Çipler ve sıralama
      `AramaMobilBaslik`in kendi şeridinde; masaüstündeki geniş filtre şeridi
      `md:` altında çizilmez, ikisi aynı anda görünmez. */
+  /* İlçe çipi yok: konum başlıkta (eğitmen ekranıyla aynı kural). */
   const mobilCipler: FiltreCipi[] = [
-    ...district.map((d) => ({
-      id: `ilce-${d}`,
-      etiket: `${d} ✕`,
-      aktif: true,
-      onClick: () => setDistrict(district.filter((x) => x !== d)),
-    })),
     ...amenities.map((a) => ({
       id: `olanak-${a}`,
       etiket: `${amenityLabel(a)} ✕`,
@@ -302,14 +289,18 @@ export default function Libraries() {
     })),
   ];
 
+  const mobilHap = kutuphaneHapBasligi({
+    konum: konumOzeti({ yer: konum.yer, ilce: district, yakinimda: degerler.yakinimda }),
+    olanakSayisi: amenities.length,
+  });
   const mobilBaslik = (
     <div
       className="-mx-4 mb-3 border-b border-slate-100 bg-[#fafafa]/95 px-4 pb-2 pt-3 backdrop-blur-md sticky z-30 md:hidden"
       style={{ top: "var(--yapiskan-ust, 0px)" }}
     >
       <AramaMobilBaslik
-        baslik={degerler.q || "Kütüphane ara"}
-        ozet={ilceOzeti(district) ?? "Tüm Adana"}
+        baslik={mobilHap.baslik}
+        ozet={mobilHap.ozet}
         onHap={() => setAramaAcik(true)}
         onGeri={geriDon}
         onFiltre={() => setShowFilters(true)}

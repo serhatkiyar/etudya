@@ -13,20 +13,20 @@ import { useDebounce } from "@/hooks/useDebounce";
 import { getErrorMessage } from "@/lib/errors";
 import { TeachingMode, TutorSort } from "@/types";
 import type { FeaturedTutorParams, TutorSearchParams } from "@/api/tutors";
-import { CategoryBar } from "@/components/CategoryBar";
-import { BigSearch, CompactSearch } from "@/components/HeroSearch";
+import { CategoryBar, type CategoryKey } from "@/components/CategoryBar";
+import { CompactSearch, DersArama, KutuphaneArama } from "@/components/HeroSearch";
 import { MobilAramaAkisi } from "@/components/kesif/MobilAramaAkisi";
 import { type DersSekli } from "@/components/AramaSecicileri";
-import { TRENDING_SEARCHES } from "@/lib/trendingSearches";
 import { useAramaDurumu } from "@/hooks/useAramaDurumu";
-import { EGITMEN_ARAMA, egitmenIstegi } from "@/lib/aramaUrl";
+import { EGITMEN_ARAMA, dersSorgusu, egitmenIstegi, kutuphaneAramaAdresi } from "@/lib/aramaUrl";
 import { filtreliMi } from "@/lib/urlSemasi";
 import { EgitmenFiltreModali } from "@/components/EgitmenFiltreModali";
 import { useKonumStore } from "@/store/konumStore";
 import { useYakinimdaKonum } from "@/hooks/useYakinimdaKonum";
 import { useMobil } from "@/hooks/useMedyaSorgusu";
 import { AramaMobilBaslik, type FiltreCipi } from "@/components/AramaMobilBaslik";
-import { ilceOzeti, yerEtiketi, yerinIlceleri, type YerSecimi } from "@/lib/yerArama";
+import { egitmenHapBasligi } from "@/lib/aramaBasligi";
+import { ilceListesindenYer, konumOzeti, yerinIlceleri, type YerSecimi } from "@/lib/yerArama";
 
 /* ─── options ─────────────────────────────────────────── */
 
@@ -81,14 +81,6 @@ export default function PublicMarketplace() {
   const yer = konum.yer;
   const limit = limitForPage(page, PER_PAGE);
 
-  const setSubjects = (v: string[]) => ayarla({ ders: v });
-  const setDistrict = (v: string[]) => ayarla({ konum: { ...konum, ilce: v } });
-  /* "Tüm yerler" (null) ilçeyi de düşürür; eskiden `konum.ilce` korunup
-     seçim kutudan silinmiş görünürken adreste kalıyordu (16 Eyl 2026). */
-  const setYer = (v: YerSecimi | null) =>
-    ayarla({
-      konum: { yer: v?.tur === "mahalle" ? v : null, ilce: yerinIlceleri(v) },
-    });
   const setExam = (v: string) => ayarla({ sinav: v });
 
   // Sıralama ADRESTE (9 Eyl 2026). Yerel state'teyken paylaşılamıyor,
@@ -123,8 +115,6 @@ export default function PublicMarketplace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedQ]);
 
-  const removeSubject = (s: string) =>
-    setSubjects(subjects.filter((x) => x !== s));
 
   /*
    * Şema değeri → API isteği: `Marketplace` ile AYNI fonksiyon.
@@ -188,26 +178,92 @@ export default function PublicMarketplace() {
 
   // Geniş aramada arama butonuna basınca (q/district zaten canlı state'i
   // sürdüğü için) yalnızca geniş paneli kapat.
+  /* Taslak: geniş hap her AÇILIŞTA adresten yeniden çözülür — kullanıcı
+     hapı kapatıp çipten filtre değiştirse bile bir sonraki açılış güncel. */
+  const taslagiCoz = () => ({
+    ders: subjects[0] ?? "",
+    dersEtiket: subjects[0] ?? q,
+    sekil: sekil as DersSekli,
+    yer: ilceListesindenYer(yer, district),
+    yakinimda: degerler.yakinimda,
+  });
+  const [taslak, setTaslak] = useState(taslagiCoz);
+  /* Geniş aramadaki sekme (16 Eyl 2026): "Kütüphaneler"e basmak sayfayı
+     değiştirmez, formu kütüphane hapına çevirir; Ara → /kutuphaneler. Eğitmen
+     taslağı bu arada durur, sekme geri gelince aynen görünür. */
+  const [aramaKategori, setAramaKategori] = useState<CategoryKey>("egitmenler");
+  const [kTaslak, setKTaslak] = useState<{ yer: YerSecimi | null; yakinimda: boolean }>({
+    yer: null,
+    yakinimda: false,
+  });
+  const [oncekiAcik, setOncekiAcik] = useState(false);
+  if (searchOpen !== oncekiAcik) {
+    setOncekiAcik(searchOpen);
+    if (searchOpen) {
+      setTaslak(taslagiCoz());
+      setAramaKategori("egitmenler");
+    }
+  }
+  const submitKutuphane = (e: React.FormEvent) => {
+    e.preventDefault();
+    navigate(
+      kutuphaneAramaAdresi({
+        konum: {
+          yer: kTaslak.yer?.tur === "mahalle" ? kTaslak.yer : null,
+          ilce: yerinIlceleri(kTaslak.yer),
+        },
+        yakinimda: kTaslak.yakinimda,
+      })
+    );
+    setSearchOpen(false);
+  };
+
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
+    ayarla({
+      ...dersSorgusu(taslak.ders, taslak.dersEtiket),
+      sekil: taslak.sekil ? [taslak.sekil] : [],
+      konum: {
+        yer: taslak.yer?.tur === "mahalle" ? taslak.yer : null,
+        ilce: yerinIlceleri(taslak.yer),
+      },
+      yakinimda: taslak.yakinimda,
+    });
     setSearchOpen(false);
   };
 
   /* ── Navbar ortası ──
      Kapalı: kompakt arama pill'i (tıklayınca geniş hali açar).
      Açık:  ana sayfadaki kategori çubuğu (sekmeler başka sayfaya götürür). */
+  /* Hapın iki satırı (telefonda başlık, masaüstünde daralmış hap) `lib/aramaBasligi`den: konum seçiliyse başlık konumu
+     söyler ("Çukurova bölgesindeki eğitmenler"), alt satır ders + şekil. */
+  const mobilHap = egitmenHapBasligi({
+    q,
+    dersler: subjects,
+    konum: konumOzeti({
+      yer,
+      ilce: district,
+      yakinimda: degerler.yakinimda,
+      uzaktan: sekil === TeachingMode.ONLINE,
+    }),
+    sekil: sekil,
+  });
+
   const navCenter = (
     <div key={searchOpen ? "cats" : "compact"} className="w-full animate-in fade-in duration-300">
       {searchOpen ? (
-        <CategoryBar active="egitmenler" />
+        <CategoryBar active={aramaKategori} onSec={setAramaKategori} />
       ) : (
         <div className="flex w-full justify-center">
           <CompactSearch
             active="egitmenler"
-            placeholder="Ders ara… (ör. Lise Matematik)"
-            q={q}
-            district={district}
-            remote={sekil === TeachingMode.ONLINE}
+            placeholder="Ders ekleyin"
+            /* Seçili ders de görünür (kullanıcı, 16 Eyl 2026: "Matematik
+               seçiyorum, çubukta yazmıyor"): `q` yalnız serbest metindi,
+               katalogdan seçilen `ders` hapa hiç gitmiyordu. */
+            /* Telefon başlığıyla aynı kaynaktan; masaüstünde "|" ile
+               ayrılmış parçalar: "Çukurova | Matematik | Yüz yüze". */
+            parcalar={mobilHap.parcalar}
             onOpen={() => setSearchOpen(true)}
           />
         </div>
@@ -217,21 +273,45 @@ export default function PublicMarketplace() {
 
   /* ── Navbar altı ──
      Açık: ana sayfadaki büyük arama hapı. Kapalı: filtre çubuğu. */
+  /* GENİŞ ARAMA = ANA SAYFADAKİ HAP, ADRESTEN DOLU (kullanıcı kararı,
+     16 Eyl 2026: "tekrar çubuğa tıklayınca aramayı yaparkenki bilgiler
+     orada girili olmalı"). Eskiden burada ayrı bir `BigSearch` vardı (yer +
+     ders); ders şeklini ve Yakınımda'yı bilmiyor, seçilmiş dersi de
+     göstermiyordu. Taslak hap açıldığında adresten çözülür; Ara adrese
+     yazar. Telefonun adımlı yüzeyi (`MobilAramaAkisi`) aynı şeyi yapıyor. */
   const bigSearchRow = (
     <div className="flex justify-center px-4 pb-3 pt-1 sm:px-6">
-      <BigSearch
-        q={q}
-        setQ={setQ}
-        district={district}
-        setDistrict={setDistrict}
+      {aramaKategori === "kutuphaneler" ? (
+        <KutuphaneArama
+          yer={kTaslak.yer}
+          /* Fonksiyonel güncelleme ŞART: hap yer seçince art arda setYer ve
+             setYakinimda(false) çağırır; ikincisi eski kapanıştaki `yer`i
+             (null) geri yazıyordu, Merkez seçimi kayboluyordu (ölçüldü). */
+          setYer={(v) =>
+            setKTaslak((o) => ({ yer: v, yakinimda: v ? false : o.yakinimda }))
+          }
+          yakinimda={kTaslak.yakinimda}
+          setYakinimda={(v) =>
+            setKTaslak((o) => ({ yer: v ? null : o.yer, yakinimda: v }))
+          }
+          onSubmit={submitKutuphane}
+        />
+      ) : (
+      <DersArama
+        ders={taslak.ders}
+        dersEtiket={taslak.dersEtiket}
+        onDersChange={(qDeger, etiket) =>
+          setTaslak((o) => ({ ...o, ders: qDeger, dersEtiket: etiket }))
+        }
+        sekil={taslak.sekil}
+        setSekil={(v) => setTaslak((o) => ({ ...o, sekil: v }))}
+        yer={taslak.yer}
+        setYer={(v) => setTaslak((o) => ({ ...o, yer: v }))}
+        yakinimda={taslak.yakinimda}
+        setYakinimda={(v) => setTaslak((o) => ({ ...o, yakinimda: v }))}
         onSubmit={submitSearch}
-        placeholder="Ders ekleyin"
-        yer={yer}
-        setYer={setYer}
-        solBaslik="Yer"
-        sagBaslik="Ders"
-        trending={TRENDING_SEARCHES}
       />
+      )}
     </div>
   );
 
@@ -287,17 +367,10 @@ export default function PublicMarketplace() {
         </button>
       )}
 
-      {/* Aktif ders chip'leri */}
-      {subjects.map((s) => (
-        <button
-          key={s}
-          onClick={() => removeSubject(s)}
-          className="shrink-0 inline-flex items-center gap-1 rounded-full border border-marka-line bg-marka-soft px-3.5 py-1.5 text-sm font-medium text-marka-metin-hover transition hover:bg-marka-line "
-        >
-          {s}
-          <span aria-hidden className="ml-0.5 text-xs">✕</span>
-        </button>
-      ))}
+      {/* DERS ÇİPİ ve DERS ŞEKLİ ŞERİTTE YOK (kullanıcı kararı, 16 Eyl 2026):
+          ikisi de üstteki hapta yazıyor ("Çukurova bölgesindeki eğitmenler /
+          Matematik • Yüz yüze"); şeritte tekrar gürültüydü. Değiştirmek için
+          hap açılır. Sınav çipi kalıyor — hap onu taşımıyor. */}
       </div>
     </div>
   );
@@ -316,58 +389,25 @@ export default function PublicMarketplace() {
      "Herhangi hafta • Misafir ekleyin" gibi): yer yoksa "Tüm Adana", ders
      şekli yoksa "Ders şekli ekleyin" daveti. Boş parça gizlenmez — kullanıcı
      neyi SEÇMEDİĞİNİ de görür ve hap onu tamamlamaya çağırır. */
-  const mobilAramaOzeti = [
-    yer ? yerEtiketi(yer) : (ilceOzeti(district) ?? "Tüm Adana"),
-    sekil === TeachingMode.ONLINE
-      ? "Uzaktan"
-      : sekil === TeachingMode.IN_PERSON
-        ? "Yüz yüze"
-        : "Ders şekli ekleyin",
-  ].join("  •  ");
 
   /* Çipler UYDURMA DEĞİL: hepsi zaten adreste yaşayan ve arama isteğine giden
      filtrelerdir. Ders şekli TEK seçimdir — aynı çipe tekrar dokunmak filtreyi
      kaldırır; iki çip birden seçili görünseydi kullanıcıya olmayan bir
      kombinasyon vaat edilirdi. */
-  const setSekil = (v: DersSekli) => ayarla({ sekil: v ? [v] : [] });
+  /* Şeritte DERS ŞEKLİ ve DERS ÇİPİ YOK (kullanıcı kararı, 16 Eyl 2026):
+     ikisi de hapın iki satırında zaten yazıyor ("Matematik • Uzaktan");
+     şeritte tekrarı gürültüydü. Değiştirmek için hap dokunulur. Sınav çipi
+     kalıyor — hap onu taşımıyor. */
   const mobilCipler: FiltreCipi[] = [
-    {
-      id: "uzaktan",
-      etiket: "Uzaktan",
-      aktif: sekil === TeachingMode.ONLINE,
-      onClick: () =>
-        setSekil(sekil === TeachingMode.ONLINE ? "" : TeachingMode.ONLINE),
-    },
-    {
-      id: "yuzyuze",
-      etiket: "Yüz yüze",
-      aktif: sekil === TeachingMode.IN_PERSON,
-      onClick: () =>
-        setSekil(sekil === TeachingMode.IN_PERSON ? "" : TeachingMode.IN_PERSON),
-    },
     ...(exam
       ? [{ id: "exam", etiket: `${exam} ✕`, aktif: true, onClick: () => setExam("") }]
       : []),
-    ...subjects.map((s) => ({
-      id: `subject-${s}`,
-      etiket: `${s} ✕`,
-      aktif: true,
-      onClick: () => removeSubject(s),
-    })),
   ];
 
   const mobilUst = mobil ? (
     <AramaMobilBaslik
-      baslik={
-        q
-          ? `${q} eğitmenleri`
-          : subjects.length === 1
-            ? `${subjects[0]} eğitmenleri`
-            : subjects.length
-              ? `${subjects.length} ders için eğitmenler`
-              : "Tüm eğitmenler"
-      }
-      ozet={mobilAramaOzeti}
+      baslik={mobilHap.baslik}
+      ozet={mobilHap.ozet}
       onHap={() => setMobilAramaAcik(true)}
       onGeri={() => navigate(-1)}
       onFiltre={() => setShowFilters(true)}
