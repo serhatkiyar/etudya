@@ -12,7 +12,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDebounce } from "@/hooks/useDebounce";
 import { getErrorMessage } from "@/lib/errors";
 import { useSurfaceStore } from "@/store/surfaceStore";
-import { ROLE_IDS, TeachingMode, TutorSort } from "@/types";
+import { ROLE_IDS, TeachingMode } from "@/types";
 import type { FeaturedTutorParams, TutorSearchParams } from "@/api/tutors";
 import { CategoryBar, type CategoryKey } from "@/components/CategoryBar";
 import { CompactSearch, DersArama, KutuphaneArama } from "@/components/HeroSearch";
@@ -51,15 +51,6 @@ const esitle = (kutu: string, deger: number | undefined) =>
   metinSayisi(kutu) === deger ? kutu : sayiMetni(deger);
 
 /* ─── options ─────────────────────────────────────────── */
-
-const SORT_OPTIONS: { value: TutorSort; label: string; kisa: string }[] = [
-  // `label` masaüstü açılır menüsü (orada yer bol ve "Sıralama:" öneki menünün
-  // ne olduğunu söylüyor), `kisa` telefon çipi — yanındaki ok zaten bunun bir
-  // seçim olduğunu söylüyor ve uzun etiket 390px'te şeridin yarısını yiyor.
-  { value: TutorSort.RELEVANCE, label: "Sıralama: Önerilen", kisa: "Önerilen" },
-  { value: TutorSort.RATING_DESC, label: "Sıralama: En Yüksek Puan", kisa: "En yüksek puan" },
-  { value: TutorSort.PRICE_ASC, label: "Sıralama: En Düşük Fiyat", kisa: "En düşük fiyat" },
-];
 
 const MODE_ALL = "ALL" as const;
 /** Aramada yalnız iki şekil vardır; `BOTH` filtre olarak anlamsızdır. */
@@ -108,17 +99,12 @@ export default function Marketplace() {
     sekil: modes,
     sinav: exam,
     cinsiyet: gender,
-    sirala,
     yakinimda,
   } = degerler;
-  const sort = sirala || TutorSort.RELEVANCE;
   const district = konum.ilce;
   const yer = konum.yer;
 
   const setExam = (v: string) => ayarla({ sinav: v });
-  const setSort = (v: TutorSort) =>
-    // `RELEVANCE` varsayılan: adrese yazılmaz, boşa çekilir.
-    ayarla({ sirala: v === TutorSort.RELEVANCE ? "" : v });
 
   // Serbest metin YEREL: her tuş vuruşunda adres yazmak geçmişi kirletir.
   const [q, setQ] = useState(degerler.q);
@@ -458,42 +444,29 @@ export default function Marketplace() {
       {/* Filtreler butonu */}
       <button
         onClick={() => setShowFilters(true)}
-        className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold shadow-sm transition hover:shadow ${
+        className={`relative flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold shadow-sm transition hover:shadow ${
           hasModalFilters
-            ? "border-slate-900 bg-slate-900 text-white "
+            ? "border-slate-900 bg-white text-slate-900 "
             : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 "
         }`}
       >
         <FilterIconSvg />
         Filtreler
+        {/* Etkin filtre SAYISI, telefon başlığındaki rozetle aynı dil
+            (koyu, küçük). Turuncu onay işareti marka aksanını aksiyon dışı
+            bir yerde kullanıyordu. */}
         {hasModalFilters && (
-          <span className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-marka text-[9px] font-bold text-marka-fg ">
-            ✓
+          <span
+            aria-hidden
+            className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-slate-900 px-1 text-[11px] font-semibold leading-none text-white ring-2 ring-white"
+          >
+            {mobilFiltreSayisi}
           </span>
         )}
       </button>
 
-      <div className="h-5 w-px shrink-0 bg-slate-200 " />
-
-      {/* Sıralama açılır menüsü */}
-      <div className="relative shrink-0">
-        <select
-          value={sort}
-          onChange={(e) => setSort(e.target.value as TutorSort)}
-          className={`appearance-none rounded-full border px-3.5 py-1.5 pr-8 text-sm font-medium outline-none transition focus:ring-2 focus:ring-marka-focus/20 ${
-            sort !== TutorSort.RELEVANCE
-              ? "border-slate-900 bg-slate-900 text-white "
-              : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 "
-          }`}
-        >
-          {SORT_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>{opt.label}</option>
-          ))}
-        </select>
-        <div className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 ${sort !== TutorSort.RELEVANCE ? 'text-white ' : 'text-slate-400 '}`}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M6 9l6 6 6-6"/></svg>
-        </div>
-      </div>
+      {/* SIRALAMA YOK (kullanıcı kararı, 16 Eyl 2026): şerit "Filtreler |
+          uygulanan filtreler" — tek ayraç. */}
 
       <div className="h-5 w-px shrink-0 bg-slate-200 " />
 
@@ -505,7 +478,7 @@ export default function Marketplace() {
           onClick={togglePricePopover}
           className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition ${
             minRate || maxRate
-              ? "border-slate-900 bg-slate-900 text-white "
+              ? "border-slate-900 bg-white text-slate-900 "
               : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 "
           }`}
         >
@@ -585,12 +558,6 @@ export default function Marketplace() {
       onGeri={() => navigate(-1)}
       onFiltre={() => setShowFilters(true)}
       filtreSayisi={mobilFiltreSayisi}
-      siralama={{
-        deger: sort,
-        secenekler: SORT_OPTIONS.map((o) => ({ value: o.value, kisa: o.kisa })),
-        onChange: (v) => setSort(v as TutorSort),
-        varsayilan: TutorSort.RELEVANCE,
-      }}
       cipler={mobilCipler}
       filtreIkonu={<FilterIconSvg />}
     />
