@@ -13,6 +13,7 @@ import {
 } from "@/lib/aramaUrl";
 import { bosDeger } from "@/lib/urlSemasi";
 import { useKonumStore } from "@/store/konumStore";
+import { SegmentedControl } from "@/components/SegmentedControl";
 import { Gender } from "@/types";
 
 /**
@@ -43,7 +44,16 @@ import { Gender } from "@/types";
    arama hapının kendi adımı, burada ikinci bir yerden değiştirilmesi hapla
    çelişiyordu. */
 
-const GENDER_OPTIONS: { value: Gender.MALE | Gender.FEMALE; label: string }[] = [
+/* Cinsiyet, Airbnb'nin "Yerin türü" bölmeli seçicisiyle (kullanıcı kararı,
+   16 Eyl 2026): Tümü | Kadın | Erkek. "" = filtre yok. Faset sayısı etikete
+   eklenir ki seçim yapılmadan kaç eğitmen olduğu görülsün. */
+type CinsiyetSecimi = Gender.MALE | Gender.FEMALE | "";
+const MESAFE_SECENEKLERI: { value: string; label: string }[] = [
+  { value: "", label: "Farketmez" },
+  ...[1, 3, 5, 10, 15, 25].map((km) => ({ value: String(km), label: `${km} km` })),
+];
+const GENDER_OPTIONS: { value: CinsiyetSecimi; label: string }[] = [
+  { value: "", label: "Tümü" },
   { value: Gender.FEMALE, label: "Kadın" },
   { value: Gender.MALE, label: "Erkek" },
 ];
@@ -146,41 +156,29 @@ export function EgitmenFiltreModali({
         </div>
 
         <div className="flex-1 space-y-8 overflow-y-auto p-6">
-          {/* Mesafe */}
+          {/* Mesafe — YALNIZ "Yakınımda" seçiliyken (kullanıcı kararı, 16 Eyl
+              2026): konum niyeti arama hapında verilir, bu pencere yalnız
+              yarıçapı ayarlar. Yatay sabit seçenekler: Farketmez | 1 | 3 | 5 |
+              10 | 15 | 25 km; Farketmez niyeti kaldırır ve bölüm kapanır. */}
+          {yakinimda && (
           <div>
             <h3 className="mb-3 text-sm font-semibold text-slate-900 ">Mesafe</h3>
-            <div className="relative">
-              <select
-                aria-label="Mesafe"
-                value={yakinimda ? radiusKm : ""}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (!val) {
-                    unut();
-                    ayarla({ yakinimda: false, yaricap: undefined });
-                    return;
-                  }
-                  // Niyet ADRESTE, koordinat yalnız bellekte. İzin
-                  // verilmezse niyet geri alınır, yoksa adreste hiçbir şey
-                  // yapmayan bir filtre asılı kalırdı.
-                  ayarla({ yakinimda: true, yaricap: Number(val) });
-                  if (!konum) iste(() => ayarla({ yakinimda: false, yaricap: undefined }));
-                }}
-                className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-900 shadow-sm outline-none transition focus:border-marka-mid focus:ring-2 focus:ring-marka/20 "
-              >
-                <option value="">Farketmez (Her Yer)</option>
-                <option value="5">En fazla 5 km</option>
-                <option value="10">En fazla 10 km</option>
-                <option value="25">En fazla 25 km</option>
-                <option value="50">En fazla 50 km</option>
-                <option value="100">En fazla 100 km</option>
-              </select>
-              <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-400">
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                </svg>
-              </span>
-            </div>
+            <SegmentedControl<string>
+              options={MESAFE_SECENEKLERI}
+              value={yakinimda ? String(radiusKm) : ""}
+              onChange={(val) => {
+                if (!val) {
+                  unut();
+                  ayarla({ yakinimda: false, yaricap: undefined });
+                  return;
+                }
+                // Niyet ADRESTE, koordinat yalnız bellekte. İzin verilmezse
+                // niyet geri alınır, yoksa adreste hiçbir şey yapmayan bir
+                // filtre asılı kalırdı.
+                ayarla({ yakinimda: true, yaricap: Number(val) });
+                if (!konum) iste(() => ayarla({ yakinimda: false, yaricap: undefined }));
+              }}
+            />
             {yukleniyor && (
               <p className="mt-2 animate-pulse text-xs font-medium text-marka-metin">Konum alınıyor…</p>
             )}
@@ -188,6 +186,7 @@ export function EgitmenFiltreModali({
               <p className="mt-2 text-xs font-medium text-emerald-600">✓ Konumunuz kullanılıyor</p>
             )}
           </div>
+          )}
 
           {/* Fiyat aralığı */}
           <div>
@@ -209,35 +208,18 @@ export function EgitmenFiltreModali({
             />
           </div>
 
-          {/* Cinsiyet */}
+          {/* Eğitmen cinsiyeti — bölmeli seçici */}
           <div>
-            <h3 className="mb-3 text-sm font-semibold text-slate-900 ">Cinsiyet</h3>
-            <div className="flex flex-wrap gap-2">
-              {GENDER_OPTIONS.map((opt) => {
-                const adet = fasetler?.[opt.value];
-                return (
-                  <button
-                    key={opt.value}
-                    onClick={() =>
-                      ayarla({ cinsiyet: gender === opt.value ? "" : opt.value })
-                    }
-                    className={`rounded-xl px-4 py-2 text-sm font-medium transition ${
-                      gender === opt.value
-                        ? "bg-marka text-marka-fg shadow-sm ring-1 ring-marka-focus"
-                        : "bg-slate-50 text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100 "
-                    }`}
-                  >
-                    {opt.label}
-                    {/* Sayı, filtre TIKLANMADAN ÖNCE kendini açıklar. */}
-                    {adet !== undefined && (
-                      <span className={gender === opt.value ? "ml-1.5 opacity-80" : "ml-1.5 text-slate-400"}>
-                        {adet}
-                      </span>
-                    )}
-                  </button>
-                );
+            <h3 className="mb-3 text-sm font-semibold text-slate-900 ">Eğitmen cinsiyeti</h3>
+            <SegmentedControl<CinsiyetSecimi>
+              options={GENDER_OPTIONS.map((opt) => {
+                // Sayı, filtre TIKLANMADAN ÖNCE kendini açıklar.
+                const adet = opt.value ? fasetler?.[opt.value] : undefined;
+                return { value: opt.value, label: adet !== undefined ? `${opt.label} (${adet})` : opt.label };
               })}
-            </div>
+              value={gender}
+              onChange={(v) => ayarla({ cinsiyet: v })}
+            />
             {/* SESSİZ ELEME artık sessiz değil: `gender == FEMALE`
                 karşılaştırması hem NULL hem UNSPECIFIED satırları eliyor.
                 Yalnız filtre ETKİNKEN gösterilir. */}
