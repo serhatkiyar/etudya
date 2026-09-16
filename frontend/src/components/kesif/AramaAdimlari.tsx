@@ -168,7 +168,7 @@ function OneriSatiri({
  * kategorisinin dili. Karışmıyor çünkü bu liste yalnız Eğitmenler sekmesinde
  * çiziliyor ve satırın yanında ders adı yazıyor.
  */
-function DersSimgesi() {
+export function DersSimgesi() {
   return (
     <svg
       className="h-6 w-6 text-slate-900"
@@ -456,8 +456,9 @@ export function AramaAdimlari({
         key={`${o.secim.tur}-${o.baslik}-${o.altBaslik}`}
         simge={<KonumSimgesi />}
         baslik={o.baslik}
-        /* Alt başlık YOK: liste yalnız ilçelerden oluşuyor ve hepsinin altında
-           aynı "Adana" yazıyordu — hiçbir şey ayırt etmeyen bir tekrar. */
+        /* İlçe ve Merkez'de alt başlık YOK (kullanıcı kararı, 16 Eyl 2026);
+           yalnız mahallede ilçe adı kalır. */
+        altBaslik={o.secim.tur === "mahalle" ? o.altBaslik : undefined}
         onSec={() => {
           /* Semt seçmek "yakınımda"yı iptal eder: ikisi aynı anda anlamsız. */
           setYakinimda(false);

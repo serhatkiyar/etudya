@@ -9,7 +9,6 @@ import { MobilAramaAkisi } from "@/components/kesif/MobilAramaAkisi";
 import { FullScreenSpinner } from "@/components/Spinner";
 import type { DersSekli } from "@/components/AramaSecicileri";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useDebounce } from "@/hooks/useDebounce";
 import { useMobil } from "@/hooks/useMedyaSorgusu";
 import { useAramaDurumu } from "@/hooks/useAramaDurumu";
 import {
@@ -19,7 +18,12 @@ import {
 } from "@/lib/aramaUrl";
 import { TUTOR_NAV, UYE_NAV } from "@/lib/nav";
 import { PATHS } from "@/lib/routes";
-import { type YerSecimi } from "@/lib/yerArama";
+import {
+  type YerSecimi,
+  ilceListesindenYer,
+  yerEtiketi,
+  yerinIlceleri,
+} from "@/lib/yerArama";
 import { useAuthStore } from "@/store/authStore";
 import { useSurfaceStore } from "@/store/surfaceStore";
 import { ROLE_IDS, TeachingMode } from "@/types";
@@ -124,37 +128,22 @@ export function KesifKabugu() {
     ayarla: kAyarla,
     filtreli: kFiltreli,
   } = useAramaDurumu(KUTUPHANE_ARAMA);
-  const [kQ, setKQ] = useState(kDegerler.q);
-  const kDebounced = useDebounce(kQ);
-
-  /* Dış gezinme (geri/ileri, paylaşılan bağlantı) kutuyu günceller. */
-  useEffect(() => {
-    if (!kutuphaneMi) return;
-    setKQ((onceki) => (kDegerler.q !== onceki ? kDegerler.q : onceki));
-  }, [kDegerler.q, kutuphaneMi]);
-
-  /* Debounce'lu metin adrese `replace` ile yazılır: her harf ayrı bir geçmiş
-     girdisi olsaydı geri tuşu harf harf geri alırdı. `ayarla` tabanı KORUR,
-     yani olanak/sıralama/sayfa parametreleri düşmez. */
-  useEffect(() => {
-    if (!kutuphaneMi) return;
-    if (kDebounced.trim() !== kDegerler.q) kAyarla({ q: kDebounced }, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kDebounced, kutuphaneMi]);
+  /* Kütüphane ad kutusu KALKTI (16 Eyl 2026); hap yalnız yer sorar. Eski
+     `q` senkron/debounce mantığı onunla gitti. */
 
   /* Kutu ADRESİ okur: mahalle seçiliyse o, değilse tek ilçe seçiliyse ilçe.
      Eskiden yalnız `konum.yer`e (mahalle) bakılıyordu; ilçe seçilince adres
      `?ilce=Seyhan` oluyor ama kutu "İlçe seçin" demeye devam ediyordu
      (ölçüldü, 16 Eyl 2026). */
   const kIlce = kDegerler.konum.ilce;
-  const kYer: YerSecimi | null =
-    kDegerler.konum.yer ??
-    (kIlce.length === 1 ? { tur: "ilce", ilce: kIlce[0] } : null);
+  const kYer: YerSecimi | null = ilceListesindenYer(kDegerler.konum.yer, kIlce);
   /* "Tüm yerler" (null) ilçeyi de DÜŞÜRÜR. Eskiden `ilce: kIlce` ile eski
      ilçe korunuyordu; seçim kutudan silinmiş gibi görünüp adreste kalıyordu —
      "Tüm yerler çalışmıyor" dediğin buydu. */
   const setKYer = (v: YerSecimi | null) =>
-    kAyarla({ konum: { yer: v, ilce: v ? [v.ilce] : [] } });
+    kAyarla({
+      konum: { yer: v?.tur === "mahalle" ? v : null, ilce: yerinIlceleri(v) },
+    });
   /* Kütüphanede niyet doğrudan adreste; koordinatı liste sayfası ister
      (`useYakinimdaKonum`). Açılınca ilçe/mahalle düşer — ikisi birlikte
      anlamsız. */
@@ -218,7 +207,7 @@ export function KesifKabugu() {
         sekil: sekil ? [sekil] : [],
         konum: {
           yer: yer?.tur === "mahalle" ? yer : null,
-          ilce: yer ? [yer.ilce] : [],
+          ilce: yerinIlceleri(yer),
         },
         yakinimda,
       })
@@ -245,8 +234,6 @@ export function KesifKabugu() {
      Nöbetçi: `__guards__/aramaHapiIkizligi.test.ts`. */
   const hap = kutuphaneMi ? (
     <KutuphaneArama
-      q={kQ}
-      setQ={setKQ}
       yer={kYer}
       setYer={setKYer}
       yakinimda={kDegerler.yakinimda}
@@ -271,11 +258,16 @@ export function KesifKabugu() {
     />
   );
 
-  const hapMetni = kutuphaneMi ? kQ : dersEtiket;
+  /* Kompakt hapın metni: kütüphanede yer (ya da "Yakınımda"), eğitmende ders. */
+  const hapMetni = kutuphaneMi
+    ? kDegerler.yakinimda
+      ? "Yakınımda"
+      : yerEtiketi(kYer)
+    : dersEtiket;
   const hapIlce = kutuphaneMi
     ? kIlce
-    : sekil === TeachingMode.IN_PERSON && yer
-      ? [yer.ilce]
+    : sekil === TeachingMode.IN_PERSON
+      ? yerinIlceleri(yer)
       : [];
 
   /* Telefonda swap YOK: kompakt hap `mobilUst` yuvasında kalıcı durur, bu yuva
