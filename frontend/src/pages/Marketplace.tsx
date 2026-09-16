@@ -22,6 +22,7 @@ import { TRENDING_SEARCHES } from "@/lib/trendingSearches";
 import { useAramaDurumu } from "@/hooks/useAramaDurumu";
 import { EgitmenFiltreModali } from "@/components/EgitmenFiltreModali";
 import { useKonumStore } from "@/store/konumStore";
+import { useYakinimdaKonum } from "@/hooks/useYakinimdaKonum";
 import { bosDeger, filtreliMi } from "@/lib/urlSemasi";
 import {
   EGITMEN_ARAMA,
@@ -113,8 +114,10 @@ export default function Marketplace() {
 
   const setSubjects = (v: string[]) => ayarla({ ders: v });
   const setDistrict = (v: string[]) => ayarla({ konum: { ...konum, ilce: v } });
+  /* "Tüm yerler" (null) ilçeyi de düşürür; eskiden `konum.ilce` korunup
+     seçim kutudan silinmiş görünürken adreste kalıyordu (16 Eyl 2026). */
   const setYer = (v: YerSecimi | null) =>
-    ayarla({ konum: { yer: v, ilce: v ? [v.ilce] : konum.ilce } });
+    ayarla({ konum: { yer: v, ilce: v ? [v.ilce] : [] } });
   const setExam = (v: string) => ayarla({ sinav: v });
   const setModes = (v: AramaSekli[]) => ayarla({ sekil: v });
   const setSort = (v: TutorSort) =>
@@ -187,6 +190,10 @@ export default function Marketplace() {
   // Konum artık `store/konumStore`da: YAZAN yer filtre penceresi (ortak
   // bileşen), OKUYAN yer bu sayfa. Yerel state ile paylaşılamazdı.
   const konumum = useKonumStore((s) => s.konum);
+  /* Adresteki "yakınımda" niyeti koordinat ister; izin yoksa bayrak düşer. */
+  useYakinimdaKonum(yakinimda, () =>
+    ayarla({ yakinimda: false, yaricap: undefined }, { replace: true })
+  );
 
   const modeSegment: AramaSekli | typeof MODE_ALL = modes[0] ?? MODE_ALL;
   const selectMode = (v: AramaSekli | typeof MODE_ALL) =>

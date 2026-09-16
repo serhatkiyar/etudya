@@ -111,12 +111,13 @@ export function KesifKabugu() {
      yazar, çünkü altındaki liste onu canlı okuyor. */
   /* Buradaki durum MASAÜSTÜ hapınındır; telefonun adımlı yüzeyi kendi
      taslağını `MobilAramaAkisi` içinde tutuyor. İkisi aynı anda ekranda
-     olmadığı için ayrışmaları görünür değil. "Yakınımda" yalnız adımlı
-     yüzeyde sorulduğu için burada karşılığı YOK. */
+     olmadığı için ayrışmaları görünür değil. "Yakınımda" artık burada da
+     var (16 Eyl 2026): yer seçicinin ilk satırı, telefondakiyle aynı. */
   const [ders, setDers] = useState("");
   const [dersEtiket, setDersEtiket] = useState("");
   const [sekil, setSekil] = useState<DersSekli>("");
   const [yer, setYer] = useState<YerSecimi | null>(null);
+  const [yakinimda, setYakinimda] = useState(false);
 
   const {
     degerler: kDegerler,
@@ -141,10 +142,28 @@ export function KesifKabugu() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kDebounced, kutuphaneMi]);
 
-  const kYer = kDegerler.konum.yer;
+  /* Kutu ADRESİ okur: mahalle seçiliyse o, değilse tek ilçe seçiliyse ilçe.
+     Eskiden yalnız `konum.yer`e (mahalle) bakılıyordu; ilçe seçilince adres
+     `?ilce=Seyhan` oluyor ama kutu "İlçe seçin" demeye devam ediyordu
+     (ölçüldü, 16 Eyl 2026). */
   const kIlce = kDegerler.konum.ilce;
+  const kYer: YerSecimi | null =
+    kDegerler.konum.yer ??
+    (kIlce.length === 1 ? { tur: "ilce", ilce: kIlce[0] } : null);
+  /* "Tüm yerler" (null) ilçeyi de DÜŞÜRÜR. Eskiden `ilce: kIlce` ile eski
+     ilçe korunuyordu; seçim kutudan silinmiş gibi görünüp adreste kalıyordu —
+     "Tüm yerler çalışmıyor" dediğin buydu. */
   const setKYer = (v: YerSecimi | null) =>
-    kAyarla({ konum: { yer: v, ilce: v ? [v.ilce] : kIlce } });
+    kAyarla({ konum: { yer: v, ilce: v ? [v.ilce] : [] } });
+  /* Kütüphanede niyet doğrudan adreste; koordinatı liste sayfası ister
+     (`useYakinimdaKonum`). Açılınca ilçe/mahalle düşer — ikisi birlikte
+     anlamsız. */
+  const setKYakinimda = (v: boolean) =>
+    kAyarla(
+      v
+        ? { yakinimda: true, konum: { yer: null, ilce: [] } }
+        : { yakinimda: false }
+    );
 
   /* ── Üst barın açık/kapalı hâli ──
      Airbnb davranışı: birazcık kaydırınca daralt. TELEFONDA ÇALIŞMAZ ve bu
@@ -201,6 +220,7 @@ export function KesifKabugu() {
           yer: yer?.tur === "mahalle" ? yer : null,
           ilce: yer ? [yer.ilce] : [],
         },
+        yakinimda,
       })
     );
     setMobilAramaAcik(false);
@@ -229,6 +249,8 @@ export function KesifKabugu() {
       setQ={setKQ}
       yer={kYer}
       setYer={setKYer}
+      yakinimda={kDegerler.yakinimda}
+      setYakinimda={setKYakinimda}
       onSubmit={submitKutuphane}
     />
   ) : (
@@ -243,6 +265,8 @@ export function KesifKabugu() {
       setSekil={setSekil}
       yer={yer}
       setYer={setYer}
+      yakinimda={yakinimda}
+      setYakinimda={setYakinimda}
       onSubmit={submitEgitmen}
     />
   );
