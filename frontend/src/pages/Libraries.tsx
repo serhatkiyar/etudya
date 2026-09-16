@@ -15,12 +15,14 @@ import { AMENITY_OPTIONS, amenityLabel } from "@/lib/amenities";
 import { amenityIcon } from "@/lib/amenityIcons";
 import { LibraryRow } from "@/components/VitrinSeridi";
 import { AramaMobilBaslik, type FiltreCipi } from "@/components/AramaMobilBaslik";
+import { FiltreAcilir } from "@/components/FiltreAcilir";
+import { MesafeSecici } from "@/components/MesafeSecici";
 import { MobilAramaAkisi } from "@/components/kesif/MobilAramaAkisi";
 import { useMobil } from "@/hooks/useMedyaSorgusu";
 import { useGeriDonus } from "@/hooks/useGeriDonus";
 import { ROUTES } from "@/lib/routes";
 import { useAramaDurumu } from "@/hooks/useAramaDurumu";
-import { kutuphaneHapBasligi } from "@/lib/aramaBasligi";
+import { kutuphaneHapBasligi, uzaklikCipi } from "@/lib/aramaBasligi";
 import { konumOzeti } from "@/lib/yerArama";
 import { useYakinimdaKonum } from "@/hooks/useYakinimdaKonum";
 import { useKonumStore } from "@/store/konumStore";
@@ -112,6 +114,11 @@ export default function Libraries() {
      niyet adresten düşer. Eğitmen sonuç sayfalarıyla aynı depo. */
   const konumum = useKonumStore((s) => s.konum);
   const geoLoading = useKonumStore((s) => s.yukleniyor);
+  /* Şeritteki açılır çip. */
+  const [uzaklikAcik, setUzaklikAcik] = useState(false);
+  const yakinimdaKaldir = () => ayarla({ yakinimda: false, yaricap: undefined, sirala: "" });
+  /* Rozet: olanaklar + Yakınımda (eğitmen ekranıyla aynı sayım). */
+  const filtreSayisi = amenities.length + (degerler.yakinimda ? 1 : 0);
   const [showFilters, setShowFilters] = useState(false);
   // Sayfa durumu URL'de (bkz. lib/pagination.ts) — paylaşılan bağlantı
   // karşı tarafta ilk sayfaya dönmesin, geri tuşu listeyi sıfırlamasın.
@@ -191,12 +198,12 @@ export default function Libraries() {
         <FilterIconSvg />
         Filtreler
         {/* Rozet eğitmen şeridiyle aynı: koyu, düğmenin sağ üst köşesinde. */}
-        {amenities.length > 0 && (
+        {filtreSayisi > 0 && (
           <span
             aria-hidden
             className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-slate-900 px-1 text-[11px] font-semibold leading-none text-white ring-2 ring-white"
           >
-            {amenities.length}
+            {filtreSayisi}
           </span>
         )}
       </button>
@@ -204,6 +211,25 @@ export default function Libraries() {
       {/* SIRALAMA YOK (kullanıcı kararı, 16 Eyl 2026): şerit "Filtreler |
           uygulanan filtreler" — tek ayraç. */}
       <div className="h-5 w-px shrink-0 bg-slate-200 " />
+
+      {/* AÇILIR UZAKLIK ÇİPİ — eğitmen şeridiyle aynı bileşen (16 Eyl 2026). */}
+      {degerler.yakinimda && (
+        <FiltreAcilir
+          etiket={uzaklikCipi(degerler.yaricap)}
+          aktif
+          acik={uzaklikAcik}
+          onAc={() => setUzaklikAcik(true)}
+          onKapat={() => setUzaklikAcik(false)}
+          onTemizle={yakinimdaKaldir}
+          genislik="w-[460px]"
+        >
+          <MesafeSecici
+            yaricap={degerler.yaricap}
+            sec={(km) => ayarla({ yakinimda: true, yaricap: km })}
+            kaldir={yakinimdaKaldir}
+          />
+        </FiltreAcilir>
+      )}
 
       {/* İLÇE ÇİPİ YOK (16 Eyl 2026): konum hapta yazıyor ("Merkez"); Merkez
           seçimi burada dört ayrı ilçe çipine açılıyordu. Eğitmen şeridiyle
@@ -236,6 +262,9 @@ export default function Libraries() {
      `md:` altında çizilmez, ikisi aynı anda görünmez. */
   /* İlçe çipi yok: konum başlıkta (eğitmen ekranıyla aynı kural). */
   const mobilCipler: FiltreCipi[] = [
+    ...(degerler.yakinimda
+      ? [{ id: "uzaklik", etiket: uzaklikCipi(degerler.yaricap), aktif: true, onClick: () => setShowFilters(true) }]
+      : []),
     ...amenities.map((a) => ({
       id: `olanak-${a}`,
       etiket: `${amenityLabel(a)} ✕`,
@@ -250,7 +279,7 @@ export default function Libraries() {
   });
   const mobilBaslik = (
     <div
-      className="-mx-4 mb-3 border-b border-slate-100 bg-[#fafafa]/95 px-4 pb-2 pt-3 backdrop-blur-md sticky z-30 md:hidden"
+      className="-mx-4 mb-3 border-b border-slate-100 bg-[#f4f4f4]/95 px-4 pb-2 pt-3 backdrop-blur-md sticky z-30 md:hidden"
       style={{ top: "var(--yapiskan-ust, 0px)" }}
     >
       <AramaMobilBaslik
@@ -259,7 +288,7 @@ export default function Libraries() {
         onHap={() => setAramaAcik(true)}
         onGeri={geriDon}
         onFiltre={() => setShowFilters(true)}
-        filtreSayisi={amenities.length}
+        filtreSayisi={filtreSayisi}
         cipler={mobilCipler}
         filtreIkonu={<FilterIconSvg />}
       />
@@ -287,7 +316,7 @@ export default function Libraries() {
       {filtreli && mobil && mobilBaslik}
       {filtreli && (
         <div
-          className="-mx-4 mb-3 hidden border-b border-slate-100 bg-[#fafafa]/85 backdrop-blur-md sticky z-20 sm:-mx-6 md:block"
+          className="-mx-4 mb-3 hidden border-b border-slate-100 bg-[#f4f4f4]/95 backdrop-blur-md sticky z-20 sm:-mx-6 md:block"
           style={{ top: "var(--yapiskan-ust, 0px)" }}
         >
           {filterBar}
@@ -322,7 +351,7 @@ export default function Libraries() {
           filtrelenmiş bir listenin üstünde "Çukurova Kütüphaneleri" şeridi hem
           çelişki hem de her tuş vuruşunda dört ek sorgu demek. */}
       {!filtreli && (
-        <div className="space-y-2">
+        <div className="space-y-8">
           {["Çukurova", "Seyhan", "Yüreğir", "Sarıçam"].map((ilce) => (
             <LibraryRow
               key={ilce}
@@ -449,7 +478,20 @@ export default function Libraries() {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-6">
+              <div className="flex-1 space-y-8 overflow-y-auto p-6">
+                {/* Mesafe — eğitmen penceresiyle AYNI kural: yalnız Yakınımda
+                    seçiliyken; Farketmez niyeti kaldırır. */}
+                {degerler.yakinimda && (
+                  <div>
+                    <h3 className="mb-3 text-sm font-semibold text-slate-900 ">Mesafe</h3>
+                    <MesafeSecici
+                      yaricap={degerler.yaricap}
+                      sec={(km) => ayarla({ yakinimda: true, yaricap: km })}
+                      kaldir={yakinimdaKaldir}
+                    />
+                  </div>
+                )}
+                <div>
                 <p className="mb-3 text-sm text-slate-500 ">
                   Aradığın özelliklere sahip mekânları süz.
                 </p>
@@ -471,6 +513,7 @@ export default function Libraries() {
                       </button>
                     );
                   })}
+                </div>
                 </div>
               </div>
 

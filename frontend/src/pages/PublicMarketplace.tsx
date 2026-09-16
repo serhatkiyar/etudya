@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useState, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   limitForPage,
@@ -25,7 +25,10 @@ import { useKonumStore } from "@/store/konumStore";
 import { useYakinimdaKonum } from "@/hooks/useYakinimdaKonum";
 import { useMobil } from "@/hooks/useMedyaSorgusu";
 import { AramaMobilBaslik, type FiltreCipi } from "@/components/AramaMobilBaslik";
-import { egitmenHapBasligi } from "@/lib/aramaBasligi";
+import { FiltreAcilir } from "@/components/FiltreAcilir";
+import { FiyatAraligi } from "@/components/FiyatAraligi";
+import { MesafeSecici } from "@/components/MesafeSecici";
+import { egitmenHapBasligi, uzaklikCipi } from "@/lib/aramaBasligi";
 import { ilceListesindenYer, konumOzeti, yerinIlceleri, type YerSecimi } from "@/lib/yerArama";
 
 /* ─── options ─────────────────────────────────────────── */
@@ -80,6 +83,9 @@ export default function PublicMarketplace() {
   // Sıralama ADRESTE (9 Eyl 2026). Yerel state'teyken paylaşılamıyor,
   // yenilemede sıfırlanıyor ve geri tuşu onu geri almıyordu — incelenen yedi
   const [showFilters, setShowFilters] = useState(false);
+  /* Şeritteki açılır çipler: tek seferde tek pencere. */
+  const [acikFiltre, setAcikFiltre] = useState<"fiyat" | "uzaklik" | null>(null);
+  const kapatAcilir = useCallback(() => setAcikFiltre(null), []);
   // Koordinat adrese YAZILMAZ; yalnız istekte kullanılır.
   const konumum = useKonumStore((s) => s.konum);
   /* Adresteki "yakınımda" niyeti koordinat ister; izin yoksa bayrak düşer. */
@@ -336,6 +342,36 @@ export default function PublicMarketplace() {
           uygulanan filtreler" — tek ayraç. */}
       <div className="h-5 w-px shrink-0 bg-slate-200 " />
 
+      {/* AÇILIR ÇİPLER — Airbnb "Fiyat ⌄ / Yerin türü ⌄" (kullanıcı kararı,
+          16 Eyl 2026). Gövdeler filtre penceresiyle ORTAK bileşen. */}
+      <FiltreAcilir
+        etiket="Fiyat"
+        aktif={degerler.minFiyat !== undefined || degerler.maxFiyat !== undefined}
+        acik={acikFiltre === "fiyat"}
+        onAc={() => setAcikFiltre("fiyat")}
+        onKapat={kapatAcilir}
+        onTemizle={() => ayarla({ minFiyat: undefined, maxFiyat: undefined })}
+      >
+        <FiyatAraligi acik={acikFiltre === "fiyat"} />
+      </FiltreAcilir>
+      {degerler.yakinimda && (
+        <FiltreAcilir
+          etiket={uzaklikCipi(degerler.yaricap)}
+          aktif
+          acik={acikFiltre === "uzaklik"}
+          onAc={() => setAcikFiltre("uzaklik")}
+          onKapat={kapatAcilir}
+          onTemizle={() => ayarla({ yakinimda: false, yaricap: undefined })}
+          genislik="w-[460px]"
+        >
+          <MesafeSecici
+            yaricap={degerler.yaricap}
+            sec={(km) => ayarla({ yakinimda: true, yaricap: km })}
+            kaldir={() => ayarla({ yakinimda: false, yaricap: undefined })}
+          />
+        </FiltreAcilir>
+      )}
+
       {/* Aktif sınav chip'i */}
       {exam && (
         <button
@@ -379,6 +415,12 @@ export default function PublicMarketplace() {
      şeritte tekrarı gürültüydü. Değiştirmek için hap dokunulur. Sınav çipi
      kalıyor — hap onu taşımıyor. */
   const mobilCipler: FiltreCipi[] = [
+    ...(degerler.minFiyat !== undefined || degerler.maxFiyat !== undefined
+      ? [{ id: "fiyat", etiket: "Fiyat", aktif: true, onClick: () => setShowFilters(true) }]
+      : []),
+    ...(degerler.yakinimda
+      ? [{ id: "uzaklik", etiket: uzaklikCipi(degerler.yaricap), aktif: true, onClick: () => setShowFilters(true) }]
+      : []),
     ...(exam
       ? [{ id: "exam", etiket: `${exam} ✕`, aktif: true, onClick: () => setExam("") }]
       : []),
