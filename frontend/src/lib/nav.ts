@@ -128,14 +128,19 @@ export const TUTOR_PANO_SEKMELERI: NavItem[] = [
       ROUTES.tutorEarnings,
     ],
   },
-  { to: ROUTES.messages, label: "Mesajlarım" },
+  // Takvim ve Analizler şeride girdi (Modül 7, 17 Eyl 2026, kullanıcı kararı):
+  // Pano · Takvim · Mesajlar · Analizler · İlanım. Mobil alt çubuk değişmez.
+  { to: ROUTES.tutorCalendar, label: "Takvim" },
+  { to: ROUTES.messages, label: "Mesajlar" },
+  { to: ROUTES.tutorAnalytics, label: "Analizler" },
   {
     to: ROUTES.tutorListing,
     label: "İlanım",
-    // Öne çıkarma ve ilan sihirbazı ilanın alt sayfalarıdır.
-    altYollar: [ROUTES.tutorPromotion, ROUTES.tutorOnboarding],
+    // Öne çıkarma, ilan sihirbazı ve değerlendirmeler ilanın alt sayfalarıdır.
+    // "Değerlendirmeler" sekmesi 17 Eyl 2026'da şeritten kalktı (kullanıcı
+    // kararı); sayfa hesap menüsünden açılır, açıkken İlanım sekmesi aktiftir.
+    altYollar: [ROUTES.tutorPromotion, ROUTES.tutorOnboarding, ROUTES.tutorReviews],
   },
-  { to: ROUTES.tutorReviews, label: "Değerlendirmeler" },
 ];
 
 /**
@@ -151,6 +156,8 @@ export const TUTOR_PANO_SEKMELERI: NavItem[] = [
  */
 export const TUTOR_NAV: NavItem[] = [
   { to: ROUTES.favorites, label: "Favorilerim", icon: "favorites" },
+  // Şeritten kalktı (17 Eyl 2026); yorumları görme ve yanıtlama burada kalır.
+  { to: ROUTES.tutorReviews, label: "Değerlendirmeler", icon: "trophy" },
   ...(TALEPLER_ACIK
     ? [{ to: ROUTES.demands, label: "Gelen Talepler", icon: "demand" } as NavItem]
     : []),
