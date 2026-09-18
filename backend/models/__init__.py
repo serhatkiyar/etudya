@@ -84,7 +84,13 @@ from models.library_exam import (
 )
 from models.library_exam_catalog import ExamType, LibraryExamCatalog
 from models.library_operator import LibraryOperator
-from models.messaging import Conversation, Message, MessageReaction
+from models.messaging import (
+    BlockReason,
+    Conversation,
+    Message,
+    MessageReaction,
+    TutorClientBlock,
+)
 from models.name_change_request import NameChangeRequest
 from models.study_reservation import StudyReservation
 from models.notification import Notification
@@ -169,6 +175,8 @@ from models.tutor import (
     TutorSubjectLevel,
 )
 from models.tutor_time_off import TutorTimeOff
+from models.tutor_extra_availability import TutorExtraAvailability
+from models.lesson_series import LessonSeries, LessonSeriesStatus
 from models.tutor_pre_application import (
     PreApplicationStatus,
     TutorPreApplication,
@@ -195,6 +203,7 @@ __all__ = [
     "AdminRoleAssignment",
     "AdminRolePermission",
     "AuditLog",
+    "BlockReason",
     "Booking",
     "BookingComment",
     "BookingPrivateNote",
@@ -360,6 +369,7 @@ __all__ = [
     "TokenPurpose",
     "Tutor",
     "TutorAvailability",
+    "TutorClientBlock",
     "TutorEducation",
     "TutorPreApplication",
     "PreApplicationStatus",
@@ -368,6 +378,9 @@ __all__ = [
     "TutorSubject",
     "TutorSubjectLevel",
     "TutorTimeOff",
+    "TutorExtraAvailability",
+    "LessonSeries",
+    "LessonSeriesStatus",
     "PromotionPaymentStatus",
     "VerificationToken",
     "PhoneOtp",

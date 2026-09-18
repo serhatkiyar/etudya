@@ -21,6 +21,7 @@ from models.tutor import Tutor
 from schemas.booking import (
     BookingCancel,
     BookingCreate,
+    BookingOffer,
     BookingIssueReport,
     BookingOut,
     BookingReschedule,
@@ -28,8 +29,12 @@ from schemas.booking import (
     BookingCommentCreate,
     BookingLocationUpdate,
     BookingPrivateNoteCreate,
+    LessonSeriesCreatedOut,
+    LessonSeriesIn,
+    LessonSeriesOut,
+    LessonSeriesPreviewOut,
 )
-from services import booking_service, payment_gates, phone_service
+from services import booking_service, lesson_series_service, payment_gates, phone_service
 
 router = APIRouter(prefix="/bookings", tags=["bookings"])
 
@@ -41,6 +46,12 @@ _create_limit = user_rate_limit(
 _upload_limit = user_rate_limit(
     key="resource_upload",
     limit=settings.RATE_LIMIT_BOOKING,
+    window_seconds=settings.RATE_LIMIT_WINDOW_SECONDS,
+)
+
+_comment_limit = user_rate_limit(
+    key="booking_comment",
+    limit=settings.RATE_LIMIT_MESSAGE,
     window_seconds=settings.RATE_LIMIT_WINDOW_SECONDS,
 )
 
@@ -86,6 +97,71 @@ async def create_booking(
 ):
     phone_service.require_phone_verified(client)
     return await booking_service.create_booking(db, client, payload)
+
+
+@router.post(
+    "/offer",
+    response_model=BookingOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(_create_limit)],
+)
+async def offer_lesson(
+    payload: BookingOffer,
+    tutor: Tutor = Depends(require_roles(RoleType.TUTOR)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Eğitmen kendi öğrencisine ders teklif eder; yanıtı öğrenci verir."""
+    return await booking_service.offer_lesson(db, tutor, payload)
+
+
+# ── Haftalık ders serisi — `/{booking_id}` rotalarından ÖNCE ────────────────
+
+
+@router.post("/series/preview", response_model=LessonSeriesPreviewOut)
+async def preview_lesson_series(
+    payload: LessonSeriesIn,
+    tutor: Tutor = Depends(require_roles(RoleType.TUTOR)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Salt okunur: hangi haftalar şimdi/sonra teklif olur, hangileri planlanamaz."""
+    return await lesson_series_service.preview_series(
+        db, tutor, payload, now=booking_service._utcnow()
+    )
+
+
+@router.post(
+    "/series",
+    response_model=LessonSeriesCreatedOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(_create_limit)],
+)
+async def create_lesson_series(
+    payload: LessonSeriesIn,
+    tutor: Tutor = Depends(require_roles(RoleType.TUTOR)),
+    db: AsyncSession = Depends(get_db),
+):
+    return await lesson_series_service.create_series(
+        db, tutor, payload, now=booking_service._utcnow()
+    )
+
+
+@router.get("/series/{series_id}", response_model=LessonSeriesOut)
+async def get_lesson_series(
+    series_id: int,
+    user: CurrentUser = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await lesson_series_service.get_series(db, series_id, user)
+
+
+@router.post("/series/{series_id}/end", response_model=LessonSeriesOut)
+async def end_lesson_series(
+    series_id: int,
+    user: CurrentUser = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Seriyi iki taraf da bitirebilir; bekleyen teklifler geri çekilir."""
+    return await lesson_series_service.end_series(db, series_id, user)
 
 
 @router.get("", response_model=list[BookingOut])
@@ -144,10 +220,30 @@ async def get_booking(
     return booking
 
 
+def _assert_yanit_verecek_taraf(booking: Booking, user: CurrentUser) -> None:
+    """Bekleyen bir rezervasyonu KİM yanıtlar?
+
+    Öğrencinin talebinde eğitmen, eğitmenin teklifinde öğrenci (Modül 8).
+    Yanlış taraf çağırırsa 403 — teklifi eğitmen kendi kabul edip öğrenciye
+    ödeme yükümlülüğü çıkaramaz.
+    """
+    _assert_party(booking, user)
+    beklenen = (
+        ROLE_IDS[RoleType.CLIENT]
+        if booking.offered_by_tutor
+        else ROLE_IDS[RoleType.TUTOR]
+    )
+    if user.role_id != beklenen:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Bu rezervasyonun yanıtı karşı tarafta.",
+        )
+
+
 @router.post("/{booking_id}/accept", response_model=BookingOut)
 async def accept_booking(
     booking_id: int,
-    tutor: Tutor = Depends(require_roles(RoleType.TUTOR)),
+    user: CurrentUser = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
     # Kabul, ogrenciye odenecek bir yukumluluk dogurur (PENDING escrow).
@@ -155,19 +251,30 @@ async def accept_booking(
     await payment_gates.assert_branch_open(
         db, payment_gates.PaymentBranch.TUTOR_MARKETPLACE
     )
-    booking = await _get_booking_or_404(db, booking_id, tutor)
-    _assert_owner_tutor(booking, tutor)
+    booking = await _get_booking_or_404(db, booking_id, user)
+    _assert_yanit_verecek_taraf(booking, user)
     return await booking_service.accept(db, booking)
+
+
+@router.post("/{booking_id}/withdraw", response_model=BookingOut)
+async def withdraw_booking_offer(
+    booking_id: int,
+    tutor: Tutor = Depends(require_roles(RoleType.TUTOR)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Eğitmen yanıt bekleyen teklifini geri çeker (iptal sayılmaz)."""
+    booking = await _get_booking_or_404(db, booking_id, tutor)
+    return await booking_service.withdraw_offer(db, booking, tutor)
 
 
 @router.post("/{booking_id}/reject", response_model=BookingOut)
 async def reject_booking(
     booking_id: int,
-    tutor: Tutor = Depends(require_roles(RoleType.TUTOR)),
+    user: CurrentUser = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
-    booking = await _get_booking_or_404(db, booking_id, tutor)
-    _assert_owner_tutor(booking, tutor)
+    booking = await _get_booking_or_404(db, booking_id, user)
+    _assert_yanit_verecek_taraf(booking, user)
     return await booking_service.reject(db, booking)
 
 
@@ -324,7 +431,11 @@ async def upload_booking_resource(
     )
 
 
-@router.post("/{booking_id}/comments", response_model=BookingOut)
+@router.post(
+    "/{booking_id}/comments",
+    response_model=BookingOut,
+    dependencies=[Depends(_comment_limit)],
+)
 async def add_booking_comment(
     booking_id: int,
     payload: BookingCommentCreate,

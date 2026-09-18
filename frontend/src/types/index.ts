@@ -469,6 +469,53 @@ export interface ConversationOut {
   counterparty_last_read_at?: string | null;
   /** İstek sahibi bu sohbeti arşivlemiş mi? */
   archived?: boolean;
+  /**
+   * Öğrenci↔eğitmen sohbetinin aşaması (Modül 5). `LESSON`: aralarında ders
+   * ya da talep yanıtı var; `INQUIRY`: ders öncesi, korumalı yazışma.
+   * Kütüphane sohbetinde `null`.
+   */
+  stage?: MessagingStage | null;
+  /** Eğitmen görünümünde "ben engelledim", öğrencide "karşı taraf beni engelledi". */
+  blocked?: boolean;
+}
+
+export type MessagingStage = "LESSON" | "INQUIRY";
+
+/** Eğitmenin öğrenciyi engelleme gerekçeleri (sunucudaki `BlockReason`). */
+export type BlockReason =
+  | "OFF_PLATFORM"
+  | "HARASSMENT"
+  | "SCAM"
+  | "NOT_A_FIT"
+  | "PRICE_MISMATCH"
+  | "NO_SHOW"
+  | "OTHER";
+
+export interface BlockCreate {
+  client_id: number;
+  reason: BlockReason;
+  note?: string | null;
+}
+
+export interface BlockOut {
+  client_id: number;
+  reason: BlockReason;
+  note?: string | null;
+  created_at: string;
+}
+
+/** Öğrencinin bir eğitmene yazıp yazamayacağı (`GET /messages/tutors/{id}/eligibility`). */
+export interface MessagingEligibility {
+  can_send: boolean;
+  stage: MessagingStage;
+  blocked: boolean;
+  reason_code: "MESSAGE_BLOCKED" | "INQUIRY_DAILY_LIMIT" | "INQUIRY_AWAITING_REPLY" | null;
+  reason_message: string | null;
+  conversation_id: number | null;
+  /** Yalnız ders öncesi ve eğitmen hiç yazmamışken sayı. */
+  remaining_before_reply: number | null;
+  /** Yalnız ders öncesi ve sohbette henüz öğrenci mesajı yokken sayı. */
+  new_conversations_left_today: number | null;
 }
 
 /** Mesaj aramasında gövdesi eşleşen tek bir mesaj (her eşleşme ayrı satır). */
@@ -522,6 +569,8 @@ export interface MessageOut {
   msg_type?: string;
   /** Zengin mesajlar (booking_card vb.) için JSON yük. */
   meta_data?: BookingCardMetadata | null;
+  /** Gönderim yanıtında: gövdeden iletişim bilgisi ya da dış bağlantı gizlendi mi? */
+  contact_masked?: boolean;
 }
 
 /** booking_card tipi mesajlarda metadata yapısı. */
@@ -532,6 +581,8 @@ export interface BookingCardMetadata {
   end_at: string;
   price?: string | null;
   is_free_lesson?: boolean;
+  /** Dersi eğitmen teklif etti; yanıtı öğrenci verir (Modül 8). */
+  offered_by_tutor?: boolean;
   mode?: string | null;
   notes?: string | null;
   client_name?: string | null;
@@ -735,6 +786,10 @@ export interface BookingOut {
   end_at: string;
   price?: string | null; // Decimal -> string
   is_free_lesson?: boolean;
+  /** Dersi eğitmen teklif etti; PENDING'de yanıtı öğrenci verir (Modül 8). */
+  offered_by_tutor?: boolean;
+  /** Haftalık seriden üretilen teklifse serinin kimliği. */
+  series_id?: number | null;
   notes?: string | null;
   cancel_reason?: string | null;
   mode?: string | null; // ONLINE | IN_PERSON
@@ -773,6 +828,43 @@ export interface BookingOut {
 }
 
 export type BookingIssueReason = "TUTOR_ABSENT" | "LESSON_NOT_HELD" | "OTHER";
+
+/* ======================= ÖĞRENCİ PANOSU (Modül 4) ======================= */
+
+/**
+ * Panonun ana kartı — sunucu öncelik sırasıyla seçer, ilk eşleşen kazanır:
+ * katıl → teklif yanıtı → ödeme → ders onayı → değerlendirme → sıradaki ders
+ * → yeniden planla (`client_dashboard_service.NEXT_ACTION_PRIORITY`).
+ */
+export type ClientNextActionKind =
+  | "JOIN_LESSON"
+  | "RESPOND_OFFER"
+  | "PAY"
+  | "CONFIRM_LESSON"
+  | "REVIEW"
+  | "NEXT_LESSON"
+  | "BOOK_AGAIN";
+
+export interface ClientNextAction {
+  kind: ClientNextActionKind;
+  booking: BookingOut;
+}
+
+/** `GET /clients/me/dashboard` — sayılar ve seçim sunucuda hesaplanır. */
+export interface ClientDashboardOut {
+  next_action: ClientNextAction | null;
+  /** Ana kartta gösterilen ders hariç, en yakın 3 ders (bekleyen + kabul). */
+  upcoming: BookingOut[];
+  upcoming_count: number;
+  offer_count: number;
+  payment_due_count: number;
+  confirm_count: number;
+  review_count: number;
+  completed_total: number;
+  has_bookings: boolean;
+  /** Yalnız `has_bookings=false` iken hesaplanır; aksi halde 0. */
+  free_first_lesson_tutor_count: number;
+}
 
 /* ============================ İZİN (Modül 7) ============================ */
 
@@ -839,6 +931,108 @@ export interface TimeOffCreated {
   cancelled_count: number;
   /** Yarışta işlenemeyen (durumu değişmiş) ders id'leri. */
   skipped_ids: number[];
+}
+
+/* ============================ DERS TEKLİFİ (Modül 8) ============================ */
+
+/** Eğitmenin ders ilişkisi olan öğrencisi. */
+export interface TutorStudent {
+  client_id: number;
+  full_name: string | null;
+  avatar_url: string | null;
+  last_lesson_at: string | null;
+  lesson_count: number;
+}
+
+/** Eğitmenin gönderdiği ders teklifi; fiyat boşsa ilan ücreti kullanılır. */
+export interface BookingOfferCreate {
+  client_id: number;
+  start_at: string;
+  end_at: string;
+  mode?: TeachingMode | null;
+  notes?: string | null;
+  price?: string | null;
+}
+
+/* ============================ EK ZAMAN ARALIĞI ============================ */
+
+/** `GET /tutors/me/extra-availability` satırı — şablon dışı, tek seferlik müsait aralık. */
+export interface ExtraAvailability {
+  id: number;
+  start_at: string;
+  end_at: string;
+}
+
+export interface ExtraAvailabilityCreated {
+  extra: ExtraAvailability;
+  /** MIN_NOTICE: aralığın 24 saatten yakın kısmı öğrencilere kapalı. */
+  warnings?: "MIN_NOTICE"[];
+}
+
+/* ============================ HAFTALIK DERS SERİSİ ============================ */
+
+export type SeriesDuration = 30 | 60 | 90 | 120;
+
+/** Haftalık seri isteği; ücret boşsa ilan ücreti uygulanır (hesap sunucuda). */
+export interface LessonSeriesCreate {
+  client_id: number;
+  first_start_at: string;
+  duration_min: SeriesDuration;
+  weeks: number;
+  mode?: TeachingMode | null;
+  notes?: string | null;
+  location?: string | null;
+  location_lat?: number | null;
+  location_lng?: number | null;
+  price?: string | null;
+}
+
+export type SeriesOccurrenceStatus = "OFFER_NOW" | "LATER" | "CONFLICT";
+export type SeriesConflictReason =
+  | "TOO_SOON"
+  | "TIME_OFF"
+  | "OUTSIDE_AVAILABILITY"
+  | "TUTOR_BUSY"
+  | "STUDENT_BUSY";
+
+export interface SeriesOccurrence {
+  index: number;
+  start_at: string;
+  end_at: string;
+  status: SeriesOccurrenceStatus;
+  reason: SeriesConflictReason | null;
+}
+
+export interface LessonSeriesPreview {
+  occurrences: SeriesOccurrence[];
+  offer_now_count: number;
+  later_count: number;
+  conflict_count: number;
+  window_end: string;
+  price: { amount: string | null; currency: "TRY" };
+}
+
+export interface LessonSeries {
+  id: number;
+  tutor_id: number;
+  client_id: number;
+  weekday: number;
+  start_minute: number;
+  duration_min: number;
+  first_date: string;
+  weeks: number;
+  price: string | null;
+  mode: string | null;
+  status: "ACTIVE" | "ENDED";
+  generated_until: string | null;
+  ended_at: string | null;
+  created_at: string;
+}
+
+export interface LessonSeriesCreated {
+  series: LessonSeries;
+  offered: BookingOut[];
+  skipped: SeriesOccurrence[];
 }
 
 /* ============================ EĞİTMEN ANALİZİ (Modül 7) ============================ */
@@ -966,6 +1160,8 @@ export interface ReportOut {
   resolution?: string | null;
   resolved_at?: string | null;
   created_at: string;
+  /** Bildirilen içeriğin şikâyet anındaki kopyası (ör. mesaj gövdesi). */
+  target_snapshot?: string | null;
 }
 
 /* ============================ REVIEW ============================ */
