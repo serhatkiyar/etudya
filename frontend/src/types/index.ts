@@ -506,19 +506,6 @@ export interface BlockOut {
   created_at: string;
 }
 
-/** Eğitmenin kendi hazır mesaj şablonu (`GET/POST /messages/templates`). */
-export interface MessageTemplateOut {
-  id: number;
-  title: string;
-  body: string;
-  created_at: string;
-}
-
-export interface MessageTemplateCreate {
-  title: string;
-  body: string;
-}
-
 /** Öğrencinin bir eğitmene yazıp yazamayacağı (`GET /messages/tutors/{id}/eligibility`). */
 export interface MessagingEligibility {
   can_send: boolean;
@@ -1091,21 +1078,6 @@ export interface SuccessGoal {
   live: boolean;
 }
 
-export interface AnalyticsSeriesPoint {
-  /** "YYYY-MM-DD" */
-  date: string;
-  /** "DD.MM" */
-  label: string;
-  lessons: number;
-  /** TL */
-  earnings: number;
-}
-
-export interface TutorSeries {
-  period: AnalyticsPeriod;
-  points: AnalyticsSeriesPoint[];
-}
-
 /* ============================ PAYMENT ============================ */
 
 export enum PaymentStatus {
@@ -1139,7 +1111,6 @@ export interface EarningsSummary {
   pending: string;
   this_month?: string;
   refunded?: string;
-  commission_rate: string;
   currency?: string;
 }
 

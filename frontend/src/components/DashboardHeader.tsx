@@ -2,9 +2,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { Avatar } from "@/components/Avatar";
 import { NavbarWidget } from "@/components/NavbarWidget";
-import { MobilPanelCekmecesi } from "@/components/MobilPanelCekmecesi";
-import { NotificationsBell } from "@/components/NotificationsBell";
-import { MesajlarPaneli } from "@/components/mesaj/MesajlarPaneli";
 import { PersonalizeModal } from "@/components/PersonalizeModal";
 import { Icon } from "@/components/AppIcon";
 import { useAuthStore } from "@/store/authStore";
@@ -18,18 +15,19 @@ import { ROUTES } from "@/lib/routes";
 import { ROLE_IDS } from "@/types";
 import type { NavItem } from "@/lib/nav";
 
-// Üst bar ikonları (22 Eyl 2026, kullanıcı kararı): hangi sayfada olduğumuza
-// BAKMADAN her zaman siyah, yalnız gerçek imleç hover'ında turuncu — aktif
-// rotaya göre ayrı bir "seçili" rengi YOK (önceki `isActive` dalı kaldırıldı).
-// Hover'da arka plan KUTUSU/sınırı YOK (kullanıcı kararı, 22 Eyl 2026) —
-// yalnız renk değişir, çevresinde görünür bir kutu belirmez.
-const navIconClass =
-  "relative inline-flex h-10 w-9 items-center justify-center rounded-lg text-slate-900 transition hover:text-marka-metin";
+// Üst bar ikonları (17 Eyl 2026, Preply ölçüsü): 24px ikon, merkezler arası 36px,
+// dolgu yok; aktif ikon koyu, pasif ikincil renk.
+const navIconClass = ({ isActive }: { isActive: boolean }) =>
+  `relative inline-flex h-10 w-9 items-center justify-center rounded-lg transition ${
+    isActive ? "text-slate-900" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+  }`;
 
-// Hesap menüsündeki satırlar da aynı kural: her zaman siyah, hover'da turuncu,
-// mevcut rotayla eşleşen satır ayrıca vurgulanmaz (kullanıcı kararı, 22 Eyl 2026).
-const menuItemClass =
-  "flex items-center gap-3 rounded-lg px-3 py-2.5 text-base font-medium leading-6 text-slate-900 transition hover:bg-slate-50 hover:text-marka-metin";
+const menuItemClass = ({ isActive }: { isActive: boolean }) =>
+  `flex items-center gap-3 rounded-lg px-3 py-2.5 text-base font-medium leading-6 transition ${
+    isActive
+      ? "bg-slate-100 font-semibold text-slate-900"
+      : "text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+  }`;
 
 function SayiRozeti({ n }: { n: number }) {
   if (n <= 0) return null;
@@ -62,28 +60,17 @@ interface DashboardHeaderProps {
   mobilSade?: boolean;
   /** false iken alt arama satırı yumuşakça katlanır (Landing scroll daralması). */
   expanded?: boolean;
-  /**
-   * PANEL BÖLÜMLERİ — telefondaki çekmecede listelenir.
-   *
-   * Yatay şerit `<sm`de çizilmediği için (bkz. `MobilPanelCekmecesi`) bu bant
-   * içinde bölümlere giden TEK yol çekmecedir. Kabuk şeride ne veriyorsa
-   * aynısını buraya da verir; iki liste ayrışamaz.
-   */
-  panelSekmeleri?: NavItem[];
 }
 
 // Oturum içi üst bar: logo + rol bazlı nav ikonları + bildirim zili + hesap
 // menüsü (profil, ayarlar, tema, çıkış). Hem DashboardShell hem Landing kullanır.
-export function DashboardHeader({ navItems, transparent = false, center, bottom, mobilUst, mobilSade = false, expanded = true, panelSekmeleri }: DashboardHeaderProps) {
+export function DashboardHeader({ navItems, transparent = false, center, bottom, mobilUst, mobilSade = false, expanded = true }: DashboardHeaderProps) {
   const user = useAuthStore((s) => s.user);
   const logout = useLogout();
   const home = roleHome(user?.role_id);
   const { data: msgUnreadCounts } = useMessagesUnreadCount();
   const msgUnread = msgUnreadCounts?.inbox ?? 0;
   const { data: bildirimOkunmamis = 0 } = useUnreadCount();
-  // Telefonda hamburger'ın tek rozeti — mesaj ve bildirim ayrı ayrı
-  // görünmüyor (o ayrım çekmecenin içinde), yalnız "okunmamış bir şey var mı".
-  const mobilOkunmamisToplam = msgUnread + bildirimOkunmamis;
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -145,16 +132,7 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
     [navItems, navPrefs]
   );
 
-  /**
-   * `panomGizle`: çekmecede panel BÖLÜMLERİ zaten listeleniyorsa "Panom"
-   * satırı çizilmez — ikisi de `/pano`ya gider ve yan yana durunca tam olarak
-   * kullanıcının itiraz ettiği çiftlenmeyi üretirler (19 Eyl 2026).
-   *
-   * Masaüstü açılırında satır KALIR ve kalmalıdır: ana sayfada (Landing) şerit
-   * çizilmez, panele dönüşün tek yolu odur (nöbetçi: `panoSeridi.test.tsx`
-   * "eğitmen menüsünün ilk satırı PANOM").
-   */
-  const accountLinks = (onClick: () => void, panomGizle = false) => {
+  const accountLinks = (onClick: () => void) => {
     return (
       <>
         {/* MENÜNÜN İLK SATIRI ROLE GÖRE DEĞİŞİR (kullanıcı kararı, 8 Eyl 2026).
@@ -165,12 +143,10 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
             kavuştu ve aynı satırı aldı; onun "Hesabım"ı şeritte duruyor.
             Diğer rollerde şerit yok, giriş yine hesap sayfasıdır. */}
         {user?.role_id === ROLE_IDS.TUTOR || user?.role_id === ROLE_IDS.CLIENT ? (
-          panomGizle ? null : (
-            <NavLink to={ROUTES.bookings} onClick={onClick} className={menuItemClass}>
-              <Icon name="clipboard" className="h-5 w-5" />
-              Panom
-            </NavLink>
-          )
+          <NavLink to={ROUTES.bookings} onClick={onClick} className={menuItemClass}>
+            <Icon name="clipboard" className="h-5 w-5" />
+            Panom
+          </NavLink>
         ) : (
           <NavLink to={ROUTES.profile} onClick={onClick} className={menuItemClass}>
             <Icon name="profile" className="h-5 w-5" />
@@ -245,7 +221,7 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
             onClick();
             logout();
           }}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-base font-medium leading-6 text-slate-900 transition hover:bg-slate-50 hover:text-marka-metin"
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-base font-medium leading-6 text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
         >
           <Icon name="logout" className="h-5 w-5" />
           Çıkış yap
@@ -263,12 +239,7 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
     ? "sticky top-0 z-40 border-b border-slate-100 bg-[#f4f4f4]/95 backdrop-blur-md "
     // Panel üst barı BEYAZ (17 Eyl 2026 kullanıcı kararı, Preply gibi; önceki
     // #f4f4f4 kararı yalnız ana sayfa/anonim kabukta sürüyor).
-    // TELEFONDA BAR YOK (19 Eyl 2026, kullanıcı kararı). Önce barın yalnız
-    // içi boşaltılmıştı; geriye sağında tek düğme duran 48px'lik bomboş beyaz
-    // bir bant kaldı ve kullanıcı haklı olarak itiraz etti. Artık zemin de
-    // kenarlık da yok: satır `h-0`a iner, üç çizgi `absolute` olarak içeriğin
-    // ilk satırının sağına oturur. `≥sm`de bar aynen durur.
-    : "border-b-0 bg-transparent sm:border-b sm:border-slate-200 sm:bg-white ";
+    : "border-b border-slate-200 bg-white ";
   /* `mobilSade` iken DOLGU DA GİZLENİR (16 Eyl 2026, ölçüldü): satır
      `hidden md:flex` olsa da dolgu bu sarmalayıcıda kaldığı için telefonda
      arama hapının üstünde 28px boş bant kalıyordu — anonim kabukta
@@ -287,19 +258,11 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
     <header className={headerClass}>
       <div className={innerPad}>
       <div
-        className={`relative mx-auto w-full max-w-screen-2xl justify-between gap-3 ${
-          // Telefonda satır YER KAPLAMAZ (`h-0`): üç çizgi `absolute` olarak
-          // çizilir, sayfa en tepeden başlar. `≥sm`de eski yükseklikler.
-          transparent
-            ? "items-start"
-            : "h-0 items-start sm:h-16 sm:items-center md:h-[72px]"
+        className={`mx-auto w-full max-w-screen-2xl justify-between gap-3 ${
+          transparent ? "items-start" : "h-16 items-center md:h-[72px]"
         } ${mobilSade ? "hidden md:flex" : "flex"}`}
       >
-        {/* LOGO TELEFONDA YOK (19 Eyl 2026, kullanıcı kararı): girişli kabukta
-            telefonda üst bar tamamen boşalır, sağ üstte yalnız üç çizgi kalır.
-            Ana sayfaya dönüş kapanmıyor — alt sekme çubuğunun "Keşfet"i ve
-            çekmecedeki satırlar duruyor. */}
-        <div className="hidden flex-1 justify-start sm:flex">
+        <div className="flex-1 flex justify-start">
           <Link
             to={home}
             className="group flex shrink-0 items-center gap-2 transition hover:opacity-90"
@@ -319,26 +282,15 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
         {/* Masaüstü: nav ikonları + avatar dropdown */}
         <div className="hidden flex-1 shrink-0 items-center justify-end gap-0 sm:flex">
           {/* ÜK-2 (17 Eyl 2026'da güncellendi): mesaj + bildirim + favori.
-              Preply gibi okunmamış sayılar doğrudan üst barda görünür.
-              Mesajlar sayfasındaYSAK düz link (zaten oradayız); değilsek
-              bildirim ziliyle AYNI desende bir önizleme paneli açılır
-              (kullanıcı kararı, 22 Eyl 2026 — Preply referansı: "mesajlar
-              sayfasında değilken tam sayfa yerine panel açılsın"). */}
-          {location.pathname.startsWith(ROUTES.messages) ? (
-            <NavLink to={ROUTES.messages} title="Mesajlar" aria-label="Mesajlar" className={navIconClass}>
-              <Icon name="messages" className="h-6 w-6" />
-              <SayiRozeti n={msgUnread} />
-            </NavLink>
-          ) : (
-            <MesajlarPaneli />
-          )}
-          {/* Zil tam sayfaya GİTMEZ, açılır panel açar (kullanıcı kararı,
-              22 Eyl 2026: "modal açılması yerine tam sayfa açılıyor,
-              düzelt" — ÜK-2'nin 17 Eyl 2026 kararını GÜNCELLİYOR). Admin
-              başlığında (`AdminPageHeader.tsx`) zaten aynı bileşen
-              kullanılıyordu — panelin kendi altındaki "Tüm bildirimleri
-              gör" tam sayfaya gidiyor, o yol kapanmadı. */}
-          <NotificationsBell />
+              Preply gibi okunmamış sayılar doğrudan üst barda görünür. */}
+          <NavLink to={ROUTES.messages} title="Mesajlar" aria-label="Mesajlar" className={navIconClass}>
+            <Icon name="messages" className="h-6 w-6" />
+            <SayiRozeti n={msgUnread} />
+          </NavLink>
+          <NavLink to={ROUTES.notifications} title="Bildirimler" aria-label="Bildirimler" className={navIconClass}>
+            <Icon name="notifications" className="h-6 w-6" />
+            <SayiRozeti n={bildirimOkunmamis} />
+          </NavLink>
           {favoriKisayolu && (
             <NavLink
               to={favoriKisayolu.to}
@@ -352,17 +304,14 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
 
 
           <div ref={accountRef} className="relative ml-2">
-            {/* Hover'da HİÇBİR ŞEY olmaz (kullanıcı kararı, 22 Eyl 2026) —
-                önceki `hover:ring-slate-300` kaldırıldı. Avatar da bir tık
-                büyüdü: `xs`(32px) → `sm`(36px). */}
             <button
               type="button"
               aria-label="Hesap menüsü"
               aria-expanded={accountOpen}
               onClick={() => setAccountOpen((o) => !o)}
-              className="rounded-full"
+              className="rounded ring-2 ring-transparent transition hover:ring-slate-300"
             >
-              <Avatar name={user?.full_name ?? "?"} avatar_url={user?.avatar_url} size="sm" />
+              <Avatar name={user?.full_name ?? "?"} avatar_url={user?.avatar_url} size="xs" />
             </button>
             {accountOpen && (
               <div className="absolute right-0 top-full z-40 mt-3 w-72 rounded-lg border border-slate-200 bg-white p-2 shadow-[0_8px_32px_rgba(18,17,23,0.15)]">
@@ -377,15 +326,8 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
           </div>
         </div>
 
-        {/* MOBİL: YALNIZ ÜÇ ÇİZGİ (19 Eyl 2026, kullanıcı kararı).
-            Buradaki Mesajlar · Bildirimler · Favoriler ikonları kaldırıldı;
-            üçü de başka yerden açılıyor ve hiçbir yol kapanmıyor:
-            Mesajlar → alt sekme çubuğu + çekmecedeki bölümler,
-            Bildirimler → çekmecedeki hesap satırı,
-            Favoriler → alt sekme çubuğu + çekmecedeki "Favorilerim".
-            Nöbetçi: `__guards__/ustBarSadeligi.test.tsx` (kaldırılan kısayolun
-            hedefine HÂLÂ bir yerden gidilebildiğini ölçer). */}
-        <div className="absolute right-0 top-2 z-10 flex items-center gap-0 sm:hidden">
+        {/* Mobil: bildirim + hamburger */}
+        <div className="flex flex-1 items-center justify-end gap-0 sm:hidden">
           {/* Masaüstüyle AYNI türev (`favoriKisayolu`). Burada eskiden ayrı
               bir rol kontrolü yazılıydı ve bir kez zaten yanlış yazılmıştı:
               kısayol role bakmadan basılınca eğitmenin ve kütüphane
@@ -393,18 +335,32 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
               açılan bir ekrana giden ikon duruyordu. Operatörün işi fiziksel
               olarak mobildir (QR kapıda okutulur), yani yanlış ikonu en çok o
               görüyordu. Tek türev, iki yüzey — bir daha ayrışamaz. */}
+          <NavLink to={ROUTES.messages} title="Mesajlar" aria-label="Mesajlar" className={navIconClass}>
+            <Icon name="messages" className="h-6 w-6" />
+            <SayiRozeti n={msgUnread} />
+          </NavLink>
+          <NavLink to={ROUTES.notifications} title="Bildirimler" aria-label="Bildirimler" className={navIconClass}>
+            <Icon name="notifications" className="h-6 w-6" />
+            <SayiRozeti n={bildirimOkunmamis} />
+          </NavLink>
+          {favoriKisayolu && (
+            <NavLink
+              to={favoriKisayolu.to}
+              title={favoriKisayolu.label}
+              aria-label={favoriKisayolu.label}
+              className="inline-flex shrink-0 items-center justify-center rounded-lg p-2 text-slate-600 transition hover:bg-slate-100 "
+            >
+              <span className="relative">
+                <Icon name={favoriKisayolu.icon ?? "favorites"} className="h-6 w-6" />
+              </span>
+            </NavLink>
+          )}
           <button
             type="button"
-            aria-label={
-              // Rozet kapalıyken de görünür: rakamı görmeyen (ekran okuyucu)
-              // kullanıcı da okunmamışı bilsin (20 Eyl 2026).
-              mobilOkunmamisToplam > 0
-                ? `Menüyü aç, ${mobilOkunmamisToplam} okunmamış`
-                : "Menüyü aç/kapat"
-            }
+            aria-label="Menüyü aç/kapat"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((o) => !o)}
-            className="relative inline-flex shrink-0 items-center justify-center rounded-lg p-2 text-slate-600 transition hover:bg-slate-100 "
+            className="inline-flex shrink-0 items-center justify-center rounded-lg p-2 text-slate-600 transition hover:bg-slate-100 "
           >
             <svg
               viewBox="0 0 24 24"
@@ -427,12 +383,6 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
                 />
               )}
             </svg>
-            {/* Mesajlar + bildirimler toplamı (19 Eyl 2026'da kaldırılan mobil
-                rozetlerin karşılığı): ikonlar çekmeceye taşınınca telefonda
-                okunmamışı gösteren tek yer kalmamıştı. Menü açıkken (çarpı
-                ikonuyken) rozet çizilmez — kullanıcı zaten içeride, sayıyı
-                oradaki satırlarda görüyor. */}
-            {!menuOpen && <SayiRozeti n={mobilOkunmamisToplam} />}
           </button>
         </div>
       </div>
@@ -459,23 +409,16 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
         </div>
       )}
 
-    </header>
+      {/* Mobil açılır menü */}
+      {menuOpen && (
+        <div className="mt-3 flex flex-col gap-0.5 px-4 sm:hidden">
 
-    {/* MOBİL MENÜ = SAĞDAN AÇILAN ÇEKMECE (19 Eyl 2026, kullanıcı kararı).
-        Eskiden hamburger, hesap satırlarını üst barın ALTINA açıyordu ve
-        sayfayı aşağı itiyordu; panel bölümleri ise ayrı bir yatay şeritteydi.
-        Şerit telefonda kalktı, bölümler buraya taşındı — hamburger artık tek
-        gezinme kapısı. Portal ve odak tuzağı gerekçesi bileşenin başında. */}
-    <MobilPanelCekmecesi
-      open={menuOpen}
-      onClose={() => setMenuOpen(false)}
-      sekmeler={panelSekmeleri}
-    >
-      {accountLinks(
-        () => setMenuOpen(false),
-        Boolean(panelSekmeleri && panelSekmeleri.length > 0)
+          {accountLinks(() => {
+            setMenuOpen(false);
+          })}
+        </div>
       )}
-    </MobilPanelCekmecesi>
+    </header>
 
     {personalizeOpen && (
       <PersonalizeModal
