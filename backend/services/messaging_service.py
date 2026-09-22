@@ -23,6 +23,7 @@ from models.messaging import (
     Conversation,
     Message,
     MessageReaction,
+    MessageTemplate,
     TutorClientBlock,
 )
 from models.report import Report, ReportReason, ReportStatus
@@ -38,6 +39,7 @@ from schemas.messaging import (
     MessageSearchHit,
     MessageSearchResults,
     MessagesUnreadCounts,
+    MessageTemplateCreate,
     MessagingEligibilityOut,
     ReactionOut,
     ReplyPreview,
@@ -239,7 +241,7 @@ _BLOCK_REPORT_REASON = {
     BlockReason.SCAM: ReportReason.SCAM,
 }
 
-_MSG_BLOCKED_CLIENT = "Bu eğitmen şu anda senden mesaj kabul etmiyor."
+_MSG_BLOCKED_CLIENT = "Bu öğretmen şu anda senden mesaj kabul etmiyor."
 _MSG_BLOCKED_TUTOR = "Bu öğrenciyi engelledin. Yazmak için önce engeli kaldır."
 _MSG_TUTOR_CANNOT_START = (
     "Bu öğrenciye yazabilmen için aranızda bir ders ya da öğrencinin "
@@ -260,14 +262,14 @@ def _site_hosts() -> frozenset[str]:
 
 def _daily_limit_message() -> str:
     return (
-        f"Bugün en fazla {settings.MESSAGE_INQUIRY_DAILY_NEW} yeni eğitmene ilk "
+        f"Bugün en fazla {settings.MESSAGE_INQUIRY_DAILY_NEW} yeni öğretmene ilk "
         "mesaj gönderebilirsin. Yarın yeniden dene ya da hemen ders talep et."
     )
 
 
 def _awaiting_reply_message() -> str:
     return (
-        "Eğitmen yanıt verene kadar en fazla "
+        "Öğretmen yanıt verene kadar en fazla "
         f"{settings.MESSAGE_INQUIRY_MAX_UNANSWERED} mesaj gönderebilirsin."
     )
 
@@ -589,7 +591,7 @@ async def block_client(
                     reason=report_reason,
                     description=note,
                     target_snapshot=(
-                        f"Eğitmen #{tutor.id} engelledi: {data.reason.value}"
+                        f"Öğretmen #{tutor.id} engelledi: {data.reason.value}"
                     ),
                 )
             )
@@ -612,6 +614,70 @@ async def unblock_client(db: AsyncSession, tutor: Tutor, client_id: int) -> None
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Engel bulunamadı")
     await _notify_client_refresh(db, client_id=client_id, tutor_id=tutor.id)
     await db.flush()
+
+
+# ── Hazır mesaj şablonları (v1: yalnız TUTOR — yetki router'da) ──
+
+_MAX_TEMPLATES_PER_OWNER = 20
+
+
+async def list_templates(
+    db: AsyncSession, owner: CurrentUser
+) -> list[MessageTemplate]:
+    result = await db.scalars(
+        select(MessageTemplate)
+        .where(
+            MessageTemplate.owner_role == "TUTOR",
+            MessageTemplate.owner_id == owner.id,
+        )
+        .order_by(MessageTemplate.created_at)
+    )
+    return list(result)
+
+
+async def create_template(
+    db: AsyncSession, owner: CurrentUser, data: MessageTemplateCreate
+) -> MessageTemplate:
+    count = await db.scalar(
+        select(func.count())
+        .select_from(MessageTemplate)
+        .where(
+            MessageTemplate.owner_role == "TUTOR",
+            MessageTemplate.owner_id == owner.id,
+        )
+    )
+    if (count or 0) >= _MAX_TEMPLATES_PER_OWNER:
+        raise _error(
+            status.HTTP_400_BAD_REQUEST,
+            "TEMPLATE_LIMIT",
+            f"En fazla {_MAX_TEMPLATES_PER_OWNER} şablon kaydedebilirsin.",
+        )
+    template = MessageTemplate(
+        owner_role="TUTOR",
+        owner_id=owner.id,
+        title=data.title.strip(),
+        body=data.body.strip(),
+    )
+    db.add(template)
+    await db.flush()
+    await db.refresh(template)
+    return template
+
+
+async def delete_template(
+    db: AsyncSession, owner: CurrentUser, template_id: int
+) -> None:
+    removed = await db.scalar(
+        delete(MessageTemplate)
+        .where(
+            MessageTemplate.id == template_id,
+            MessageTemplate.owner_role == "TUTOR",
+            MessageTemplate.owner_id == owner.id,
+        )
+        .returning(MessageTemplate.id)
+    )
+    if removed is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Şablon bulunamadı")
 
 
 async def message_for_report(
@@ -1207,37 +1273,6 @@ async def mark_read(
             {"type": "NEW_MESSAGE", "data": {"conversation_id": conv.id}},
             other,
         )
-
-
-async def typing_targets(
-    db: AsyncSession, user: CurrentUser, conversation_id: int
-) -> list[tuple[int, int]]:
-    """"Yazıyor…" ipucunun gideceği alıcılar: ``(role_id, user_id)`` çiftleri.
-
-    Sohbet üyeliği denetimi burada, ``mark_read`` ile AYNI kapıdan geçer:
-    router kendi ``select``'ini açıp ikinci bir yetkilendirme yolu üretmesin
-    (yetki mantığı bu serviste tektir; ikinci kopya zamanla sapar).
-
-    Kütüphane tarafı bir kullanıcı değil bir İŞLETMEDİR: ``_other_party``
-    ``library_id`` döner ve ondan kişisel kanal türetilemez — ``_notify_party``
-    gibi o kütüphanenin tüm operatörlerine açılır.
-
-    Hiç kimse yoksa (tek yuvası dolu sohbet) boş liste döner; çağıran hiçbir
-    şey yayınlamaz.
-    """
-    conv = await db.get(Conversation, conversation_id)
-    if conv is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
-    if not _is_party(conv, user):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Not your conversation")
-    my_role, _ = _party_of(user)
-    other = _other_party(conv, my_role)
-    if other is None:
-        return []
-    name, pid = other
-    if name == "LIBRARY":
-        return [(_ROLE_LIBRARY, oid) for oid in await _operator_ids(db, pid)]
-    return [(_ROLE_OF_NAME[name], pid)]
 
 
 async def unread_counts(db: AsyncSession, user: CurrentUser) -> MessagesUnreadCounts:
