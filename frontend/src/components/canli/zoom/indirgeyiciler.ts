@@ -38,7 +38,10 @@ export interface Katilimci {
   yenidenBaglaniyor: boolean;
 }
 
-/** `network-quality-change` son değerleri (0–5); yalnız kamerası açık olanlar. */
+/**
+ * `network-quality-change` son değerleri (0–5). Kamera kapanınca eski değer
+ * atılır; sonrasında gelen (SDK'nın ses yolundan da yayınladığı) değerler tutulur.
+ */
 export interface AgOlcumu {
   uplink?: number;
   downlink?: number;
@@ -77,12 +80,40 @@ export interface OdaDurumu {
   izinPenceresi: boolean;
   /** Kullanıcı kimliğine göre son ağ kalitesi ölçümleri. */
   agKaliteleri: Record<number, AgOlcumu>;
+  /**
+   * KENDİ ses bağlantımın kalitesi (`audio-statistic-data-change`, 0–5):
+   * `encode` gönderdiğim, `decode` aldığım ses. Kamera kapalıyken kendi
+   * kartımın göstergesi buradan; veri kesilince (susunca) `istemci.ts` siler.
+   */
+  sesKalitesi: SesKalitesi;
+  /** Zoom command channel kullanılabilir mi (tepkiler ve el kaldırma). */
+  komutKanali: boolean;
+  /** Kendi elim kalkık mı. */
+  elimKalkik: boolean;
+  /** Elini kaldıran diğer katılımcıların `userId`leri. */
+  kalkikEller: number[];
+  /** Ekranda yükselen tepkiler (en çok `EN_COK_TEPKI`). */
+  tepkiler: UcanTepki[];
   /** Karşı tarafın izlenen ekran paylaşımı (`active-share-change`); yoksa `null`. */
   aktifPaylasim: number | null;
   /** Kendi ekranımı paylaşıyorum (`startShareScreen` başarılı → durdurulana dek). */
   benPaylasiyorum: boolean;
   /** Kendi paylaşımım tüm ekran (sonsuz yansıma uyarısı). */
   benTumEkran: boolean;
+}
+
+export interface UcanTepki {
+  id: number;
+  emoji: TepkiEmojisi;
+  ad: string;
+  ben: boolean;
+  /** Yatay konum, sahne genişliğine oran (0–1). */
+  sol: number;
+}
+
+export interface SesKalitesi {
+  encode?: number;
+  decode?: number;
 }
 
 export interface Cihaz {
@@ -124,6 +155,11 @@ export const BASLANGIC: OdaDurumu = {
   izinler: { kamera: "bilinmiyor", mikrofon: "bilinmiyor" },
   izinPenceresi: false,
   agKaliteleri: {},
+  sesKalitesi: {},
+  komutKanali: false,
+  elimKalkik: false,
+  kalkikEller: [],
+  tepkiler: [],
   aktifPaylasim: null,
   benPaylasiyorum: false,
   benTumEkran: false,
@@ -167,6 +203,11 @@ export function katilimcilariEsitle(
     // Ayrılan kişi konuşanlar listesinde kalmasın.
     konusanlar: durum.konusanlar.filter((id) => katilimcilar.some((k) => k.userId === id)),
     agKaliteleri: agKaliteleriniBuda(durum.agKaliteleri, katilimcilar),
+    // Ayrılanın kalkık eli kalmasın.
+    kalkikEller: ayniysaKoru(
+      durum.kalkikEller,
+      durum.kalkikEller.filter((id) => katilimcilar.some((k) => k.userId === id)),
+    ),
     // Paylaşan ayrıldıysa paylaşımı da gitmiştir (Inactive gelmeyebilir).
     aktifPaylasim:
       durum.aktifPaylasim !== null && katilimcilar.some((k) => k.userId === durum.aktifPaylasim)
@@ -176,8 +217,9 @@ export function katilimcilariEsitle(
 }
 
 /**
- * Ölçüm yalnız kamerası açık kullanıcı için yayınlanır: kamerası kapanan ya
- * da ayrılanın eski değeri kalırsa gösterge yanıltır ("bilinmiyor" olmalı).
+ * Ayrılanın (ya da kimliği değişenin) eski ölçümü atılır. Kamerası kapanan
+ * kalır: kapanış anındaki eski değeri `videoDurumuDegisti` zaten sildi,
+ * sonrasında gelenler (SDK ses yolundan da yayınlar) gerçek ölçümdür.
  */
 function agKaliteleriniBuda(
   olcumler: Record<number, AgOlcumu>,
@@ -187,7 +229,7 @@ function agKaliteleriniBuda(
   let degisti = false;
   for (const [anahtar, olcum] of Object.entries(olcumler)) {
     const id = Number(anahtar);
-    if (katilimcilar.some((k) => k.userId === id && k.videoAcik)) sonuc[id] = olcum;
+    if (katilimcilar.some((k) => k.userId === id)) sonuc[id] = olcum;
     else degisti = true;
   }
   return degisti ? sonuc : olcumler;
@@ -208,15 +250,64 @@ export function agKalitesiDegisti(
   };
 }
 
-/** Gösterilecek seviye: bilinen yönlerin en kötüsü; ölçüm yoksa `null`. */
+function enKotu(degerler: Array<number | undefined>): number | null {
+  const gecerli = degerler.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  return gecerli.length ? Math.min(...gecerli) : null;
+}
+
+/**
+ * Gösterilecek seviye: bilinen yönlerin en kötüsü. Ağ ölçümü yoksa kendi
+ * kartım için ses istatistiği; o da yoksa `null` (gösterge gizlenir).
+ */
 export function agSeviyesi(durum: OdaDurumu, userId: number | undefined): number | null {
   if (userId === undefined) return null;
   const olcum = durum.agKaliteleri[userId];
-  if (!olcum) return null;
-  const degerler = [olcum.uplink, olcum.downlink].filter(
-    (v): v is number => typeof v === "number" && Number.isFinite(v),
-  );
-  return degerler.length ? Math.min(...degerler) : null;
+  const ag = olcum ? enKotu([olcum.uplink, olcum.downlink]) : null;
+  if (ag !== null) return ag;
+  if (userId !== durum.benId) return null;
+  return enKotu([durum.sesKalitesi.encode, durum.sesKalitesi.decode]);
+}
+
+/**
+ * Zoom ses istatistiği (`AudioQosData`) → 0–5 seviye (`agKalitesi` ölçeği:
+ * 4 iyi, 2 orta, 1 zayıf). Yalnız milisaniye birimli `rtt` ve `jitter`
+ * kullanılır; `avg_loss`un birimi SDK'da belgelenmemiş. Hepsi 0 ise (akış
+ * yok, SDK'nın boş başlangıç değeri) ölçüm yok: `null`.
+ */
+export function sesIstatistigiSeviyesi(veri: {
+  rtt?: number;
+  jitter?: number;
+  sample_rate?: number;
+}): number | null {
+  const rtt = Number(veri.rtt);
+  const jitter = Number(veri.jitter);
+  if (!Number.isFinite(rtt) || !Number.isFinite(jitter)) return null;
+  if (rtt <= 0 && jitter <= 0 && !veri.sample_rate) return null;
+  if (rtt >= 600 || jitter >= 80) return 1;
+  if (rtt >= 300 || jitter >= 30) return 2;
+  return 4;
+}
+
+/** Kendi kameramı kapatınca eski (görüntü dönemindeki) ağ ölçümüm atılır. */
+export function agOlcumunuSil(durum: OdaDurumu, userId: number | null): OdaDurumu {
+  if (userId === null || !(userId in durum.agKaliteleri)) return durum;
+  const agKaliteleri = { ...durum.agKaliteleri };
+  delete agKaliteleri[userId];
+  return { ...durum, agKaliteleri };
+}
+
+/** Ses istatistiği seviyesi; değişmediyse AYNI durum (her saniye gelir). */
+export function sesKalitesiDegisti(
+  durum: OdaDurumu,
+  yon: keyof SesKalitesi,
+  seviye: number | null,
+): OdaDurumu {
+  const onceki = durum.sesKalitesi[yon];
+  if ((onceki ?? null) === seviye) return durum;
+  const sesKalitesi = { ...durum.sesKalitesi };
+  if (seviye === null) delete sesKalitesi[yon];
+  else sesKalitesi[yon] = seviye;
+  return { ...durum, sesKalitesi };
 }
 
 /**
@@ -564,4 +655,63 @@ export function paylasimHatasiTuru(hata: unknown): PaylasimHatasiTuru {
   if (/NotAllowedError/.test(metin)) return /by system/i.test(metin) ? "izin" : "iptal";
   if (/screen recording|allow the permission/i.test(metin)) return "izin";
   return "diger";
+}
+
+/* ── Tepkiler ve el kaldırma (Paket 6, Zoom command channel) ─────────── */
+
+/** Meet `Emoji` kümesinin karşılığı; gelen mesajlar bu listeyle süzülür. */
+export const TEPKI_EMOJILERI = ["👍", "👏", "❤️", "😂", "😮", "🎉"] as const;
+export type TepkiEmojisi = (typeof TEPKI_EMOJILERI)[number];
+
+/** Aynı anda ekranda en çok bu kadar tepki (eskisi düşer). */
+export const EN_COK_TEPKI = 12;
+
+export type KomutMesaji = { tur: "tepki"; emoji: TepkiEmojisi } | { tur: "el"; kalkik: boolean };
+
+/** Command channel'a giden metin (kısa JSON; Zoom sınırının çok altında). */
+export function komutMesajiYaz(m: KomutMesaji): string {
+  return JSON.stringify(m.tur === "tepki" ? { t: "tepki", e: m.emoji } : { t: "el", k: m.kalkik });
+}
+
+/** Gelen metni doğrular; tanınmayan/bozuk mesaj `null`. SAF. */
+export function komutMesajiCoz(metin: unknown): KomutMesaji | null {
+  if (typeof metin !== "string" || metin.length > 200) return null;
+  let veri: unknown;
+  try {
+    veri = JSON.parse(metin);
+  } catch {
+    return null;
+  }
+  if (typeof veri !== "object" || veri === null) return null;
+  const v = veri as { t?: unknown; e?: unknown; k?: unknown };
+  if (v.t === "tepki" && (TEPKI_EMOJILERI as readonly unknown[]).includes(v.e)) {
+    return { tur: "tepki", emoji: v.e as TepkiEmojisi };
+  }
+  if (v.t === "el" && typeof v.k === "boolean") return { tur: "el", kalkik: v.k };
+  return null;
+}
+
+function ayniysaKoru(eski: number[], yeni: number[]): number[] {
+  return eski.length === yeni.length ? eski : yeni;
+}
+
+/** Başka bir katılımcının eli kalktı / indi. */
+export function eliDegisti(durum: OdaDurumu, userId: number, kalkik: boolean): OdaDurumu {
+  const simdiKalkik = durum.kalkikEller.includes(userId);
+  if (simdiKalkik === kalkik) return durum;
+  return {
+    ...durum,
+    kalkikEller: kalkik
+      ? [...durum.kalkikEller, userId]
+      : durum.kalkikEller.filter((id) => id !== userId),
+  };
+}
+
+export function tepkiEkle(durum: OdaDurumu, tepki: UcanTepki): OdaDurumu {
+  return { ...durum, tepkiler: [...durum.tepkiler, tepki].slice(-EN_COK_TEPKI) };
+}
+
+export function tepkiSil(durum: OdaDurumu, id: number): OdaDurumu {
+  if (!durum.tepkiler.some((t) => t.id === id)) return durum;
+  return { ...durum, tepkiler: durum.tepkiler.filter((t) => t.id !== id) };
 }
