@@ -15,7 +15,7 @@ from core.exceptions import register_exception_handlers
 from core import flags, migrations, seed
 from core import outbox
 from core import presence
-from core import observability, private_urls
+from core import observability
 from core import storage
 from services import (
     booking_service,
@@ -85,6 +85,7 @@ _LOCK_DELIVERY = 918_301_003
 _LOCK_OUTBOX = 918_301_004
 _LOCK_SUPPLIER_SYNC = 918_301_005
 _LOCK_SERIES = 918_301_006
+_LOCK_WHATSAPP = 918_301_007
 
 
 async def _reminder_tick() -> None:
@@ -129,6 +130,16 @@ async def _reminder_tick() -> None:
     await _leader_job("escrow mutabakatı", _LOCK_ESCROW, _escrow)
     await _leader_job("teslimat watchdog", _LOCK_DELIVERY, _delivery)
     await _leader_job("haftalık seri", _LOCK_SERIES, _series)
+
+    async def _whatsapp(session) -> None:
+        # WAHA oturumu koparsa yöneticiye bir kez haber ver (kodlar o sırada
+        # SMS'e düşer). WAHA kapalıyken no-op.
+        from services import whatsapp_izleme
+
+        await whatsapp_izleme.oturum_kontrol(session)
+        await session.commit()
+
+    await _leader_job("whatsapp izleme", _LOCK_WHATSAPP, _whatsapp)
 
 
 async def _reminder_loop() -> None:
@@ -333,9 +344,6 @@ app.add_middleware(
     expose_headers=["X-Total-Count"],
 )
 
-# Hassas dosya adreslerini (private/ öneki) imzalı, kısa ömürlü adreslere çevirir.
-private_urls.install(app)
-
 # Logging + Sentry (opsiyonel) + request-id middleware (en dışta, ilk çalışır).
 observability.install(app)
 
@@ -423,17 +431,8 @@ async def _check_redis() -> bool:
 
 async def _check_storage() -> bool:
     try:
-        import aioboto3
-
-        session = aioboto3.Session()
-        async with session.client(
-            "s3",
-            endpoint_url=settings.AWS_ENDPOINT_URL,
-            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
-            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
-            region_name=settings.AWS_REGION_NAME,
-        ) as s3:
-            await s3.head_bucket(Bucket=settings.AWS_BUCKET_NAME)
+        # Public ve private bucket ayrı olabilir (R2); ikisi de erişilebilir olmalı.
+        await storage.check_buckets()
         return True
     except Exception:
         logger.warning("health: storage check failed", exc_info=True)

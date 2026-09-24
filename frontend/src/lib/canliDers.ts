@@ -122,3 +122,118 @@ export function bostaKalmaSuresiDk(bitisIso: string, simdi: number = Date.now())
   if (!Number.isFinite(kalanDk)) return 40;
   return Math.max(40, kalanDk + 30);
 }
+
+/** Giriş biletinin katılma anında en az bu kadar geçerli kalması istenir. */
+export const BILET_TAZELIK_PAYI_MS = 5 * 60_000;
+
+/**
+ * Bilet katılmak için yeterince taze mi? React Query bileti bir kez çeker
+ * (staleTime Infinity) ama JWT 1 saatte biter; önizlemede uzun bekleyen
+ * kullanıcı katılmadan önce yenisini almalı. Okunamayan bitiş → taze değil.
+ */
+export function biletTazeMi(bitisIso: string, simdi: number = Date.now()): boolean {
+  const bitis = new Date(bitisIso).getTime();
+  if (!Number.isFinite(bitis)) return false;
+  return bitis - simdi > BILET_TAZELIK_PAYI_MS;
+}
+
+/**
+ * Katılımcının kart/avatar rengi — addan türetilen kararlı bir ton (Meet'te
+ * sunucu `hsl(h, 50–75%, 20–60%)` atar; bizde sunucu alanı yok). Aynı ad her
+ * zaman aynı rengi alır; beyaz baş harfler okunaklı kalsın diye doygunluk ve
+ * açıklık sabit.
+ */
+export function katilimciRengi(ad: string): string {
+  let h = 0;
+  for (const harf of ad.trim().toLocaleLowerCase("tr")) {
+    h = (h * 31 + (harf.codePointAt(0) ?? 0)) % 360;
+  }
+  return `hsl(${h}, 55%, 38%)`;
+}
+
+/**
+ * Avatarın baş harfleri (en çok iki). Meet `getInitials`: ilk iki kelimenin
+ * ilk grafemi; Türkçe büyük harf kuralıyla (i → İ).
+ */
+export function basHarfler(ad: string): string {
+  const kelimeler = ad.trim().split(/\s+/).filter(Boolean);
+  const ilk = (k: string) => Array.from(k)[0] ?? "";
+  return kelimeler
+    .slice(0, 2)
+    .map(ilk)
+    .join("")
+    .toLocaleUpperCase("tr");
+}
+
+/**
+ * Sahne düzeni:
+ *   - `yalniz`   karşı taraf odada değil → kendi görüntün büyük
+ *   - `birebir`  karşı taraf büyük, kendi görüntün köşede küçük
+ *   - `paylasim` biri ekran paylaşıyor → paylaşım büyük (Paket 4)
+ * Düzen yalnız sınıfları değiştirir; video kapları yeniden kurulmaz.
+ */
+export type SahneDuzeni = "yalniz" | "birebir" | "paylasim";
+
+export function sahneDuzeni(karsiTarafOdada: boolean, paylasimVar: boolean): SahneDuzeni {
+  if (paylasimVar) return "paylasim";
+  return karsiTarafOdada ? "birebir" : "yalniz";
+}
+
+/* ── Paket 2: önizleme, izin penceresi, cihazlar ──────────────────────── */
+
+const saatDf = new Intl.DateTimeFormat("tr-TR", {
+  timeZone: "Europe/Istanbul",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** Önizlemenin sağ sütunundaki ders saati: "14:00–15:00" (Türkiye saati). */
+export function dersSaatAraligi(baslangicIso: string, bitisIso: string): string {
+  return `${saatDf.format(new Date(baslangicIso))}–${saatDf.format(new Date(bitisIso))}`;
+}
+
+export type IsletimSistemi = "ios" | "android" | "macos" | "windows" | "diger";
+
+/** İzin penceresinin yönlendirmesi için işletim sistemi (UA'dan). */
+export function isletimSistemi(ua: string, dokunmatik = false): IsletimSistemi {
+  if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
+  // iPadOS 13+ masaüstü Safari UA'sı taşır; dokunmatik Mac yok.
+  if (/Macintosh/i.test(ua) && dokunmatik) return "ios";
+  if (/Android/i.test(ua)) return "android";
+  if (/Macintosh|Mac OS X/i.test(ua)) return "macos";
+  if (/Windows/i.test(ua)) return "windows";
+  return "diger";
+}
+
+export type TarayiciTuru = "safari" | "firefox" | "chromium";
+
+/**
+ * İzin adımlarının dili için tarayıcı ailesi. iOS'ta her tarayıcı WebKit'tir
+ * ve izin menüsü Safari'ninkine benzer; Chrome/Edge/Opera/Samsung "chromium".
+ */
+export function tarayiciTuru(ua: string, os: IsletimSistemi): TarayiciTuru {
+  if (firefoxMu(ua)) return "firefox";
+  if (os === "ios") return "safari";
+  if (/Safari\//.test(ua) && !/Chrome\/|Chromium\/|CriOS\/|Edg\/|OPR\//.test(ua)) return "safari";
+  return "chromium";
+}
+
+/** Sistem ayarları derin bağlantısı (yalnız masaüstü; telefonda yok). */
+export function sistemAyarlariAdresi(
+  os: IsletimSistemi,
+  cihaz: "kamera" | "mikrofon" | "ikisi",
+): string | null {
+  if (os === "macos") {
+    if (cihaz === "kamera")
+      return "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera";
+    if (cihaz === "mikrofon")
+      return "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
+    return "x-apple.systempreferences:com.apple.preference.security?Privacy";
+  }
+  if (os === "windows") {
+    if (cihaz === "kamera") return "ms-settings:privacy-webcam";
+    if (cihaz === "mikrofon") return "ms-settings:privacy-microphone";
+    return "ms-settings:privacy";
+  }
+  return null;
+}
