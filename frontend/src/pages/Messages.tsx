@@ -2,6 +2,7 @@ import { FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 
 import { SAYFA_BASLIGI } from "@/lib/tipografi";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AxiosError } from "axios";
+import { Icon } from "@/components/AppIcon";
 import { DashboardShell } from "@/components/DashboardShell";
 import { Avatar } from "@/components/Avatar";
 import { BookingActionCard } from "@/components/BookingActionCard";
@@ -35,6 +36,7 @@ import {
   useUnblockClient,
 } from "@/hooks/useMessages";
 import { useDebounce } from "@/hooks/useDebounce";
+import { useCentrifugoStore } from "@/store/centrifugoStore";
 import { formatChatTime, formatDateTime } from "@/lib/datetime";
 import { SIK_EMOJILER } from "@/lib/emoji";
 import { cevapCokKisaMi } from "@/lib/kisaCevapUyarisi";
@@ -277,9 +279,7 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
         ? ROUTES.library(activeCounterpartyId)
         : activeCounterpartyRole === "TUTOR"
           ? egitmenIlanYolu
-          : activeCounterpartyRole === "CLIENT"
-            ? ROUTES.uyeProfili(activeCounterpartyId)
-            : null;
+          : null; // Öğrenci profili sayfası yok (23 Eyl 2026).
 
   const { data: messages, isLoading: messagesLoading } = useMessages(selectedId);
   const send = useSendMessage();
@@ -367,6 +367,22 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
   useEffect(() => {
     setKisaCevapUyarisiGosterildi(false);
   }, [selectedId]);
+
+  // ── "yazıyor…" (Centrifugo) ──
+  // Bağlantı uygulama kökünde değil BU ekranda kurulur: ikinci bir soketi tüm
+  // oturum boyunca açık tutmanın karşılığı yok. Sunucuda özellik kapalıysa
+  // (CENTRIFUGO_ENABLED=False) token ucu 503 döner ve store sessizce vazgeçer —
+  // ekranın geri kalanı hiç etkilenmez.
+  const centrifugoConnect = useCentrifugoStore((s) => s.connect);
+  const centrifugoDisconnect = useCentrifugoStore((s) => s.disconnect);
+  const notifyTyping = useCentrifugoStore((s) => s.notifyTyping);
+  const karsiTarafYaziyor = useCentrifugoStore((s) =>
+    selectedId === null ? false : !!s.typing[selectedId]
+  );
+  useEffect(() => {
+    void centrifugoConnect();
+    return () => centrifugoDisconnect();
+  }, [centrifugoConnect, centrifugoDisconnect]);
 
   const showChat = selectedId !== null || draft !== null;
 
@@ -489,12 +505,13 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
   // Dıştaki `px-4` kalsaydı telefonda 36px'lik bir sol boşluk çıkardı.
   const body = (
       <div className="mx-auto flex h-full w-full max-w-screen-2xl overflow-hidden bg-white md:px-8 ">
-        {/* ── Sohbet listesi ── */}
+        {/* ── Sohbet listesi ── ~%30 daraltıldı (380/460 → 270/320px; kullanıcı
+            kararı, 23 Eyl 2026): mesajlaşma alanı genişlesin. */}
         <aside
           aria-label="Konuşma listesi"
           className={`${
             showChat ? "hidden md:flex" : "flex"
-          } w-full shrink-0 flex-col md:w-[380px] md:border-r md:border-slate-200 lg:w-[460px]`}
+          } w-full shrink-0 flex-col md:w-[270px] md:border-r md:border-slate-200 lg:w-[320px]`}
         >
           <div className="space-y-3 border-b border-slate-200 px-5 pb-3 pt-5 ">
             {/* Başlık ↔ arama (Airbnb gibi: ikona tıklayınca animasyonla açılır) */}
@@ -960,6 +977,13 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
                     />
                   ))
                 )}
+                {/* "yazıyor…" — karşı taraftan gelen ipucu; 3 sn sonra kendiliğinden
+                    söner. Kalıcı veri değil, gelmezse hiçbir şey görünmez. */}
+                {karsiTarafYaziyor && (
+                  <p className={`px-1 ${KUCUK_ACIKLAMA}`} aria-live="polite">
+                    {activeName ?? "Karşı taraf"} yazıyor…
+                  </p>
+                )}
                 {/* Görüldü/Gönderildi — yalnız son mesaj benimse (WhatsApp tarzı) */}
                 {messages && messages.length > 0 && role && (() => {
                   const last = messages[messages.length - 1];
@@ -1059,7 +1083,15 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
                     ref={textareaRef}
                     rows={1}
                     value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    onChange={(e) => {
+                      setText(e.target.value);
+                      // Boş alanda haber verilmez: yazdığını silen biri karşı
+                      // tarafa "yazıyor…" göstermemeli. Throttle store'da
+                      // (en fazla 2 sn'de bir istek).
+                      if (selectedId !== null && e.target.value.trim()) {
+                        notifyTyping(selectedId);
+                      }
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
@@ -1088,9 +1120,7 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
                       {send.isPending ? (
                         <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent " />
                       ) : (
-                        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 19.5 19.5 12 4.5 4.5l2.4 6.4a1 1 0 0 0 .94.65H14M6.9 17.1l.94-2.5" />
-                        </svg>
+                        <Icon name="send" className="h-5 w-5" />
                       )}
                     </button>
                   </div>
@@ -1454,7 +1484,9 @@ function ConversationRow({
           </span>
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
-          <p className="truncate text-sm text-slate-500 ">
+          {/* `min-w-0`: flex öğesi içerik genişliğinin altına inmezse `truncate`
+              "..." basamaz, metin kenarda kesik kalır (23 Eyl 2026). */}
+          <p className="min-w-0 truncate text-sm text-slate-500 ">
             {c.last_message ?? "Yeni sohbet"}
           </p>
           {(c.unread ?? 0) > 0 && (
