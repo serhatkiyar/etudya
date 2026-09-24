@@ -814,6 +814,9 @@ export interface BookingOut {
   location?: string | null;
   location_lat: number | null;
   location_lng: number | null;
+  /** Ücret nereden ödenir: ESCROW = sitede kartla, DIRECT = eğitmene doğrudan
+   *  (pazaryeri kapalıyken "takvim randevusu"). İlk kabulde sunucu yazar. */
+  payment_channel?: "ESCROW" | "DIRECT" | null;
   meeting_room?: string | null;
   /**
    * "Derse katıl" hangi altyapıya gider (sunucu ayarı). Yalnız ONLINE derste
@@ -872,6 +875,16 @@ export interface ZoomDersTokenOut {
   kullanici_adi: string;
   rol: "host" | "katilimci";
   expires_at: string;
+}
+
+/** GET /bookings/{id}/tahta-token — ders tahtası kanalına abonelik (Centrifugo). */
+export interface TahtaTokenOut {
+  token: string;
+  kanal: string;
+  ttl: number;
+  rol: "ogretmen" | "ogrenci";
+  /** Geç katılan / yeniden bağlanan için tahtanın son durumu. */
+  tahta_acik: boolean;
 }
 
 /* ======================= ÖĞRENCİ PANOSU (Modül 4) ======================= */
