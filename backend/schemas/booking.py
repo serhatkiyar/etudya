@@ -5,23 +5,13 @@ import re
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    computed_field,
-    field_serializer,
-    field_validator,
-    model_validator,
-)
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
-from core import canli_ders, ders_onay_hatirlatma, storage
 from core.config import settings
-from core.storage_types import PublicAsset
+from core import canli_ders, ders_onay_hatirlatma
 from models.booking import BookingStatus
 from schemas.payment import PaymentOut
 from schemas.tutor import TeachingMode
-
 
 class BookingResourceCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=255)
@@ -35,10 +25,6 @@ class BookingResourceCreate(BaseModel):
         v = v.strip()
         if not re.match(r"^https?://", v, re.IGNORECASE):
             raise ValueError("URL http:// veya https:// ile başlamalıdır")
-        # Bağlantı dış adres olmalı: kendi depomuzdaki bir nesnenin adresi
-        # (başkasının private dosyası dahil) bağlantı olarak eklenemez.
-        if storage.key_from_url(v) is not None:
-            raise ValueError("Dosyalar bağlantı olarak değil, yükleme ile eklenir")
         return v
 
 class BookingResourceOut(BaseModel):
@@ -54,15 +40,6 @@ class BookingResourceOut(BaseModel):
     content_type: str | None = None
     size_bytes: int | None = None
     created_at: datetime.datetime
-
-    @field_serializer("url")
-    def _url(self, v: str) -> str | None:
-        # Yalnız yüklenen dosya imzalanır. Bağlantı dış adrestir; bizim
-        # nesnemizi gösteren bir "bağlantı" (eski kayıt) yanıttan çıkarılır,
-        # asla imzalanmaz.
-        if self.kind == "file":
-            return storage.resolve_url(v)
-        return None if storage.key_from_url(v) is not None else v
 
 class BookingCommentCreate(BaseModel):
     body: str
@@ -201,9 +178,6 @@ class BookingOut(BaseModel):
     notes: str | None = None
     cancel_reason: str | None = None
     mode: str | None = None
-    # "ESCROW" (platformda kartla) | "DIRECT" (eğitmene doğrudan) | None
-    # (henüz kabul edilmedi). İlk kabulde sunucuda yazılır.
-    payment_channel: str | None = None
     location: str | None = None
     location_lat: float | None = None
     location_lng: float | None = None
@@ -211,9 +185,9 @@ class BookingOut(BaseModel):
     created_at: datetime.datetime
     # Görüntüleme için; list_bookings/get_booking doldurur, aksiyon yanıtlarında da set edilir.
     tutor_name: str | None = None
-    tutor_avatar_url: PublicAsset | None = None
+    tutor_avatar_url: str | None = None
     client_name: str | None = None
-    client_avatar_url: PublicAsset | None = None
+    client_avatar_url: str | None = None
     # Bu rezervasyon için aktif bir değerlendirme var mı? list_bookings/get_booking doldurur.
     reviewed: bool = False
     # Öğrenci bu dersi ŞİMDİ değerlendirebilir mi? Kural `review_service`
@@ -303,9 +277,7 @@ class BookingOut(BaseModel):
         if not self.meeting_room:
             return self
         payment_status = self.payment.status if self.payment is not None else None
-        if not canli_ders.ders_odasi_acik_mi(
-            payment_status, self.price, payment_channel=self.payment_channel
-        ):
+        if not canli_ders.ders_odasi_acik_mi(payment_status, self.price):
             self.meeting_room = None
         return self
 

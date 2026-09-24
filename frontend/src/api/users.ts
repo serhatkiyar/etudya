@@ -28,18 +28,13 @@ export async function changePassword(payload: PasswordChange): Promise<Token> {
   return data;
 }
 
-export type OtpKanali = "whatsapp" | "sms";
-
-// Telefon doğrulama: numara kaydet + OTP iste. Sunucu WhatsApp ayarlıysa önce
-// WhatsApp'tan, olmazsa SMS'le gönderir; `channel: "sms"` doğrudan SMS ister.
-// Maskeli numara ve kodun fiilen gittiği kanal döner.
+// Telefon doğrulama: numara kaydet + SMS OTP iste (maskeli numara döner).
 export async function requestPhoneOtp(
-  phone: string,
-  channel?: OtpKanali
-): Promise<{ phone_masked: string; channel: OtpKanali }> {
-  const { data } = await apiClient.post<{ phone_masked: string; channel: OtpKanali }>(
+  phone: string
+): Promise<{ phone_masked: string }> {
+  const { data } = await apiClient.post<{ phone_masked: string }>(
     "/auth/me/phone",
-    channel ? { phone, channel } : { phone }
+    { phone }
   );
   return data;
 }

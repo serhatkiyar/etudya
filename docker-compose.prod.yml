@@ -92,8 +92,23 @@ services:
       redis:
         condition: service_healthy
 
-  # Canlı ders SFU (LiveKit) ayrı dosyada: docker-compose.livekit.yml. Lansmanda
-  # canlı ders Zoom Video SDK ile; LiveKit açılınca o dosya da -f ile eklenir.
+  # ── Canlı ders SFU (LiveKit, Apache-2.0, self-hosted) ──
+  # Signaling (7880) yayınlanmaz: Caddy `canli.<alan>` bloğundan iç ağ
+  # üzerinden erişir. Dışarı yalnız medya portları çıkar.
+  livekit:
+    image: livekit/livekit-server:v1.13.7
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?LIVEKIT_API_KEY gerekli}: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET gerekli}"
+      NODE_IP: ${LIVEKIT_NODE_IP:?LIVEKIT_NODE_IP gerekli}
+    volumes:
+      - ./devops/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
+    mem_limit: 768m
+    cpus: "1.0"
 
   # İmaj kaynağı quay.io ve SÜRÜM SABİT: `minio/minio:latest` (Docker Hub) artık
   # çekilemiyor — depo kaldırıldı, anonim çekme `repository does not exist` ile
@@ -104,13 +119,7 @@ services:
   # değil, hâlihazırda çalışan imajın çekilebilir bir adresle sabitlenmesidir.
   # Veri volume'ü, komut, port, environment ve healthcheck sözleşmesi AYNEN kalır
   # (`mc` imajda mevcut: /usr/bin/mc).
-  #
-  # 27 Eyl 2026 (R2 geçişi): dosyalar Cloudflare R2'de. MinIO YALNIZ geçiş
-  # (eski nesneleri R2'ye kopyalama) ve geri dönüş için `eski-depo` profilinde
-  # durur; varsayılan `up` onu AÇMAZ ve backend ona bağlı DEĞİLDİR. Veri volume'ü
-  # (`miniodata`) korunur — kopyalama doğrulanmadan silinmez.
   minio:
-    profiles: ["eski-depo"]
     image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -184,16 +193,11 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
-      # Nesne deposu: Cloudflare R2 (27 Eyl 2026). Değerler `.env.prod`'dan gelir;
-      # eksikse compose AÇILMAZ. Eskiden burada `http://minio:9000` sabitlenmişti
-      # ve .env'deki adresi sessizce eziyordu — o geçersiz kılma kaldırıldı.
-      # Sırlar (AWS_ACCESS_KEY_ID/SECRET) yalnız `env_file` ile gelir.
-      AWS_ENDPOINT_URL: ${AWS_ENDPOINT_URL:?AWS_ENDPOINT_URL gerekli (R2 S3 API adresi)}
-      S3_PUBLIC_BUCKET: ${S3_PUBLIC_BUCKET:?S3_PUBLIC_BUCKET gerekli}
-      S3_PRIVATE_BUCKET: ${S3_PRIVATE_BUCKET:?S3_PRIVATE_BUCKET gerekli}
-      S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:?S3_PUBLIC_BASE_URL gerekli (ör. https://cdn.alan.com)}
-      # R2 bucket'ları ve policy'si konsoldan yönetilir; açılışta dokunulmaz.
-      S3_MANAGE_BUCKETS: "False"
+      AWS_ENDPOINT_URL: http://minio:9000
+      # Tarayıcının depoya eriştiği adres (Caddy'deki `depo.<alan-adı>` bloğu).
+      # Dosya adresleri ve imzaları bununla üretilir; eksikse üretilen adresler
+      # konteyner-içi `minio:9000`'ı gösterir ve hiçbir dosya açılmaz.
+      S3_PUBLIC_ENDPOINT_URL: ${S3_PUBLIC_ENDPOINT_URL:?S3_PUBLIC_ENDPOINT_URL gerekli (ör. https://depo.example.com)}
       # Rota: servis adıyla (konteynerde `localhost` backend'in kendisidir —
       # guard yerel adresi zaten reddeder). `auto` VROOM düşerse çalışmayı
       # sürdürür; bozulma /health + ERROR log ile görünür kalır.
@@ -214,6 +218,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      minio:
+        condition: service_healthy
       # osrm/vroom BİLEREK burada YOK. `depends_on` zinciri geçişlidir: vroom
       # osrm'in sağlıklı olmasını bekler, backend de vroom'un başlamasını
       # bekleseydi **eksik ya da bozuk OSRM verisi TÜM API'yi ayağa kaldırmazdı**
@@ -228,9 +234,6 @@ services:
         # Aynı origin: Caddy /api/* yolunu backend'e proxy'ler.
         VITE_API_BASE_URL: /api/v1
         VITE_SITE_URL: https://${DOMAIN}
-        VITE_GA_ID: ${VITE_GA_ID:-}
-        VITE_META_PIXEL_ID: ${VITE_META_PIXEL_ID:-}
-        VITE_CLARITY_ID: ${VITE_CLARITY_ID:-}
     restart: unless-stopped
 
 volumes:

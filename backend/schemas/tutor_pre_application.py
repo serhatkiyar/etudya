@@ -6,8 +6,6 @@ import re
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from core.storage_types import PrivateAsset
-
 #: Formdaki deneyim seçenekleri — serbest metin değil, kapalı liste.
 EXPERIENCE_CHOICES = ("universite-ogrencisi", "0-2", "3-5", "5+")
 
@@ -116,10 +114,10 @@ class TutorPreApplicationOut(BaseModel):
 
 
 class PreApplicationDocumentOut(BaseModel):
-    """Ek belge. `url` private/ anahtarıdır; `PrivateAsset` yanıtta kısa ömürlü
-    imzalı adrese çevirir."""
+    """Ek belge. `url` private/ anahtarıdır; JSON yanıtında `PresignPrivateUrls`
+    katmanı kısa ömürlü imzalı adrese çevirir."""
 
-    url: PrivateAsset
+    url: str
     name: str
 
 
@@ -149,8 +147,8 @@ class AdminTutorPreApplicationOut(BaseModel):
     kvkk_accepted_at: datetime.datetime
     created_at: datetime.datetime
     # İlan dosyası (formun isteğe bağlı bölümleri). `photo_url` de `private/`
-    # anahtarıdır — `PrivateAsset` yanıtta imzalar.
-    photo_url: PrivateAsset | None = None
+    # anahtarıdır — `PresignPrivateUrls` katmanı yanıtta imzalar.
+    photo_url: str | None = None
     headline: str | None = None
     bio: str | None = None
     intro_video_url: str | None = None
