@@ -169,7 +169,8 @@ export function basHarfler(ad: string): string {
  * Sahne düzeni:
  *   - `yalniz`   karşı taraf odada değil → kendi görüntün büyük
  *   - `birebir`  karşı taraf büyük, kendi görüntün köşede küçük
- *   - `paylasim` biri ekran paylaşıyor → paylaşım büyük (Paket 4)
+ *   - `paylasim` biri (ben de olabilirim) ekran paylaşıyor → paylaşım büyük,
+ *                iki görüntü masaüstünde sağda, telefonda altta şerit
  * Düzen yalnız sınıfları değiştirir; video kapları yeniden kurulmaz.
  */
 export type SahneDuzeni = "yalniz" | "birebir" | "paylasim";
@@ -235,5 +236,53 @@ export function sistemAyarlariAdresi(
     if (cihaz === "mikrofon") return "ms-settings:privacy-microphone";
     return "ms-settings:privacy";
   }
+  return null;
+}
+
+/* ── Paket 3: bağlantı kalitesi ───────────────────────────────────────── */
+
+export type AgKalitesi = "bilinmiyor" | "zayif" | "orta" | "iyi";
+
+/**
+ * Zoom `network-quality-change` seviyesi (0–5) → gösterge. Zoom ölçeği:
+ * 0–1 zayıf, 2 orta, 3–5 iyi. Değer yalnız kamera açıkken yayınlanır;
+ * yoksa (ya da okunamazsa) "bilinmiyor".
+ */
+export function agKalitesi(seviye: number | null | undefined): AgKalitesi {
+  if (seviye === null || seviye === undefined || !Number.isFinite(seviye) || seviye < 0) {
+    return "bilinmiyor";
+  }
+  if (seviye <= 1) return "zayif";
+  if (seviye < 3) return "orta";
+  return "iyi";
+}
+
+/* ── Paket 4: ekran paylaşımı ─────────────────────────────────────────── */
+
+/**
+ * Paylaşılan yüzey tüm ekran mı? Meet `FullScreenShareWarning` yöntemi:
+ * önce `displaySurface` (Chrome/Edge; ayar ya da kısıt), yoksa iz etiketi
+ * (Firefox/Safari). Bilinmiyorsa `false` (gereksiz uyarı gösterilmez).
+ */
+export function tumEkranPaylasimiMi(iz: {
+  displaySurface?: string;
+  kisitYuzeyi?: string;
+  etiket?: string;
+}): boolean {
+  if (iz.displaySurface) return iz.displaySurface === "monitor";
+  if (iz.kisitYuzeyi) return iz.kisitYuzeyi === "monitor";
+  const etiket = (iz.etiket ?? "").toLowerCase();
+  if (!etiket) return false;
+  return ["monitor", "screen", "display", "entire screen", "full screen"].some((s) =>
+    etiket.includes(s),
+  );
+}
+
+/** Ekran kaydı izni için sistem ayarı derin bağlantısı (Meet `ScreenShareErrorModal`). */
+export function ekranKaydiAyarAdresi(os: IsletimSistemi): string | null {
+  if (os === "macos") {
+    return "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
+  }
+  if (os === "windows") return "ms-settings:privacy-graphicscaptureprogrammatic";
   return null;
 }

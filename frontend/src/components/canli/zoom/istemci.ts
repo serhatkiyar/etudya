@@ -27,8 +27,13 @@ import ZoomVideo, {
 
 import type { ZoomDersTokenOut } from "@/types";
 
+import { tumEkranPaylasimiMi } from "@/lib/canliDers";
+
 import {
+  agKalitesiDegisti,
   aktifKonusanlar,
+  aktifPaylasimDegisti,
+  benimPaylasimim,
   baglantiDegisti,
   cihazlarDegisti,
   cihazSecildi,
@@ -36,9 +41,12 @@ import {
   izinDegisti,
   katilimcilariEsitle,
   listeleriKur,
+  medyaHatasi,
   mikIzniReddedildiMi,
+  paylasimiEsitle,
   sesEngellendi,
   videoDurumuDegisti,
+  yenidenBaglandi,
   type CihazTuru,
   type ZoomKullanici,
 } from "./indirgeyiciler";
@@ -101,6 +109,45 @@ function kullanicilariOku() {
   const liste = istemci.getAllUser() as unknown as ZoomKullanici[];
   const ben = istemci.getCurrentUserInfo() as unknown as ZoomKullanici | undefined;
   depoyaUygula((d) => katilimcilariEsitle(d, liste ?? [], ben));
+  agKaliteleriniOku();
+  paylasimiOku();
+}
+
+/** Olay kaçtıysa (katılmadan önce başlamış paylaşım) SDK'nın o anki paylaşımı. */
+function paylasimiOku() {
+  let aktifId = 0;
+  try {
+    aktifId = akis().getActiveShareUserId() || 0;
+  } catch {
+    return;
+  }
+  depoyaUygula((d) => paylasimiEsitle(d, aktifId));
+}
+
+/**
+ * `network-quality-change` yalnız DEĞİŞİMDE gelir: katılınca, kamera yeniden
+ * açılınca ya da yeni `userId` ile dönünce seviye aynıysa olay gelmez. Liste
+ * her okunduğunda kamerası açık herkesin güncel değeri SDK'dan okunur.
+ */
+function agKaliteleriniOku() {
+  const kameraAcik = useOdaDeposu
+    .getState()
+    .katilimcilar.filter((k) => k.videoAcik)
+    .map((k) => k.userId);
+  for (const userId of kameraAcik) {
+    let olcum;
+    try {
+      olcum = akis().getNetworkQuality(userId);
+    } catch {
+      continue;
+    }
+    for (const type of ["uplink", "downlink"] as const) {
+      const level = olcum?.[type];
+      if (typeof level === "number") {
+        depoyaUygula((d) => agKalitesiDegisti(d, { userId, type, level }));
+      }
+    }
+  }
 }
 
 export function oturumdaMi(): boolean {
@@ -187,7 +234,9 @@ function benimKaydim(): ZoomKullanici | undefined {
 
 /** Ders içinde mikrofon değişimi: ses bağlantısı KOPMADAN `switchMicrophone`. */
 export async function mikrofonSec(id: string): Promise<void> {
-  if (benimKaydim()?.audio) {
+  const ben = benimKaydim();
+  // Yalnız hoparlörde değiştirilecek mikrofon yok; tercih sonraki `startAudio`da kullanılır.
+  if (ben?.audio && !ben.isSpeakerOnly) {
     const sonuc = await akis().switchMicrophone(id);
     if (basarisizMi(sonuc)) throw sonuc;
   }
@@ -267,7 +316,18 @@ export function olaylariBagla(
     depoyaUygula((d) => videoDurumuDegisti(d, olay));
     kullaniciDegisti();
   };
-  const baglanti = (olay: { state: string }) => depoyaUygula((d) => baglantiDegisti(d, olay));
+  const baglanti = (olay: { state: string }) => {
+    const onceki = useOdaDeposu.getState().baglanti;
+    depoyaUygula((d) => baglantiDegisti(d, olay));
+    // Yeniden bağlanınca kimlikler/durumlar değişmiş olabilir: listeyi tazele.
+    if (yenidenBaglandi(onceki, useOdaDeposu.getState().baglanti)) kullaniciDegisti();
+  };
+  const agKalitesi = (olay: { userId: number; type: string; level: number }) =>
+    depoyaUygula((d) => agKalitesiDegisti(d, olay));
+  const medyaBozuldu = (olay: { code?: number; message?: string; type?: string }) => {
+    console.warn("Zoom active-media-failed", olay);
+    depoyaUygula(medyaHatasi);
+  };
   const konusan = (olay: Array<{ userId: number }>) =>
     depoyaUygula((d) => aktifKonusanlar(d, olay ?? []));
   const sesOtomatikBaslamadi = () => depoyaUygula((d) => sesEngellendi(d, true));
@@ -276,6 +336,13 @@ export function olaylariBagla(
   const izin = (olay: { name: "camera" | "microphone"; state: string }) =>
     depoyaUygula((d) => izinDegisti(d, olay));
   const kapaliykenKonusma = () => secenekler.kapaliykenKonusma?.();
+  const paylasimDegisti = (olay: { state: string; userId: number }) =>
+    depoyaUygula((d) => aktifPaylasimDegisti(d, olay));
+  // Tarayıcının "Paylaşımı durdur" düğmesi ya da başka birinin paylaşımı.
+  const paylasimDurduruldu = () => depoyaUygula((d) => benimPaylasimim(d, false));
+  const paylasimBoyutu = (olay: { type?: string }) => {
+    if (olay?.type === "sended") tumEkranOku();
+  };
 
   const dinleyiciler: Array<[string, (yuk: never) => void]> = [
     ["user-added", kullaniciDegisti],
@@ -289,6 +356,11 @@ export function olaylariBagla(
     ["current-audio-level-change", sesSeviyesi],
     ["device-permission-change", izin],
     ["speaking-while-muted", kapaliykenKonusma],
+    ["network-quality-change", agKalitesi],
+    ["active-media-failed", medyaBozuldu],
+    ["active-share-change", paylasimDegisti],
+    ["passively-stop-share", paylasimDurduruldu],
+    ["share-content-dimension-change", paylasimBoyutu],
   ];
   for (const [olay, dinleyici] of dinleyiciler) {
     istemci.on(olay, dinleyici as (yuk: unknown) => void);
@@ -359,10 +431,25 @@ export async function sesiAc(mikAcik: boolean): Promise<void> {
   kullanicilariOku();
 }
 
+/** `mikIzniReddedildiMi`nin tanıdığı ad: arayan izin penceresini açar. */
+function mikIzniYokHatasi(): Error {
+  const hata = new Error("mikrofon izni yok");
+  hata.name = "NotAllowedError";
+  return hata;
+}
+
 export async function mikrofonuDegistir(ac: boolean): Promise<void> {
   const ben = istemci.getCurrentUserInfo() as unknown as ZoomKullanici | undefined;
   if (!ben?.audio) {
-    if ((await sesiBaslat(!ac)) === "yalnizHoparlor" && ac) throw new Error("mikrofon izni yok");
+    if ((await sesiBaslat(!ac)) === "yalnizHoparlor" && ac) throw mikIzniYokHatasi();
+  } else if (ben.isSpeakerOnly) {
+    // Yalnız hoparlörle bağlı: mikrofon zaten yok, kapatmak işsiz. Açmak için
+    // ses mikrofonla yeniden kurulur; izin hâlâ yoksa yine yalnız hoparlör.
+    if (ac) {
+      const durdur = await akis().stopAudio();
+      if (basarisizMi(durdur)) throw durdur;
+      if ((await sesiBaslat(false)) === "yalnizHoparlor") throw mikIzniYokHatasi();
+    }
   } else {
     const sonuc = ac ? await akis().unmuteAudio() : await akis().muteAudio();
     if (basarisizMi(sonuc)) throw sonuc;
@@ -415,6 +502,100 @@ export async function videoCoz(userId: number, oyuncu: HTMLElement): Promise<voi
   if (!oturumdaMi()) return;
   try {
     await akis().detachVideo(userId, oyuncu as VideoPlayer);
+  } catch {
+    // oyuncu zaten boş
+  }
+}
+
+/* ── Ekran paylaşımı (Paket 4) ──────────────────────────────────────── */
+
+/**
+ * Tarayıcı ekran paylaşabilir mi? Zoom'un denetimi + `getDisplayMedia`.
+ * Telefonda düğme zaten yok (plan §5 P4).
+ */
+export function paylasimDestekli(): boolean {
+  try {
+    return (
+      Boolean(ZoomVideo.checkSystemRequirements()?.screen) &&
+      typeof navigator !== "undefined" &&
+      typeof navigator.mediaDevices?.getDisplayMedia === "function"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Kendi paylaşımım `<video>` mu `<canvas>` mı ister (`isStartShareScreenWithVideoElement`). */
+export function paylasimVideoOgesiIster(): boolean {
+  try {
+    return akis().isStartShareScreenWithVideoElement();
+  } catch {
+    return false;
+  }
+}
+
+/** Sahnedeki kalıcı kendi-paylaşım öğesi (ZoomVideoSahnesi kaydeder). */
+let paylasimOgesi: HTMLVideoElement | HTMLCanvasElement | null = null;
+
+export function paylasimOgesiniKaydet(oge: HTMLVideoElement | HTMLCanvasElement | null): void {
+  paylasimOgesi = oge;
+}
+
+/**
+ * Kendi paylaşımım tüm ekran mı? Yalnız `<video>` yolunda iz okunabilir
+ * (SDK yakalanan akışı öğeye verir); `<canvas>` yolunda bilinmez → uyarı yok.
+ */
+function tumEkranOku() {
+  const oge = paylasimOgesi;
+  if (!(oge instanceof HTMLVideoElement)) return;
+  const akisNesnesi = oge.srcObject;
+  if (typeof MediaStream === "undefined" || !(akisNesnesi instanceof MediaStream)) return;
+  const iz = akisNesnesi.getVideoTracks()[0];
+  if (!iz) return;
+  const tumEkran = tumEkranPaylasimiMi({
+    displaySurface: (iz.getSettings() as { displaySurface?: string }).displaySurface,
+    kisitYuzeyi: (iz.getConstraints() as { displaySurface?: string }).displaySurface,
+    etiket: iz.label,
+  });
+  depoyaUygula((d) => (d.benPaylasiyorum ? benimPaylasimim(d, true, tumEkran) : d));
+}
+
+/** Ekranımı paylaş. Hata fırlatılır; tepkisi `paylasimHatasiTuru`. */
+export async function paylasimiBaslat(): Promise<void> {
+  const oge = paylasimOgesi;
+  if (!oge) throw new Error("paylasim ogesi yok");
+  const sonuc = await akis().startShareScreen(oge, { hideShareAudioOption: true });
+  if (basarisizMi(sonuc)) throw sonuc;
+  depoyaUygula((d) => benimPaylasimim(d, true));
+  tumEkranOku();
+}
+
+export async function paylasimiDurdur(): Promise<void> {
+  try {
+    const sonuc = await akis().stopShareScreen();
+    if (basarisizMi(sonuc)) console.warn("Zoom stopShareScreen", sonuc);
+  } finally {
+    depoyaUygula((d) => benimPaylasimim(d, false));
+  }
+}
+
+/** Karşı tarafın paylaşımını kalıcı `paylasim` kabındaki oyuncuya çizer. */
+export async function paylasimBagla(userId: number, oyuncu: HTMLElement): Promise<void> {
+  if (!oturumdaMi()) return;
+  try {
+    const sonuc = await akis().attachShareView(userId, oyuncu as VideoPlayer);
+    if (basarisizMi(sonuc) && !(sonuc instanceof HTMLElement)) {
+      console.warn("Zoom attachShareView", sonuc);
+    }
+  } catch (hata) {
+    console.warn("Zoom attachShareView", hata);
+  }
+}
+
+export async function paylasimCoz(userId: number, oyuncu: HTMLElement): Promise<void> {
+  if (!oturumdaMi()) return;
+  try {
+    await akis().detachShareView(userId, oyuncu as VideoPlayer);
   } catch {
     // oyuncu zaten boş
   }

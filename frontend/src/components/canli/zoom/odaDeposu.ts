@@ -8,10 +8,12 @@
 import { create } from "zustand";
 
 import {
+  agSeviyesi,
   BASLANGIC,
   benKimim,
   karsiTaraf,
   karsiTarafDurumu,
+  paylasimVar,
   type OdaDurumu,
 } from "./indirgeyiciler";
 
@@ -41,6 +43,16 @@ export const useSeciliCihazlar = () => useOdaDeposu((d) => d.secili);
 export const useSesSeviyesi = () => useOdaDeposu((d) => d.sesSeviyesi);
 export const useIzinler = () => useOdaDeposu((d) => d.izinler);
 export const useIzinPenceresi = () => useOdaDeposu((d) => d.izinPenceresi);
+
+/** Kartın ağ seviyesi (0–5) ya da ölçüm yoksa `null` (bkz. `agKalitesi`). */
+export const useAgSeviyesi = (userId: number | undefined) =>
+  useOdaDeposu((d) => agSeviyesi(d, userId));
+
+/* Ekran paylaşımı (Paket 4) */
+export const usePaylasimVar = () => useOdaDeposu(paylasimVar);
+export const useAktifPaylasim = () => useOdaDeposu((d) => d.aktifPaylasim);
+export const useBenPaylasiyorum = () => useOdaDeposu((d) => d.benPaylasiyorum);
+export const useBenTumEkran = () => useOdaDeposu((d) => d.benTumEkran);
 
 export function izinPenceresiniAc(acik: boolean): void {
   useOdaDeposu.setState({ izinPenceresi: acik });

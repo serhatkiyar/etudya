@@ -42,7 +42,14 @@ import { KontrolCubugu } from "./oda/KontrolCubugu";
 import { OnIzleme, type DersBilgisi } from "./oda/OnIzleme";
 import { TelefonCubugu } from "./oda/TelefonCubugu";
 import { ZoomVideoSahnesi } from "./oda/ZoomVideoSahnesi";
-import { beklenmedikKapanis, kameraHataAnahtari, karsiTarafDurumu } from "./zoom/indirgeyiciler";
+import {
+  beklenmedikKapanis,
+  kameraHataAnahtari,
+  digerAdlari,
+  karsiTarafDurumu,
+  katilimciFarki,
+  type Katilimci,
+} from "./zoom/indirgeyiciler";
 import {
   ayril as istemcidenAyril,
   hazirla,
@@ -61,6 +68,12 @@ export type { DersBilgisi };
 
 /** "Mikrofonun kapalı" uyarısı en sık bu aralıkla (olay sürekli yinelenir). */
 const KAPALI_KONUSMA_ARALIGI_MS = 30_000;
+
+/**
+ * "Ayrıldı" bildirimi bu kadar ertelenir: karşı tarafın kısa kopması
+ * (failover, yeni `userId` ile dönüş) ayrılma gibi bildirilmesin.
+ */
+const AYRILDI_BEKLEME_MS = 5_000;
 
 export interface ZoomOdasiTutamak {
   /** Yalnız KENDİNİ oturumdan çıkarır (host için de). En çok ~3 sn bekler. */
@@ -142,22 +155,86 @@ const ZoomOdasi = forwardRef<ZoomOdasiTutamak, ZoomOdasiProps>(function ZoomOdas
     };
   }, []);
 
-  // Karşı taraf ve beklenmedik kapanış — yalnız katıldıktan sonra.
+  // Karşı taraf, katıldı/ayrıldı bildirimleri ve beklenmedik kapanış —
+  // yalnız katıldıktan sonra.
   useEffect(() => {
     let onceki: KarsiTarafDurumu | null = null;
     let kapandiBildirildi = false;
-    return useOdaDeposu.subscribe((d) => {
+    // İlk görülen liste taban: odadakiler için "katıldı" denmez.
+    // Karşı tarafların adları, alındığı andaki `benId` ile.
+    let taban: Set<string> | null = null;
+    let sonListe: readonly Katilimci[] | null = null;
+    const bekleyenAyrilma = new Map<string, number>();
+    let ayrildiZamanlayici: number | undefined;
+    const yayinla = (durum: KarsiTarafDurumu) => {
+      if (durum === onceki) return;
+      onceki = durum;
+      guncel.current.onKarsiTaraf(durum);
+    };
+    const coz = useOdaDeposu.subscribe((d) => {
       if (d.asama !== "odada") return;
-      const durum = karsiTarafDurumu(d);
-      if (durum !== onceki) {
-        onceki = durum;
-        guncel.current.onKarsiTaraf(durum);
+      // Kendi bağlantımız kopukken liste boşalabilir: fark alınmaz, taban
+      // korunur; bağlantı gelince aynı tabana göre karşılaştırılır.
+      if (d.baglanti === "bagli" && !d.ayriliyor && d.katilimcilar !== sonListe) {
+        sonListe = d.katilimcilar;
+        const yeni = digerAdlari(d.katilimcilar, d.benId);
+        if (taban === null) {
+          taban = yeni;
+        } else {
+          const { katilanlar, ayrilanlar } = katilimciFarki(taban, yeni);
+          taban = yeni;
+          for (const ad of katilanlar) {
+            const bekleyen = bekleyenAyrilma.get(ad);
+            if (bekleyen !== undefined) {
+              // Kısa kopma: ne ayrıldı ne katıldı.
+              window.clearTimeout(bekleyen);
+              bekleyenAyrilma.delete(ad);
+            } else {
+              toast.info(dersI18n.t("notifications.joined", { name: ad }));
+            }
+          }
+          for (const ad of ayrilanlar) {
+            bekleyenAyrilma.set(
+              ad,
+              window.setTimeout(() => {
+                bekleyenAyrilma.delete(ad);
+                toast.info(dersI18n.t("notifications.left", { name: ad }));
+              }, AYRILDI_BEKLEME_MS),
+            );
+          }
+        }
+      }
+      // Karşı taraf notu da bildirimle aynı kurala uyar: kendi bağlantımız
+      // kopukken durum yayınlanmaz; "odada" → "ayrildi" geçişi kısa kopmaya
+      // (yeni `userId` ile dönüş) karşı ertelenir, dönerse iptal edilir.
+      if (d.baglanti === "bagli" && !d.ayriliyor) {
+        const durum = karsiTarafDurumu(d);
+        if (durum === "ayrildi" && onceki === "odada") {
+          if (ayrildiZamanlayici === undefined) {
+            ayrildiZamanlayici = window.setTimeout(() => {
+              ayrildiZamanlayici = undefined;
+              const g = useOdaDeposu.getState();
+              if (g.baglanti === "bagli" && !g.ayriliyor && karsiTarafDurumu(g) === "ayrildi") {
+                yayinla("ayrildi");
+              }
+            }, AYRILDI_BEKLEME_MS);
+          }
+        } else {
+          window.clearTimeout(ayrildiZamanlayici);
+          ayrildiZamanlayici = undefined;
+          yayinla(durum);
+        }
       }
       if (!kapandiBildirildi && beklenmedikKapanis(d)) {
         kapandiBildirildi = true;
         guncel.current.onKapandi();
       }
     });
+    return () => {
+      coz();
+      for (const z of bekleyenAyrilma.values()) window.clearTimeout(z);
+      window.clearTimeout(ayrildiZamanlayici);
+    };
   }, []);
 
   const derseKatil = async () => {
