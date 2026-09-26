@@ -12,9 +12,7 @@ from sqlalchemy import text
 
 from core.database import AsyncSessionLocal
 
-# anyio işareti kaldırıldı (26 Eyl 2026): suite pytest-asyncio (asyncio_mode=auto)
-# döngüsüyle koşuyor; anyio kendi döngüsünü açınca paylaşılan asyncpg havuzu
-# "attached to a different loop" hatası veriyordu (CI).
+pytestmark = pytest.mark.anyio
 
 YÖNET = ["content.view", "content.manage"]
 

@@ -96,14 +96,10 @@ jobs:
           # kanonik kayıt defteri quay.io; oradaki `latest` de hareketli olduğu için
           # sürüm + digest ile sabitlendi — CI'nin yeşilliği "o gün kayıt defterinde
           # ne varsa"ya bağlı kalmasın (aşağıdaki pip pinlerinin gerekçesiyle aynı).
-          # 26 Eyl 2026: quay.io imajı da `unauthorized` dönmeye başladı (MinIO
-          # ücretsiz imaj dağıtımını kısıtladı). Chainguard açık MinIO imajına
-          # geçildi, digest sabit. İmaj nonroot çalışır ve /data'ya yazamaz;
-          # geçici CI konteyneri olduğu için `--user 0`.
-          docker run -d --name minio --user 0 -p 9000:9000 \
+          docker run -d --name minio -p 9000:9000 \
             -e MINIO_ROOT_USER="$AWS_ACCESS_KEY_ID" \
             -e MINIO_ROOT_PASSWORD="$AWS_SECRET_ACCESS_KEY" \
-            cgr.dev/chainguard/minio@sha256:bd014394a80898e68c149f2311fdf8d5a2c2f3bb2c33b9327ae6d02b4b065ae1 \
+            quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e \
             server /data
           for deneme in $(seq 1 30); do
             if curl -fsS http://localhost:9000/minio/health/live > /dev/null; then
@@ -229,17 +225,6 @@ jobs:
           python -m alembic upgrade head
           pytest tests/verify -q
 
-      # Depolama erişim sınırı İKİ BUCKET modunda (üretim biçimi): public ve
-      # private ayrı bucket'larda; private bucket'a hiç policy yazılmaz.
-      # Yukarıdaki adım tek bucket (önek whitelist'li policy) modunu sınar.
-      - name: Depolama iki-bucket doğrulaması
-        env:
-          POSTGRES_DB: adana_verify
-          REDIS_URL: redis://localhost:6379/14
-          S3_PUBLIC_BUCKET: ci-test-public
-          S3_PRIVATE_BUCKET: ci-test-private
-        run: pytest tests/verify/test_verify_storage_access.py -q
-
       # Kapsama eşiği — GERİLEME nöbetçisi, kalite hedefi DEĞİL.
       #
       # KAPSAMI DAR: yalnız `services` + `core`, yalnız BİRİM/KABUL testleriyle.
@@ -293,10 +278,6 @@ jobs:
         run: npm run lint
 
       - name: Type-check & build
-        # 26 Eyl 2026: vite build Node'un varsayılan ~2 GB yığınında OOM ile
-        # düştü (6200+ modül); 4 GB izin verilir.
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run build
 
       # Üretim bundle'ına giren paketlerdeki açıklar.

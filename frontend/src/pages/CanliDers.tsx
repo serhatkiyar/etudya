@@ -2,17 +2,12 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 
 import { Icon } from "@/components/AppIcon";
-import type {
-  DersBilgisi,
-  DersSohbetBilgisi,
-  ZoomOdasiTutamak,
-} from "@/components/canli/ZoomOdasi";
+import type { ZoomOdasiTutamak } from "@/components/canli/ZoomOdasi";
 import { Modal } from "@/components/ui/Modal";
 import { useBooking, useZoomToken } from "@/hooks/useBookings";
 import {
   biletHataMetni,
   bostaKalmaSuresiDk,
-  dersSaatAraligi,
   dersSayaci,
   firefoxMu,
   karsiTarafNotu,
@@ -26,7 +21,7 @@ import { ROUTES } from "@/lib/routes";
 import { tamSayfaGit } from "@/lib/tamSayfaGezinme";
 import type { BookingOut, ZoomDersTokenOut } from "@/types";
 
-// Zoom Video SDK ve odanın i18next örneği YALNIZ bu parçada — ana paket büyümez.
+// Toolkit (~9 MB, kendi CSS'iyle) YALNIZ bu parçada — ana paket büyümez.
 const ZoomOdasi = lazy(() => import("@/components/canli/ZoomOdasi"));
 
 const DUGME =
@@ -35,18 +30,17 @@ const DUGME =
 /**
  * Canlı ders (Zoom Video SDK) — site kabuğunun DIŞINDA tam ekran sayfa.
  *
- * Giriş ve çıkış TAM SAYFA yüklemesiyle (`lib/tamSayfaGezinme.ts`): canlı
- * ders yolunun ayrı içerik politikası (CSP kolu) ve SDK'nın küresel durumu
- * sitenin geri kalanına sızmasın.
+ * Giriş ve çıkış TAM SAYFA yüklemesiyle (`lib/tamSayfaGezinme.ts`): toolkit'in
+ * kapsamsız CSS'i ve küresel durumu sitenin geri kalanına sızmasın.
  *
- * Yerleşim: koyu oda yüzeyi (La Suite Meet görünümü; `ders-*` token'ları,
- * `dark:` yok) — üst şerit YOK (Meet): sahne + Meet kontrol çubuğu
- * (`ZoomOdasi` içinde). Ayrıl ve Sohbet yalnız kontrol çubuğunda; ayrıl
- * onay penceresi burada. Tarayıcı uyarısı, karşı taraf notu ve ders sayacı
- * sahnenin üst ortasında hap (`sahneUstu`). Katılımcılar ve ders içi sohbet
- * `ZoomOdasi`'nın yan panelindedir (Preply yerleşimi).
- * Beyaz tahta `ZoomOdasi` içinde (Preply düzeni, `SinifSahnesi`); video
- * kapları AYNI DOM düğümünde kalır, yalnız yerleşimi değişir.
+ * Yerleşim bugün: üst şerit + geniş video alanı (toolkit kendi kontrol
+ * çubuğunu videonun altına çizer). Sonraki paketlerin yuvaları:
+ *   - Paket 5 (tahta): masaüstünde ORTAYA gelir, video sağ sütuna geçer;
+ *     telefonda tahta tam ekran olur, video yüzen küçük kutuya iner.
+ *   - Paket 4 (ders içi sohbet): masaüstünde sağ sütunun altı, telefonda
+ *     alttan tam ekran çekmece.
+ * Video kutusu (`ZoomOdasi`'nın kabı) bu değişimlerde AYNI DOM düğümünde
+ * kalmalı; yalnız yerleşimi değişir, yoksa görüşme yeniden bağlanır.
  */
 export default function CanliDers() {
   const { id } = useParams();
@@ -81,18 +75,7 @@ export default function CanliDers() {
   }
 
   if (oda) {
-    return (
-      <DersOdasi
-        dersId={dersId}
-        oda={oda}
-        ders={ders.data}
-        biletTazele={async () => {
-          const sonuc = await bilet.refetch();
-          if (sonuc.isError) throw sonuc.error;
-          return sonuc.data;
-        }}
-      />
-    );
+    return <DersOdasi dersId={dersId} oda={oda} ders={ders.data} />;
   }
 
   if (bilet.isError) {
@@ -172,12 +155,10 @@ function DersOdasi({
   dersId,
   oda,
   ders,
-  biletTazele,
 }: {
   dersId: number;
   oda: { bilet: ZoomDersTokenOut; bostaKalmaDk: number };
   ders: BookingOut | undefined;
-  biletTazele: () => Promise<ZoomDersTokenOut | undefined>;
 }) {
   const odaRef = useRef<ZoomOdasiTutamak>(null);
   // Cihaz bir kez okunur: düzen genişliğe değil cihaza bağlı (plan §8).
@@ -193,37 +174,13 @@ function DersOdasi({
   const rol = oda.bilet.rol;
   const karsiAd =
     rol === "host" ? ders?.client_name || ADSIZ_UYE : ders?.tutor_name || "Öğretmen";
+  const mesajAdresi = ders
+    ? rol === "host"
+      ? ROUTES.messageWith(ders.client_id, karsiAd, "CLIENT")
+      : ROUTES.messageWith(ders.tutor_id, karsiAd, "TUTOR")
+    : null;
   const sayac = ders ? sayacMetni(dersSayaci(ders.end_at, simdi)) : null;
   const not = karsiTaraf && !kapandi ? karsiTarafNotu(karsiTaraf, rol) : null;
-  const dersBilgisi = useMemo<DersBilgisi | undefined>(
-    () =>
-      ders
-        ? { baslik: `Canlı ders · ${karsiAd}`, saat: dersSaatAraligi(ders.start_at, ders.end_at) }
-        : undefined,
-    [ders, karsiAd],
-  );
-  // Ders içi sohbetin karşı tarafı (sitenin mesajlaşmasındaki konuşma).
-  const sohbet = useMemo<DersSohbetBilgisi | undefined>(
-    () =>
-      ders
-        ? rol === "host"
-          ? {
-              karsiTarafId: ders.client_id,
-              karsiTarafRol: "CLIENT",
-              karsiTarafAd: karsiAd,
-              karsiTarafAvatar: ders.client_avatar_url,
-              benimRolum: "TUTOR",
-            }
-          : {
-              karsiTarafId: ders.tutor_id,
-              karsiTarafRol: "TUTOR",
-              karsiTarafAd: karsiAd,
-              karsiTarafAvatar: ders.tutor_avatar_url,
-              benimRolum: "CLIENT",
-            }
-        : undefined,
-    [ders, rol, karsiAd],
-  );
   const dersSayfasi = ROUTES.lesson(dersId);
 
   const ayril = async () => {
@@ -236,15 +193,75 @@ function DersOdasi({
   };
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-ders-zemin font-sans text-white">
+    <div className="fixed inset-0 flex flex-col bg-white font-sans text-slate-900">
+      {firefoxSeridi && (
+        <div className="flex shrink-0 items-center gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          <p className="min-w-0 flex-1">En iyi deneyim için Chrome önerilir.</p>
+          <button
+            type="button"
+            onClick={() => setFirefoxSeridi(false)}
+            aria-label="Uyarıyı kapat"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-amber-100"
+          >
+            <Icon name="dismiss" className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      <header
+        className={`flex shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4 ${
+          telefon ? "h-12" : "h-14"
+        }`}
+      >
+        <div className="min-w-0 flex-1">
+          <p className={`truncate font-semibold ${telefon ? "text-sm" : "text-base"}`}>
+            {telefon ? karsiAd : `Canlı ders · ${karsiAd}`}
+          </p>
+        </div>
+        {sayac && (
+          <span
+            role="status"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-sm font-semibold text-amber-900"
+          >
+            <Icon name="clock" className="h-4 w-4" />
+            {sayac}
+          </span>
+        )}
+        {/* Paket 4 gelene kadar sohbet, sitenin Mesajlar sayfasında (yeni
+            sekmede; görüşme bu sekmede sürer). */}
+        {mesajAdresi && (
+          <a
+            href={mesajAdresi}
+            target="_blank"
+            rel="noopener"
+            aria-label={telefon ? "Mesajlar (yeni sekmede)" : undefined}
+            className={`${DUGME} h-10 shrink-0 border-2 border-slate-200 bg-white text-slate-900 hover:border-slate-900 ${
+              telefon ? "w-10" : "px-4 text-base"
+            }`}
+          >
+            <Icon name="messages" className="h-5 w-5" />
+            {!telefon && "Mesajlar"}
+          </a>
+        )}
+        <button
+          type="button"
+          onClick={() => setCikisAcik(true)}
+          className={`${DUGME} h-10 shrink-0 bg-red-600 px-4 text-base text-white hover:bg-red-700`}
+        >
+          <Icon name="logout" className="h-5 w-5" />
+          {telefon ? "Çık" : "Dersten ayrıl"}
+        </button>
+      </header>
+
       <main className="relative flex min-h-0 flex-1">
-        {/* `isolate`: odanın iç z-index'leri bu kutuda kalsın; sayfanın
+        {/* Paket 5: tahta masaüstünde buraya (ortaya) gelir. */}
+        {/* `isolate`: toolkit'in iç z-index'leri bu kutuda kalsın; sayfanın
             pencereleri (portal, z-100) her zaman üstte. */}
-        <section className="relative isolate min-w-0 flex-1 bg-ders-zemin" aria-label="Görüntülü ders">
+        <section className="relative isolate min-w-0 flex-1 bg-slate-100" aria-label="Görüntülü ders">
           <Suspense
             fallback={
               <div className="absolute inset-0 flex items-center justify-center" role="status">
-                <div className="h-8 w-8 animate-spin rounded-full border-4 border-ders-cizgi border-t-marka" />
+                <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-300 border-t-marka" />
                 <span className="sr-only">Görüntülü ders yükleniyor…</span>
               </div>
             }
@@ -252,65 +269,29 @@ function DersOdasi({
             <ZoomOdasi
               ref={odaRef}
               bilet={oda.bilet}
-              dersId={dersId}
               telefon={telefon}
               bostaKalmaDk={oda.bostaKalmaDk}
               onKarsiTaraf={setKarsiTaraf}
               onKapandi={() => setKapandi(true)}
-              onAyrilIstegi={() => setCikisAcik(true)}
-              biletTazele={biletTazele}
-              dersBilgisi={dersBilgisi}
-              sohbet={sohbet}
-              sahneUstu={
-                firefoxSeridi || not || sayac ? (
-                  <>
-                    {/* Tarayıcı uyarısı — Meet bildirim görünümü. */}
-                    {firefoxSeridi && (
-                      <div
-                        role="status"
-                        className="flex w-full max-w-xl items-center gap-3 rounded-ders bg-ders-yuzey py-2 pl-4 pr-2 text-sm text-white shadow-lg"
-                      >
-                        <Icon name="help" className="h-5 w-5 shrink-0 text-white/70" />
-                        <p className="min-w-0 flex-1">En iyi deneyim için Chrome önerilir.</p>
-                        <button
-                          type="button"
-                          onClick={() => setFirefoxSeridi(false)}
-                          aria-label="Uyarıyı kapat"
-                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded hover:bg-ders-dugme"
-                        >
-                          <Icon name="dismiss" className="h-4 w-4" />
-                        </button>
-                      </div>
-                    )}
-                    {sayac && (
-                      <span
-                        role="status"
-                        className="inline-flex items-center gap-1.5 rounded-full bg-ders-yuzey/95 px-4 py-2 text-sm font-semibold text-white shadow-lg"
-                      >
-                        <Icon name="clock" className="h-4 w-4" />
-                        {sayac}
-                      </span>
-                    )}
-                    {not && (
-                      <p
-                        role="status"
-                        className="max-w-full rounded-full bg-ders-yuzey/95 px-4 py-2 text-center text-sm font-medium text-white shadow-lg"
-                      >
-                        {not}
-                      </p>
-                    )}
-                  </>
-                ) : undefined
-              }
             />
           </Suspense>
         </section>
+        {/* Paket 4: masaüstünde sağ sütun (video + ders içi sohbet). */}
+
+        {not && (
+          <p
+            role="status"
+            className="pointer-events-none absolute left-1/2 top-3 z-10 max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-full bg-slate-900/85 px-4 py-2 text-center text-sm font-medium text-white"
+          >
+            {not}
+          </p>
+        )}
 
         {kapandi && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-ders-zemin/95 px-4">
-            <div className="w-full max-w-md rounded-lg bg-ders-yuzey p-6 text-center">
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/95 px-4">
+            <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 text-center">
               <h2 className="text-xl font-semibold">Canlı dersle bağlantın kesildi</h2>
-              <p className="mt-2 text-base text-white/70">
+              <p className="mt-2 text-base text-slate-600">
                 Ders saati içindeysen yeniden katılabilirsin.
               </p>
               <div className="mt-6 flex flex-col gap-2">
@@ -324,7 +305,7 @@ function DersOdasi({
                 <button
                   type="button"
                   onClick={() => tamSayfaGit(dersSayfasi)}
-                  className={`${DUGME} h-12 bg-ders-dugme px-6 text-lg text-white hover:bg-ders-hover`}
+                  className={`${DUGME} h-12 border-2 border-slate-200 bg-white px-6 text-lg text-slate-900 hover:border-slate-900`}
                 >
                   Ders sayfasına dön
                 </button>

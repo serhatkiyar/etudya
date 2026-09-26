@@ -1,7 +1,5 @@
 /**
  * Canlı ders (Zoom) sayfası — kapı hataları, oda yerleşimi ve çıkış akışı.
- * Üst şerit yok (Meet): Ayrıl ve Sohbet odanın kontrol çubuğunda; sayfa
- * yalnız onaylı çıkış penceresini ve sahne üstü haplarını verir.
  *
  * jsdom Zoom toolkit'ini yükleyemez: `ZoomOdasi` taklit edilir; taklit aldığı
  * geri çağrıları dışarı verir ki karşı taraf/kopma olayları sürülebilsin.
@@ -29,11 +27,7 @@ vi.mock("@/components/canli/ZoomOdasi", () => ({
   default: forwardRef<ZoomOdasiTutamak, ZoomOdasiProps>(function SahteOda(props, ref) {
     oda.props = props;
     useImperativeHandle(ref, () => ({ ayril: oda.ayril }), []);
-    return (
-      <div data-testid="zoom-kabi">
-        <div data-testid="sahne-ustu">{props.sahneUstu}</div>
-      </div>
-    );
+    return <div data-testid="zoom-kabi" />;
   }),
 }));
 vi.mock("@/api/bookings", async (asil) => ({
@@ -130,30 +124,15 @@ describe("CanliDers — giriş kapıları", () => {
 });
 
 describe("CanliDers — oda", () => {
-  it("bilet gelince oda sunucunun verdiği biletle kurulur; üst şerit yok", async () => {
+  it("bilet gelince oda sunucunun verdiği biletle kurulur", async () => {
     ciz();
     expect(await screen.findByTestId("zoom-kabi")).toBeInTheDocument();
     expect(oda.props?.bilet).toEqual(BILET);
-    // Ayrıl ve Sohbet yalnız odanın kontrol çubuğunda (Meet): sayfada ikinci
-    // bir ayrıl/mesajlar düğmesi ya da başlık yok.
-    expect(screen.queryByText("Canlı ders · Mehmet")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Dersten ayrıl/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Mesajlar|Sohbet/ })).toBeNull();
-    expect(screen.queryByRole("link", { name: /Mesajlar/ })).toBeNull();
-    expect(screen.queryByRole("banner")).toBeNull();
-  });
-
-  it("ders içi sohbet odaya karşı tarafın genel konuşmasıyla verilir", async () => {
-    ciz();
-    await screen.findByTestId("zoom-kabi");
-    await waitFor(() =>
-      expect(oda.props?.sohbet).toMatchObject({
-        karsiTarafId: 20,
-        karsiTarafRol: "CLIENT",
-        karsiTarafAd: "Mehmet",
-        benimRolum: "TUTOR",
-      }),
-    );
+    expect(screen.getByText("Canlı ders · Mehmet")).toBeInTheDocument();
+    // Paket 4'e kadar sohbet: Mesajlar yeni sekmede, karşı tarafla.
+    const mesajlar = screen.getByRole("link", { name: /Mesajlar/ });
+    expect(mesajlar).toHaveAttribute("target", "_blank");
+    expect(mesajlar.getAttribute("href")).toContain("to=20");
   });
 
   it("karşı taraf ayrılınca bekleme notu, dönünce kalkar", async () => {
@@ -177,12 +156,11 @@ describe("CanliDers — oda", () => {
     expect(screen.getByText("Öğretmenin henüz derse katılmadı.")).toBeInTheDocument();
   });
 
-  it("çubuktaki Ayrıl → onay → yalnız ayrılır (bitirmez) ve ders sayfasına döner", async () => {
+  it("Dersten ayrıl → onay → yalnız ayrılır (bitirmez) ve ders sayfasına döner", async () => {
     ciz();
     await screen.findByTestId("zoom-kabi");
 
-    // Kontrol çubuğundaki kırmızı Ayrıl (oda taklit edildi: geri çağrısı sürülür).
-    act(() => oda.props!.onAyrilIstegi?.());
+    fireEvent.click(screen.getByRole("button", { name: /Dersten ayrıl/ }));
     const pencere = screen.getByRole("dialog");
     expect(within(pencere).getByText(/karşı taraf için açık kalır/)).toBeInTheDocument();
 
@@ -191,7 +169,7 @@ describe("CanliDers — oda", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(oda.ayril).not.toHaveBeenCalled();
 
-    act(() => oda.props!.onAyrilIstegi?.());
+    fireEvent.click(screen.getByRole("button", { name: /Dersten ayrıl/ }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Ayrıl" }));
 
     await waitFor(() => expect(tamSayfaGit).toHaveBeenCalledWith("/ders-talepleri/5"));
