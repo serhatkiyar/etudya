@@ -15,7 +15,7 @@ from core.exceptions import register_exception_handlers
 from core import flags, migrations, seed
 from core import outbox
 from core import presence
-from core import observability, private_urls
+from core import observability
 from core import storage
 from services import (
     booking_service,
@@ -344,9 +344,6 @@ app.add_middleware(
     expose_headers=["X-Total-Count"],
 )
 
-# Hassas dosya adreslerini (private/ öneki) imzalı, kısa ömürlü adreslere çevirir.
-private_urls.install(app)
-
 # Logging + Sentry (opsiyonel) + request-id middleware (en dışta, ilk çalışır).
 observability.install(app)
 
@@ -435,9 +432,7 @@ async def _check_redis() -> bool:
 async def _check_storage() -> bool:
     try:
         # Public ve private bucket ayrı olabilir (R2); ikisi de erişilebilir olmalı.
-        async with storage._s3_client() as s3:
-            for bucket in dict.fromkeys((storage.public_bucket(), storage.private_bucket())):
-                await s3.head_bucket(Bucket=bucket)
+        await storage.check_buckets()
         return True
     except Exception:
         logger.warning("health: storage check failed", exc_info=True)
