@@ -316,7 +316,7 @@ export function AnnouncementBanner() {
   return (
     <div className="relative bg-marka px-4 py-2.5 text-center text-xs font-semibold text-marka-fg sm:text-sm">
       <span>
-        🎓 YKS 2025 hazırlığına başla - uzman öğretmenlerle ilk dersin{" "}
+        Sevdiğin öğretmenle öğren. İlk dersin için{" "}
         <Link to={ROUTES.tutors} className="underline underline-offset-2 hover:text-marka-fg">
           hemen randevu al →
         </Link>

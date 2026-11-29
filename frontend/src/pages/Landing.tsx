@@ -62,7 +62,7 @@ export default function Landing() {
     <div className="space-y-8 pb-8 md:pb-24">
       {/* Sayfanın tek h1'i. Görsel başlık yok (vitrin doğrudan kartlarla
           başlıyor); başlıkla gezinen ekran okuyucu kullanıcısı için. */}
-      <h1 className="sr-only">{SITE_NAME}, Uzman Öğretmenle Öğren</h1>
+      <h1 className="sr-only">{SITE_NAME} | Sevdiğin öğretmenle öğren</h1>
       {/* ── ÖĞRETMENLER: TEK kuşak ──────────────────────────────────────────
           Burada eskiden "TYT'ye hazırlık" / "YKS Hazırlık" / "AYT'ye
           hazırlık" / "Ortaokul Matematik" / "LGS Matematik" diye SABİT

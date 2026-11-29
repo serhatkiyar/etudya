@@ -43,7 +43,7 @@ export function Seo({
     ? tamBaslik
       ? title
       : `${SITE_NAME} · ${title}`
-    : `${SITE_NAME}, Uzman Öğretmenle Öğren`;
+    : `${SITE_NAME} | Sevdiğin öğretmenle öğren`;
   const desc = clampDescription(description ?? DEFAULT_DESCRIPTION);
   const path =
     canonicalPath ??

@@ -6,7 +6,7 @@ import { isAxiosError } from "axios";
 export const SITE_NAME = "Etudya";
 
 export const DEFAULT_DESCRIPTION =
-  "Etudya'te alanında uzman öğretmenlerle TYT, AYT, LGS, KPSS ve daha fazlası için online veya yüz yüze özel ders al.";
+  "Etudya'da sevdiğin öğretmenle TYT, AYT, LGS, KPSS ve daha fazlası için online veya yüz yüze özel ders al.";
 
 /** Site kök URL'i (sonunda `/` olmadan). */
 export function siteUrl(): string {
