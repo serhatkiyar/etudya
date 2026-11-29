@@ -125,3 +125,8 @@ backend/scripts/test_single_fee.py
 backend/scripts/top_20_books_report.py
 backend/scripts/update_and_pipeline.py
 backend/scripts/verify_316_incomplete.py
+
+# Local AI agent config
+.agents/
+.codex/
+CLAUDE.md

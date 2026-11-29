@@ -1,76 +1,81 @@
-﻿# Adana Özel Ders & Kitap Mağazası Platformu
+# Etudya
 
-Öğrenciler ile eğitmenleri buluşturan, canlı ders (video konferans + interaktif beyaz tahta), randevu/rezervasyon yönetimi ve eğitim materyalleri / kitap mağazası (e-ticaret & kurye rota optimizasyonu) özelliklerini tek çatı altında sunan tam yığın (full-stack) web platformu.
+Full-stack web platform combining a private tutoring marketplace, live online classrooms, and an educational book store with delivery routing.
 
-## Başlıca Modüller
-- **Özel Ders & Eğitmen Pazaryeri:** Branş/ilçe bazlı eğitmen arama, deneme dersi, takvim ve randevu yönetimi.
-- **Canlı Ders Sınıfı:** LiveKit / Agora / Zoom entegrasyonu, Excalidraw interaktif beyaz tahta ve Centrifugo gerçek zamanlı sınıf içi mesajlaşma.
-- **Eğitim Mağazası & Tedarikçi Entegrasyonu:** Kitap ve eğitim materyali satışı, stok defteri ve B2B katalog senkronizasyonu.
-- **Teslimat & Rota Optimizasyonu:** OSRM ve VROOM tabanlı kurye rota planlama ve canlı kargo takip sistemi.
-- **Aralıklı Tekrar Sistemi (FSRS-5):** Öğrenciler için akıllı çalışma kartları ve tekrar planlayıcı.
+## Main Modules
 
-## Teknoloji Yığını
+- **Tutoring Marketplace:** Search tutors by subject and district, book trial lessons, and manage schedules and appointments.
+- **Live Classroom:** Video sessions (LiveKit / Agora / Zoom), interactive whiteboard (Excalidraw), and real-time classroom chat (Centrifugo).
+- **Book Store & Supplier Sync:** E-commerce for study materials and books, inventory ledger, and B2B supplier catalog synchronization.
+- **Delivery & Route Optimization:** Courier route planning with OSRM / VROOM and live order tracking.
+- **Spaced Repetition (FSRS-5):** Flashcard review scheduler for students.
 
-### Backend (ackend/)
-- **Dil & Çatı:** Python 3.12, FastAPI, Starlette, Uvicorn (ASGI)
-- **Veritabanı & ORM:** PostgreSQL 16, SQLAlchemy 2.0 (Async), syncpg, Alembic
-- **Önbellek & Gerçek Zamanlı:** Redis 7, Centrifugo
-- **Depolama & Medya:** MinIO / S3 (ioboto3), Pillow, FFmpeg (ideo-worker)
-- **Doğrulama & Güvenlik:** Pydantic v2, PyJWT, bcrypt, 
-h3
+## Tech Stack
 
-### Frontend (rontend/)
-- **Dil & Çatı:** TypeScript 5.6, React 18, Vite 5, React Router v7
-- **Stil & UI:** Tailwind CSS 3, Ant Design v5, Medusa UI
-- **Durum Yönetimi:** TanStack React Query v5, Redux Toolkit, Zustand
-- **Form & Doğrulama:** React Hook Form, Zod
-- **Canlı Ders & Harita:** LiveKit, Agora RTC, Zoom Video SDK, Excalidraw, FullCalendar, Leaflet
+### Backend (`backend/`)
+- **Framework:** Python 3.12, FastAPI, Starlette, Uvicorn
+- **Database:** PostgreSQL 16, SQLAlchemy 2.0 (async), `asyncpg`, Alembic
+- **Cache & Realtime:** Redis 7, Centrifugo
+- **Storage & Media:** MinIO / S3 (`aioboto3`), Pillow, FFmpeg (`video-worker`)
+- **Validation & Security:** Pydantic v2, PyJWT, bcrypt, `nh3`
 
-## Yerel Geliştirme ve Kurulum
+### Frontend (`frontend/`)
+- **Framework:** TypeScript 5.6, React 18, Vite 5, React Router v7
+- **UI:** Tailwind CSS 3, Ant Design v5, Medusa UI
+- **State & Forms:** TanStack React Query v5, Redux Toolkit, Zustand, React Hook Form, Zod
+- **Classroom & Maps:** LiveKit, Agora RTC, Zoom Video SDK, Excalidraw, FullCalendar, Leaflet
 
-### 1. Altyapı Servisleri (Docker Compose)
-Geliştirme ortamında Redis, MinIO ve MailHog servislerini başlatmak için:
+## Local Development
+
+### 1. Infrastructure Services (Docker Compose)
+
+Start Redis, MinIO, and MailHog locally:
+
 ```bash
 docker compose up -d redis minio minio-init mailhog
 ```
-Tüm sistemi (PostgreSQL + Backend + Frontend dahil) Docker üzerinde çalıştırmak için:
+
+Or run the full stack (PostgreSQL, backend, frontend) with Docker:
+
 ```bash
 docker compose --profile tamdocker up --build
 ```
 
-### 2. Backend Kurulumu
+### 2. Backend
+
 ```bash
 cd backend
 python -m venv .venv
-.venv\Scripts\activate
+.venv\Scripts\activate   # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 alembic upgrade head
 uvicorn main:app --reload --port 8000
 ```
 
-### 3. Frontend Kurulumu
+### 3. Frontend
+
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-## Katmanlı Mimari ve Testler
+## Architecture & Testing
 
-Yeni bir özellik veya API ucu eklenirken izlenen katman sırası:
-1. **Backend:** models/ $\rightarrow$ models/__init__.py $\rightarrow$ schemas/ $\rightarrow$ services/ $\rightarrow$ pi/routers/ $\rightarrow$ pi/router.py
-2. **Frontend:** src/types/ $\rightarrow$ src/api/ $\rightarrow$ src/hooks/ $\rightarrow$ src/pages/ veya src/components/
+Feature flow across layers:
+- **Backend:** `models/` -> `schemas/` -> `services/` -> `api/routers/` -> `api/router.py`
+- **Frontend:** `src/types/` -> `src/api/` -> `src/hooks/` -> `src/pages/` or `src/components/`
 
-### Test ve Kalite Kontrol Komutları
-- **Backend Test & Lint:**
-  ```bash
-  cd backend
-  ruff check .
-  pytest -q
-  ```
-- **Frontend Tip Kontrolü & Birim Testleri:**
-  ```bash
-  cd frontend
-  npx tsc -b
-  npm run test
-  ```
+Run checks locally:
+
+```bash
+# Backend
+cd backend
+ruff check .
+pytest -q
+
+# Frontend
+cd frontend
+npx tsc -b
+npm run test
+```
