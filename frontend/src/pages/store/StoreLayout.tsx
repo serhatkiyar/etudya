@@ -50,8 +50,8 @@ export function StoreLayout({
       <div className="flex min-h-screen flex-col bg-slate-50 font-sans ">
         <header className="w-full border-b border-slate-200 bg-white ">
           <div className={`${HEADER_CONTAINER} flex h-[76px] items-center justify-between`}>
-            <Link to="/" aria-label="Adana Özel Ders ana sayfa" className="flex items-center transition hover:opacity-90">
-              <img src="/logo.svg" alt="Adana Özel Ders" className="h-8 w-auto object-contain md:h-9" />
+            <Link to="/" aria-label="Etudya ana sayfa" className="flex items-center transition hover:opacity-90">
+              <img src="/logo.svg" alt="Etudya" className="h-8 w-auto object-contain md:h-9" />
             </Link>
             <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-600 ">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

@@ -102,7 +102,7 @@ const KVKK: LegalDoc = {
   id: "kvkk",
   title: "KVKK Aydınlatma Metni",
   description:
-    "6698 sayılı Kişisel Verilerin Korunması Kanunu kapsamında Adana Özel Ders platformunda işlenen kişisel verilere ilişkin aydınlatma metni.",
+    "6698 sayılı Kişisel Verilerin Korunması Kanunu kapsamında Etudya platformunda işlenen kişisel verilere ilişkin aydınlatma metni.",
   updatedAt: "2026-09-07",
   sections: [
     {
@@ -220,7 +220,7 @@ const PRIVACY: LegalDoc = {
   id: "privacy",
   title: "Gizlilik Politikası",
   description:
-    "Adana Özel Ders'in kişisel verilerinizi nasıl topladığını, kullandığını, koruduğunu ve kimlerle paylaştığını açıklayan gizlilik politikası.",
+    "Etudya'in kişisel verilerinizi nasıl topladığını, kullandığını, koruduğunu ve kimlerle paylaştığını açıklayan gizlilik politikası.",
   updatedAt: "2026-06-11",
   sections: [
     {
@@ -305,7 +305,7 @@ const TERMS: LegalDoc = {
   id: "terms",
   title: "Kullanım Koşulları",
   description:
-    "Adana Özel Ders platformunun üyelik, rezervasyon, ödeme ve kullanım esaslarını düzenleyen kullanım koşulları.",
+    "Etudya platformunun üyelik, rezervasyon, ödeme ve kullanım esaslarını düzenleyen kullanım koşulları.",
   updatedAt: "2026-09-17",
   sections: [
     {
@@ -429,7 +429,7 @@ const DISTANCE_SALES: LegalDoc = {
   id: "distance-sales",
   title: "Mesafeli Satış Sözleşmesi",
   description:
-    "Adana Özel Ders üzerinden satın alınan özel ders, deneme sınavı oturumu, çalışma alanı hizmetleri ve basılı kitap siparişlerine ilişkin mesafeli satış sözleşmesi.",
+    "Etudya üzerinden satın alınan özel ders, deneme sınavı oturumu, çalışma alanı hizmetleri ve basılı kitap siparişlerine ilişkin mesafeli satış sözleşmesi.",
   updatedAt: "2026-09-17",
   sections: [
     {
@@ -583,7 +583,7 @@ const REFUND: LegalDoc = {
   id: "refund",
   title: "Teslimat, İptal ve İade Politikası",
   description:
-    "Adana Özel Ders'te özel ders, deneme sınavı oturumu, çalışma alanı rezervasyonları ve basılı kitap siparişlerinin teslimat, iptal ve iade kuralları.",
+    "Etudya'te özel ders, deneme sınavı oturumu, çalışma alanı rezervasyonları ve basılı kitap siparişlerinin teslimat, iptal ve iade kuralları.",
   updatedAt: "2026-09-17",
   sections: [
     {
@@ -716,7 +716,7 @@ const COOKIES: LegalDoc = {
   id: "cookies",
   title: "Çerez Politikası",
   description:
-    "Adana Özel Ders'in çerez (cookie) ve yerel depolama kullanımına ilişkin politika: yalnızca zorunlu/işlevsel kayıtlar, reklam ve takip çerezi yok.",
+    "Etudya'in çerez (cookie) ve yerel depolama kullanımına ilişkin politika: yalnızca zorunlu/işlevsel kayıtlar, reklam ve takip çerezi yok.",
   updatedAt: "2026-06-11",
   sections: [
     {
@@ -901,7 +901,7 @@ const ABOUT: LegalDoc = {
   id: "about",
   title: "Hakkımızda",
   description:
-    "Adana Özel Ders; Adana'da özel ders eşleştirme, çalışma alanı rezervasyonu ve eğitim kitabı satışı yapan yerel bir eğitim platformudur.",
+    "Etudya; Adana'da özel ders eşleştirme, çalışma alanı rezervasyonu ve eğitim kitabı satışı yapan yerel bir eğitim platformudur.",
   updatedAt: "2026-08-17",
   sections: [
     {
@@ -972,7 +972,7 @@ const RANKING_CRITERIA: LegalDoc = {
   id: "ranking-criteria",
   title: "Sıralama Ölçütleri",
   description:
-    "Adana Özel Ders'te öğretmen arama sonuçlarının hangi ölçütlere göre sıralandığı ve ücretli öne çıkarmanın nasıl çalıştığı.",
+    "Etudya'te öğretmen arama sonuçlarının hangi ölçütlere göre sıralandığı ve ücretli öne çıkarmanın nasıl çalıştığı.",
   updatedAt: "2026-08-29",
   sections: [
     {

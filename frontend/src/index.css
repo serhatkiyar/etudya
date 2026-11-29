@@ -182,28 +182,19 @@
      * kenarını yitiriyor; okunurluk YİTMİYOR — üstündeki koyu yazı 6,85
      * (eşik 4,5) ve bu nöbetçide hâlâ zorunlu.
      */
-    --marka: 255 153 0;                /* #F0850F — PARLAK dolgu. METİN OLARAK
-                                         * KULLANILMAZ: beyaz zeminde 3,15 verir,
-                                         * gövde metni eşiği 4,5'tir. Metin için
-                                         * `--marka-metin` vardır. */
-    --marka-hover: 224 135 0;           /* #D47408 — dolgu hover (dolguyla
-                                         * aynı oranda açıldı) */
-    --marka-fg: 43 16 0;                /* #2B1000 — dolgu ÜSTÜNDEKİ yazı (6,85) */
+    --marka: 26 79 214;                 /* #1A4FD6 — Etudya birincil mavi dolgu */
+    --marka-hover: 21 63 176;           /* #153FB0 — dolgu hover */
+    --marka-fg: 255 255 255;            /* #FFFFFF — mavi dolgu üstünde beyaz yazı (7,12 kontrast) */
 
-    /* ── AÇIK ZEMİNDE MARKA YAZISI ──
-     * Dolgu parlak olduğu için bağlantı/etiket rengi ayrı bir adımdır. Tailwind
-     * ve Radix gibi ölçekler de tam olarak bunu yapar: dolgu için bir adım,
-     * metin için daha koyu bir adım.
-     */
-    --marka-metin: 150 67 10;           /* #96430A — beyazda 6,77 · soft'ta 6,24 */
-    --marka-metin-hover: 124 55 8;      /* #7C3708 — beyazda 8,72 */
+    /* ── AÇIK ZEMİNDE MARKA YAZISI ── */
+    --marka-metin: 26 79 214;           /* #1A4FD6 — beyazda 7,12 kontrast */
+    --marka-metin-hover: 21 63 176;     /* #153FB0 — beyazda 9,35 kontrast */
 
-    --marka-soft: 255 244 233;          /* #FFF4E9 — sıcak zemin */
+    --marka-soft: 238 244 255;          /* #EEF4FF — yumuşak mavi zemin */
     --marka-soft-fg: var(--marka-metin);
-    --marka-line: 253 217 181;          /* #FDD9B5 — YALNIZ kenarlık */
-    --marka-mid: 217 102 15;            /* #D9660F — kenarlık/halka, beyazda 3,58.
-                                         * METİN TAŞIMAZ (4,5'in altında). */
-    --marka-focus: 194 87 12;           /* #C2570C — odak halkası, beyazda 4,50 */
+    --marka-line: 191 213 255;          /* #BFD5FF — kenarlık */
+    --marka-mid: 59 114 238;            /* #3B72EE — kenarlık/halka */
+    --marka-focus: 26 79 214;           /* #1A4FD6 — odak halkası */
 
     /* ══ DİKKAT AİLESİ — aksan DEĞİL ══
      *

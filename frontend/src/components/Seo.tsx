@@ -21,7 +21,7 @@ interface SeoProps {
   /**
    * `title` OLDUĞU GİBİ kullanılır (marka öneki eklenmez). Kök SEO
    * sayfalarında başlık sunucuda "aranan kelime önde" kuralıyla üretilir ve
-   * zaten "| Adana Özel Ders" ile biter (Modül 6).
+   * zaten "| Etudya" ile biter (Modül 6).
    */
   tamBaslik?: boolean;
   /** Ek head düğümleri (örn. <JsonLd />). */

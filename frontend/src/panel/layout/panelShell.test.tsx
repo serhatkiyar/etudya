@@ -104,7 +104,7 @@ describe("PanelShell", () => {
 
   it("üst bar kaldırıldı: marka adı artık kabukta yok, mobilde menü düğmesi duruyor", () => {
     // ikas referansı §5/4: üst bar yok, sayfa başlığı içeriğin içinde. Bilinçli
-    // davranış değişikliği (eskiden `Header`de "Adana Özel Ders" vardı) —
+    // davranış değişikliği (eskiden `Header`de "Etudya" vardı) —
     // mobil çekmeceyi açan TEK giriş (menü düğmesi) hâlâ durmalı, artık
     // içeriğin üstünde.
     setViewport(390);
@@ -113,7 +113,7 @@ describe("PanelShell", () => {
         <PanelShell />
       </MemoryRouter>,
     );
-    expect(screen.queryByText("Adana Özel Ders")).not.toBeInTheDocument();
+    expect(screen.queryByText("Etudya")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /menü/i })).toBeInTheDocument();
   });
 

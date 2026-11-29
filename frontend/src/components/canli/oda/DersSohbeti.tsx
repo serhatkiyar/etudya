@@ -349,7 +349,7 @@ export function DersSohbeti({
   const siteHost = window.location.hostname;
 
   const adi = (rol: string) =>
-    rol === sohbet.benimRolum ? benimAdim : rol === "SYSTEM" ? "Adana Özel Ders" : karsiAd;
+    rol === sohbet.benimRolum ? benimAdim : rol === "SYSTEM" ? "Etudya" : karsiAd;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white font-display text-[#121117]">

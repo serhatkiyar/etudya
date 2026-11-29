@@ -3,10 +3,10 @@
 
 import { isAxiosError } from "axios";
 
-export const SITE_NAME = "Adana Özel Ders";
+export const SITE_NAME = "Etudya";
 
 export const DEFAULT_DESCRIPTION =
-  "Adana Özel Ders'te alanında uzman öğretmenlerle TYT, AYT, LGS, KPSS ve daha fazlası için online veya yüz yüze özel ders al.";
+  "Etudya'te alanında uzman öğretmenlerle TYT, AYT, LGS, KPSS ve daha fazlası için online veya yüz yüze özel ders al.";
 
 /** Site kök URL'i (sonunda `/` olmadan). */
 export function siteUrl(): string {

@@ -294,7 +294,7 @@ export default function CargoTrackingPage() {
 
       <div className="border-b border-slate-200 bg-white px-4 pb-5 pt-6 sm:px-6">
         <Link to={ROUTES.home} className="inline-flex items-center">
-          <img src="/logo.svg" alt="Adana Özel Ders" className="h-9 w-auto object-contain" />
+          <img src="/logo.svg" alt="Etudya" className="h-9 w-auto object-contain" />
         </Link>
       </div>
       <div className="bg-orange-500 px-4 py-3 shadow-sm sm:px-6">

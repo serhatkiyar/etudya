@@ -70,7 +70,7 @@ export function PublicNavbar({
           <div className="flex-1 flex justify-start">
             <Link
               to="/"
-              aria-label="Adana Özel Ders ana sayfa"
+              aria-label="Etudya ana sayfa"
               className="flex shrink-0 items-center gap-2 transition hover:opacity-90 group"
             >
               {/* Küçük ekranda yazısız (yalnız simge) logo — kategori şeridine yer açar.

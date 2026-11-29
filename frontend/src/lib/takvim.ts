@@ -44,7 +44,7 @@ export function icsIcerigi(
   const satirlar = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Adana Ozel Ders//Ders Talebi//TR",
+    "PRODID:-//Etudya//Ders Talebi//TR",
     "CALSCALE:GREGORIAN",
     "BEGIN:VEVENT",
     `UID:ders-${ders.id}@adanaozelders`,

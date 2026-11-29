@@ -30,12 +30,12 @@ export function rezervasyonIcs(item: ReservationItem): { adSoyad: string; icerik
   const baslik = item.altBaslik ? `${item.baslik} · ${item.altBaslik}` : item.baslik;
   const aciklama = item.girisKodu
     ? `Girişte bu kodu görevliye söyle: ${item.girisKodu}`
-    : "Rezervasyon detayı Adana Özel Ders hesabındadır.";
+    : "Rezervasyon detayı Etudya hesabındadır.";
 
   const satirlar = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Adana Ozel Ders//Rezervasyon//TR",
+    "PRODID:-//Etudya//Rezervasyon//TR",
     "CALSCALE:GREGORIAN",
     "BEGIN:VEVENT",
     `UID:${item.tur}-${item.id}@adanaozelders`,

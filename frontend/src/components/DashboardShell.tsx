@@ -194,7 +194,7 @@ export function DashboardShell({
     !!user && user.email_verified === false && !verifyDismissed;
 
   // Sekme başlığı yalnız sayfa adı (kullanıcı kararı, 22 Eyl 2026: "başında
-  // Adana Özel Ders yazmasın") — önceki "Adana Özel Ders · X" öneki kaldırıldı.
+  // Etudya yazmasın") — önceki "Etudya · X" öneki kaldırıldı.
   useEffect(() => {
     document.title = title;
   }, [title]);

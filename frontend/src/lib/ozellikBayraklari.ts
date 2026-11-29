@@ -37,7 +37,14 @@ export const KUTUPHANELER_ACIK = true;
  * biri. Satışın gerçekten açılması ayrıca `store_payments_live` DB bayrağına
  * ve gerçek ödeme sağlayıcısına bağlıdır (services/payment_gates.py).
  */
-export const MAGAZA_ACIK = true;
+export const MAGAZA_ACIK = false;
+
+/**
+ * Dahili e-ticaret dondurulduğunda "Mağaza" bağlantısının yönleneceği dış
+ * Shopier mağaza adresi. `.env` içinden `VITE_SHOPIER_URL` ile değiştirilebilir.
+ */
+export const SHOPIER_MAGAZA_URL =
+  (import.meta.env.VITE_SHOPIER_URL ?? "").trim() || "https://www.shopier.com/etudya";
 
 /**
  * "Denemeler" — İKİ yüzeyi birden kapsar:

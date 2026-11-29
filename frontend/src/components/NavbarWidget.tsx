@@ -226,8 +226,8 @@ export function NavbarWidget({ logoClass, logoCompactClass }: NavbarWidgetProps)
     default:
       return (
         <>
-          <img src="/logo-compact.svg" alt="Adana Özel Ders" className={logoCompactClass} />
-          <img src="/logo.svg" alt="Adana Özel Ders" className={logoClass} />
+          <img src="/logo-compact.svg" alt="Etudya" className={logoCompactClass} />
+          <img src="/logo.svg" alt="Etudya" className={logoClass} />
         </>
       );
   }

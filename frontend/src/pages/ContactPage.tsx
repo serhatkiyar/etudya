@@ -57,7 +57,7 @@ export default function ContactPage() {
     <PublicShell>
       <Seo
         title="İletişim"
-        description="Adana Özel Ders ile iletişime geç: sipariş, iade, ders ve hesap konularında bize yazabilirsin."
+        description="Etudya ile iletişime geç: sipariş, iade, ders ve hesap konularında bize yazabilirsin."
         canonicalPath={ROUTES.contact}
       />
 

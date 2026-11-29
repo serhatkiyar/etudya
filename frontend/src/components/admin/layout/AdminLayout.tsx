@@ -44,7 +44,7 @@ export default function AdminLayout() {
   const komutKapat = useCallback(() => setKomutAcik(false), []);
 
   useEffect(() => {
-    document.title = `Adana Özel Ders · ${current.label}`;
+    document.title = `Etudya · ${current.label}`;
   }, [current.label]);
 
   useEffect(() => {

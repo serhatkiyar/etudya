@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { ROUTES } from "@/lib/routes";
-import { DENEMELER_ACIK, KUTUPHANELER_ACIK, MAGAZA_ACIK } from "@/lib/ozellikBayraklari";
+import { DENEMELER_ACIK, KUTUPHANELER_ACIK, MAGAZA_ACIK, SHOPIER_MAGAZA_URL } from "@/lib/ozellikBayraklari";
 
 /**
  * Airbnb tarzı üst-seviye kategori çubuğu: küçük 3D ikon + altında etiket,
@@ -20,6 +20,8 @@ type Category = {
   label: string;
   icon: string;
   to: string;
+  /** Dış bağlantı verilirse (örn. Shopier) yeni sekmede açılır. */
+  disBaglanti?: string;
   /** Bölüm donduruldu: görünür kalır ama tıklanamaz (bkz. ozellikBayraklari). */
   donuk?: boolean;
   /** Bölüm tamamen gizli: HİÇ render edilmez (kullanıcı kararı, 29 Ağu). */
@@ -49,9 +51,15 @@ const CATEGORIES: Category[] = [
   // Deneme oturumları kütüphane profillerinde yer alır. Kütüphaneler'den farklı
   // olarak donuk-görünür DEĞİL, kapalıyken tamamen gizli; bayrak açılınca döner.
   { key: "denemeler", label: "Denemeler", icon: "/icons/categories/denemeler.webp", to: ROUTES.libraries, gizli: !DENEMELER_ACIK },
-  // Mağaza: kategori sekmesi değil, mağazaya geçiş kapısı (kullanıcı isteği, 29 Ağu).
-  // Kapalıyken tamamen gizli (bkz. lib/ozellikBayraklari.ts · MAGAZA_ACIK).
-  { key: "magaza", label: "Mağaza", icon: "/icons/categories/magaza.webp", to: ROUTES.store, gizli: !MAGAZA_ACIK },
+  // Mağaza: dahili mağaza kapalıyken dış Shopier linkine yönlendirilir.
+  {
+    key: "magaza",
+    label: "Mağaza",
+    icon: "/icons/categories/magaza.webp",
+    to: ROUTES.store,
+    disBaglanti: MAGAZA_ACIK ? undefined : SHOPIER_MAGAZA_URL,
+    gizli: !MAGAZA_ACIK && !SHOPIER_MAGAZA_URL,
+  },
 ];
 
 
@@ -260,6 +268,20 @@ export function CategoryBar({
               >
                 {inner}
               </button>
+            );
+          }
+
+          if (c.disBaglanti) {
+            return (
+              <a
+                key={c.key}
+                href={c.disBaglanti}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cls}
+              >
+                {inner}
+              </a>
             );
           }
 

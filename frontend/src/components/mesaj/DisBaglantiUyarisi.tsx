@@ -48,7 +48,7 @@ export function DisBaglantiUyarisi({
   };
 
   return (
-    <Modal open onClose={onKapat} title="Adana Özel Ders'ten ayrılıyorsun" maxWidth="max-w-lg">
+    <Modal open onClose={onKapat} title="Etudya'ten ayrılıyorsun" maxWidth="max-w-lg">
       <div className="space-y-4">
         <p className="break-all rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700 ring-1 ring-slate-200">
           {once}

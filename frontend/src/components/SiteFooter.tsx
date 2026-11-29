@@ -253,7 +253,7 @@ export function SiteFooter({ basaDon = false }: { basaDon?: boolean } = {}) {
             </div>
           )}
           <div className="flex flex-col gap-2 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
-            <p>© {new Date().getFullYear()} Adana Özel Ders. Tüm hakları saklıdır.</p>
+            <p>© {new Date().getFullYear()} Etudya. Tüm hakları saklıdır.</p>
             <p className="flex flex-wrap items-center gap-x-5 gap-y-1">
               {yasalBelgeler.map((doc) => (
                 <Link

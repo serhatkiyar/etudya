@@ -30,7 +30,7 @@ export default function NotFound({ meta = true }: { meta?: boolean } = {}) {
       >
         <img
           src="/logo.svg"
-          alt="Adana Özel Ders"
+          alt="Etudya"
           className="h-8 w-auto object-contain drop-shadow-lg md:h-9"
         />
       </Link>
