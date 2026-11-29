@@ -487,7 +487,7 @@ function EditorIcerik({
   const alanlar = useMemo(
     () => ({
       adres: [
-        { ad: "city" as const, etiket: "İl", ipucu: "Örn. Adana" },
+        { ad: "city" as const, etiket: "İl", ipucu: "Örn. İstanbul" },
         { ad: "district" as const, etiket: "İlçe", ipucu: "Örn. Çukurova" },
         { ad: "neighborhood" as const, etiket: "Mahalle", ipucu: "" },
         { ad: "street" as const, etiket: "Sokak / Cadde", ipucu: "" },

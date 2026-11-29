@@ -24,7 +24,7 @@ export default function Landing() {
     <>
       <Seo
         canonicalPath="/"
-        description="Adana'da TYT, AYT, LGS, KPSS ve daha fazlası için alanında uzman, onaylı öğretmenlerle online veya yüz yüze özel ders. Kütüphaneler ve denemeler tek yerde."
+        description="Türkiye'nin her yerinde TYT, AYT, LGS, KPSS ve daha fazlası için sevdiğin öğretmenle online veya yüz yüze özel ders. Kütüphaneler ve özel ders tek yerde."
       >
         <JsonLd
           data={[

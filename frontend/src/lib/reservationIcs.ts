@@ -38,7 +38,7 @@ export function rezervasyonIcs(item: ReservationItem): { adSoyad: string; icerik
     "PRODID:-//Etudya//Rezervasyon//TR",
     "CALSCALE:GREGORIAN",
     "BEGIN:VEVENT",
-    `UID:${item.tur}-${item.id}@adanaozelders`,
+    `UID:${item.tur}-${item.id}@etudya.com`,
     `DTSTAMP:${icsZaman(new Date().toISOString())}`,
     ...(bas ? [`DTSTART:${icsZaman(bas)}`] : []),
     ...(bit ? [`DTEND:${icsZaman(bit)}`] : []),

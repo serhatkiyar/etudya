@@ -659,7 +659,7 @@ function AciklamaBolumu({ tutor }: { tutor: TutorOut }) {
             value={bio}
             onChange={(e) => setBio(e.target.value)}
             className={inputCls}
-            placeholder="Merhaba, ben … Adana'da 6 yıldır lise öğrencilerine matematik dersi veriyorum…"
+            placeholder="Merhaba, ben … 6 yıldır lise öğrencilerine matematik dersi veriyorum…"
           />
         </div>
 

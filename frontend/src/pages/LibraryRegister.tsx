@@ -112,7 +112,7 @@ export default function LibraryRegister() {
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="İl">
-                <input className="input" value={form.city} onChange={set("city")} maxLength={100} placeholder="Adana" />
+                <input className="input" value={form.city} onChange={set("city")} maxLength={100} placeholder="Örn. İstanbul" />
               </Field>
               <Field label="İlçe">
                 <input className="input" value={form.district} onChange={set("district")} maxLength={100} placeholder="Seyhan" />

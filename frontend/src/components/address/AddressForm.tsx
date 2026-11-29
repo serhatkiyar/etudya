@@ -79,7 +79,7 @@ export function AddressForm({
   const [recipientName, setRecipientName] = useState(initial?.recipient_name ?? "");
   const [phone, setPhone] = useState(initial?.phone ?? "");
   const [addressLine, setAddressLine] = useState(initial?.address_line ?? "");
-  const [city, setCity] = useState(initial?.city ?? "Adana");
+  const [city, setCity] = useState(initial?.city ?? "");
   const [district, setDistrict] = useState(initial?.district ?? "");
   const [doorNo, setDoorNo] = useState(initial?.door_no ?? "");
   const [aptNo, setAptNo] = useState(initial?.apt_no ?? "");
@@ -213,7 +213,7 @@ export function AddressForm({
             value={city}
             onChange={(e) => setCity(e.target.value)}
             className={inputCls}
-            placeholder="Adana"
+            placeholder="Örn. İstanbul"
           />
         </div>
         <div>

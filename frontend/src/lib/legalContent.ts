@@ -23,19 +23,13 @@ import { SITE_NAME } from "@/lib/seo";
  */
 export const OPERATOR = {
   name: SITE_NAME,
-  // Şahıs şirketinde tescilli unvan yalnız AD SOYAD'dır (31 Ağu düzeltmesi):
-  // "Dijital Pazarlama ve Yazılım" eki alınmış bir ticaret unvanı DEĞİLDİ.
-  entity: "Serhat Kıyar",
-  address: "Emek Mah. Oktar Cirit Cad. No: 81 D: 201 Ceyhan/Adana",
-  email: "bilgi@adanaozelders.com.tr",
-  /** Ekranda ve yasal metinlerde okunacak biçim. */
-  // İşletme sabit hattı (Netgsm, 30 Ağu) — kişisel cep BURADA KULLANILMAZ.
-  phone: "+90 322 911 07 89",
-  /** `tel:` bağlantısı için boşluksuz biçim — telefon uygulamaları boşluklu
-   *  numarayı bazı platformlarda yanlış ayrıştırır, bu yüzden ayrı tutulur. */
-  phoneHref: "+903229110789",
-  taxNumber: "5590521517",
-  taxOffice: "Ceyhan Vergi Dairesi Müdürlüğü",
+  entity: "Etudya",
+  address: "",
+  email: "bilgi@etudya.com",
+  phone: "+90 539 879 63 69",
+  phoneHref: "+905398796369",
+  taxNumber: "",
+  taxOffice: "",
   mersis: "",
   kep: "",
 } as const;
@@ -495,7 +489,7 @@ const DISTANCE_SALES: LegalDoc = {
         ),
         list(
           "ADANA İÇİ: siparişler, Platformun KENDİ ARAÇ VE KURYELERİYLE elden teslim edilir. Teslimat günü kuryemiz adresinize gelir; teslim sırasında telefonunuza gönderilen tek kullanımlık doğrulama kodu ile teslim tamamlanır. Dilerseniz sipariş detayından teslimat tercihinizi (kapıya bırakma, komşuya bırakma, önce arama) belirtebilir veya teslimatı bir sonraki güne erteleyebilirsiniz.",
-          "ADANA DIŞI: siparişler anlaşmalı kargo firmasıyla gönderilir; kargoya verildiğinde takip bilgisi hesabınıza işlenir.",
+          "KARGO TAKİBİ: Siparişiniz kargoya verildiğinde takip bilgisi hesabınıza işlenir.",
           "Teslimat adresi, sipariş sırasında seçtiğiniz adres ve harita konumudur. Adresin doğru ve eksiksiz olmasından ALICI sorumludur; hatalı adres nedeniyle teslim edilemeyen siparişlerde yeniden gönderim yapılabilir."
         ),
         p(
@@ -659,8 +653,8 @@ const REFUND: LegalDoc = {
         ),
         p("TESLİMAT:"),
         list(
-          "Adana içi siparişler kendi araç ve kuryelerimizle elden teslim edilir; teslimde telefonunuza gelen doğrulama kodu kullanılır.",
-          "Adana dışı siparişler anlaşmalı kargo firmasıyla gönderilir ve takip bilgisi hesabınıza işlenir.",
+          "Fiziksel siparişler anlaşmalı kargo firmalarıyla Türkiye'nin her yerine gönderilir.",
+          "Sipariş kargoya verildiğinde takip bilgisi hesabınıza işlenir.",
           "Tahmini teslim günü sipariş özetinde gösterilir; teslim süresi her hâlükârda otuz günü geçemez. Bu sürede teslim yapılamazsa siparişi feshedip ödemenizin tamamını (varsa teslimat masrafı dâhil) geri alabilirsiniz.",
           "Kargo/teslimat bedeli varsa sipariş özetinde ayrıca gösterilir; gösterilmiyorsa teslimat ücretsizdir."
         ),
@@ -823,8 +817,8 @@ const PRELIMINARY_INFO: LegalDoc = {
       heading: "4. Teslimat ve İfa",
       blocks: [
         list(
-          "Adana içi kitap siparişleri kendi araç ve kuryelerimizle elden teslim edilir; teslimde telefonunuza gelen doğrulama kodu kullanılır.",
-          "Adana dışı siparişler anlaşmalı kargo firmasıyla gönderilir.",
+          "Kitap siparişleri anlaşmalı kargo firmalarıyla Türkiye'nin her yerine gönderilir.",
+          "Kargo takip bilgisi sipariş detayına işlenir.",
           "Tahmini teslim günü sipariş özetinde gösterilir; teslim süresi her hâlükârda siparişin ulaşmasından itibaren OTUZ GÜNÜ geçemez. Bu sürede teslim yapılmazsa sözleşmeyi feshedebilir, varsa teslim masrafları dâhil ödediğiniz tutarın tamamını geri alabilirsiniz.",
           "Hizmetler, rezervasyonda/ilanda belirtilen tarih ve saatte ifa edilir."
         ),
@@ -901,15 +895,15 @@ const ABOUT: LegalDoc = {
   id: "about",
   title: "Hakkımızda",
   description:
-    "Etudya; Adana'da özel ders eşleştirme, çalışma alanı rezervasyonu ve eğitim kitabı satışı yapan yerel bir eğitim platformudur.",
-  updatedAt: "2026-08-17",
+    "Etudya; Türkiye genelinde özel ders eşleştirme, çalışma alanı keşfi ve eğitim materyalleri sunan bir eğitim platformudur.",
+  updatedAt: "2026-11-29",
   sections: [
     {
       id: "kimiz",
       heading: "Kimiz?",
       blocks: [
         p(
-          `${SITE_NAME}, Adana'da öğrenciler ile özel ders öğretmenlerini buluşturan, bölgedeki kütüphane ve etüt merkezlerini tek bir katalogda toplayan ve eğitim kitabı satışı yapan yerel bir eğitim platformudur. Platform, aşağıda kimliği verilen tescilli işletme tarafından işletilmektedir.`
+          `${SITE_NAME}, Türkiye genelinde öğrenciler ile özel ders öğretmenlerini buluşturan, kütüphane ve etüt merkezlerini tek bir katalogda toplayan modern bir eğitim platformudur.`
         ),
         p(operatorIdentity()),
       ],
@@ -919,11 +913,11 @@ const ABOUT: LegalDoc = {
       heading: "Ne Yapıyoruz?",
       blocks: [
         list(
-          "ÖZEL DERS EŞLEŞTİRME: Öğrenciler branşa, ilçeye, bütçeye ve ders biçimine (online / yüz yüze) göre öğretmen arar, uygun saati seçip rezervasyon oluşturur.",
-          "KÜTÜPHANE VE ETÜT MERKEZİ KATALOĞU: Adana'daki çalışma mekânlarının konumu, çalışma saatleri ve olanakları (sessiz alan, wifi, kafeterya vb.) tek yerde listelenir.",
+          "ÖZEL DERS EŞLEŞTİRME: Öğrenciler branşa, şehre, bütçeye ve ders biçimine (online / yüz yüze) göre öğretmen arar, uygun saati seçip randevu oluşturur.",
+          "KÜTÜPHANE VE ETÜT MERKEZİ KATALOĞU: Türkiye genelindeki çalışma mekânlarının konumu, çalışma saatleri ve olanakları (sessiz alan, wifi, kafeterya vb.) tek yerde listelenir.",
           "ÇALIŞMA ALANI REZERVASYONU: Anlaşmalı kütüphanelerde saatlik koltuk rezervasyonu yapılır; girişte QR kod okutularak kullanım başlar.",
           "DENEME SINAVI OTURUMLARI: Kütüphanelerin düzenlediği deneme sınavlarına çevrimiçi kayıt ve rezervasyon yapılır.",
-          "EĞİTİM KİTABI SATIŞI: Mağazamızdan sipariş edilen basılı kitaplar, Adana içinde kendi araç ve kuryelerimizle elden teslim edilir.",
+          "EĞİTİM KİTABI VE MATERYALLERİ: Sınavlara hazırlık kitapları ve eğitim materyalleri Türkiye'nin her yerine kargo ile gönderilir.",
           "ÇALIŞMA ARAÇLARI: Görev takibi, aralıklı tekrar (flash kart), alışkanlık takibi ve deneme sonucu analizi gibi ücretsiz araçlar hesabınıza dâhildir."
         ),
       ],

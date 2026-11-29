@@ -47,7 +47,7 @@ export function icsIcerigi(
     "PRODID:-//Etudya//Ders Talebi//TR",
     "CALSCALE:GREGORIAN",
     "BEGIN:VEVENT",
-    `UID:ders-${ders.id}@adanaozelders`,
+    `UID:ders-${ders.id}@etudya.com`,
     `DTSTAMP:${utcDamga(simdi)}`,
     `DTSTART:${utcDamga(ders.start_at)}`,
     `DTEND:${utcDamga(ders.end_at)}`,

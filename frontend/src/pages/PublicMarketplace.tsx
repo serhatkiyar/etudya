@@ -175,8 +175,8 @@ export default function PublicMarketplace() {
       ? `"${debouncedQ.trim()}" için öğretmenler`
       : "Öğretmen Ara";
   const seoDesc = subjects.length
-    ? `Adana'da ${subjects.join(", ")} dersi veren onaylı, uzman özel ders öğretmenlerini keşfet.`
-    : "Adana'daki onaylı özel ders öğretmenlerini puan, fiyat ve branşa göre ara.";
+    ? `Türkiye'de ${subjects.join(", ")} dersi veren onaylı özel ders öğretmenlerini keşfet.`
+    : "Türkiye'nin her yerindeki onaylı özel ders öğretmenlerini puan, fiyat ve branşa göre ara.";
 
   // Geniş aramada arama butonuna basınca (q/district zaten canlı state'i
   // sürdüğü için) yalnızca geniş paneli kapat.

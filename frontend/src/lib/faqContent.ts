@@ -28,8 +28,8 @@ export const FAQ: readonly FaqCategory[] = [
         id: "teslimat-suresi",
         question: "Siparişim ne zaman elime ulaşır?",
         answer: [
-          "Adana içi (Seyhan, Yüreğir, Çukurova, Sarıçam) siparişlerini kendi ekibimiz teslim ediyor. Saat 16.00'dan önce verilen ve ödemesi tamamlanan siparişler aynı gün, sonrasındakiler ertesi gün teslim edilir.",
-          "Sipariş verirken ürün sayfasında ve sepette teslimat sözünü geri sayımla birlikte görürsün. Kesin gün, ödeme tamamlandığı anda sipariş detayına yazılır.",
+          "Fiziksel kitap ve kırtasiye siparişleri anlaşmalı kargo firmalarıyla Türkiye'nin her yerine gönderilir. Genellikle 1-3 iş günü içinde kargoya teslim edilir.",
+          "Kargoya verildiğinde takip numaran e-posta/SMS ile paylaşılır.",
         ],
       },
       {
@@ -58,10 +58,10 @@ export const FAQ: readonly FaqCategory[] = [
       },
       {
         id: "bolge-disi",
-        question: "Adana dışına gönderim yapıyor musunuz?",
+        question: "Türkiye'nin her yerine gönderim yapıyor musunuz?",
         answer: [
-          "Şu an fiziksel ürünlerde yalnızca Adana ve çevre ilçelere kendi ekibimizle teslimat yapıyoruz. Bölge dışı adreslerde sipariş oluşturamazsın.",
-          "Dijital ürünler her yerden satın alınabilir.",
+          "Evet, fiziksel ürünlerde Türkiye'nin 81 iline anlaşmalı kargo ile gönderim yapıyoruz.",
+          "Dijital ürünler ise anında teslim edilir.",
         ],
       },
     ],
