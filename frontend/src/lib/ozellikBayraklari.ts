@@ -47,6 +47,12 @@ export const SHOPIER_MAGAZA_URL =
   (import.meta.env.VITE_SHOPIER_URL ?? "").trim() || "https://www.shopier.com/etudya";
 
 /**
+ * iyzico ödeme altyapısı ve footer ödeme rozeti.
+ * Şirket/iyzico canlıya alınana kadar kapalı tutulur; kodlar silinmez.
+ */
+export const IYZICO_ACIK = false;
+
+/**
  * "Denemeler" — İKİ yüzeyi birden kapsar:
  *  1. Kütüphanelerin ücretli deneme oturumları (bilet/QR) — keşif sekmesi,
  *  2. `/denemeler` öğrencinin kendi deneme net takibi (Öğren hub'ı kartı).

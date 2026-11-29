@@ -49,7 +49,7 @@ export function egitmenHapBasligi(a: {
      "Anywhere | Any week | Add guests" düzeni: boş parça da davet olarak
      durur. Uzaktan seçiliyse yer sorulmaz, ilk parça "Uzaktan". */
   const parcalar = [
-    a.konum ?? "Tüm Adana",
+    a.konum ?? "Tüm Türkiye",
     ders || "Ders ekleyin",
     ...(a.konum === "Uzaktan" ? [] : [sekilAdi]),
   ];
@@ -61,7 +61,7 @@ export function egitmenHapBasligi(a: {
       ? `${a.dersler.length} ders için öğretmenler`
       : `${ders} öğretmenleri`
     : "Tüm öğretmenler";
-  return { baslik, ozet: `Tüm Adana  •  ${sekilAdi}`, parcalar };
+  return { baslik, ozet: `Tüm Türkiye  •  ${sekilAdi}`, parcalar };
 }
 
 /** Kütüphane sonuç ekranı — aynı kalıp. Alt satır olanak sayısını taşır. */
@@ -87,7 +87,7 @@ export function kutuphaneHapBasligi(a: {
      başlığı olduğu için "Tüm kütüphaneler" demeye devam eder. */
   return {
     baslik,
-    ozet: olanak ?? (a.konum ? "Adana" : "Tüm Adana"),
+    ozet: olanak ?? (a.konum ? "Türkiye" : "Tüm Türkiye"),
     parcalar: [...(a.konum ? [baslik] : []), ...(olanak ? [olanak] : [])],
   };
 }

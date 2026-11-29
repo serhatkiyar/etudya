@@ -98,7 +98,7 @@ const TUM_ILCELER: readonly string[] = [
 
 const ilceOnerisi = (ilce: string): YerOnerisi => ({
   baslik: ilce,
-  altBaslik: "Adana",
+  altBaslik: "Türkiye",
   secim: { tur: "ilce", ilce },
 });
 
@@ -146,14 +146,8 @@ const MAHALLE_ONERISI_ACIK = false;
 
 export function yerAra(sorgu: string, limit = 40): YerOnerisi[] {
   const q = normalize(sorgu);
-  if (!q) return [MERKEZ_ONERISI, ...TUM_ILCELER.map(ilceOnerisi)];
+  if (!q) return TUM_ILCELER.map(ilceOnerisi).slice(0, limit);
 
-  // "Merkez" yazan ya da merkez ilçelerinden birini yazan kişiye Merkez de sunulur.
-  const merkez =
-    normalize(MERKEZ_ETIKETI).includes(q) ||
-    MERKEZ_ILCELER.some((d) => normalize(d).startsWith(q))
-      ? [MERKEZ_ONERISI]
-      : [];
   const ilceler = TUM_ILCELER.filter((d) => normalize(d).includes(q));
   const mahalleler = MAHALLE_ONERISI_ACIK
     ? ADANA_YERLER.filter((y) => normalize(y.mahalle).includes(q))
@@ -168,7 +162,6 @@ export function yerAra(sorgu: string, limit = 40): YerOnerisi[] {
     });
 
   return [
-    ...merkez,
     ...onekOnce(ilceler, (d) => d).map(ilceOnerisi),
     ...onekOnce(mahalleler, (y) => y.mahalle).map(mahalleOnerisi),
   ].slice(0, limit);
@@ -206,7 +199,7 @@ export function konumOzeti(a: {
 export function ilceOzeti(ilceler: readonly string[]): string | null {
   if (merkezMi(ilceler)) return MERKEZ_ETIKETI;
   if (ilceler.length === 1) return ilceler[0];
-  if (ilceler.length) return `${ilceler.length} ilçe`;
+  if (ilceler.length) return `${ilceler.length} şehir`;
   return null;
 }
 

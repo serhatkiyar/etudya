@@ -274,7 +274,7 @@ export function YerSelect({
   hizaRef,
   id,
   // Telefondaki yer adımıyla aynı metin.
-  placeholder = "İlçe seçin",
+  placeholder = "Şehir seçin",
   yakinimda = false,
   onYakinimda,
 }: {

@@ -512,7 +512,7 @@ export function AramaAdimlari({
               }
               placeholder={
                 yerAdimi
-                  ? "İlçe seçin"
+                  ? "Şehir seçin"
                   : kutuphaneMi
                     ? "Kütüphane adı giriniz"
                     : "Ders ekleyin"
@@ -625,7 +625,7 @@ export function AramaAdimlari({
             <Kutu
               deger={yerMetni}
               onDegis={setYerMetni}
-              ipucu="İlçe seçin"
+              ipucu="Şehir seçin"
               etiket="Yer"
             />
             <p className="mt-3 shrink-0 text-base font-medium text-slate-500">Önerilen yerler</p>

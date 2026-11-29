@@ -3,6 +3,7 @@ import { cerezBandiniAc } from "@/lib/cerezOnayi";
 import { PlainButton } from "@/components/ui/PlainButton";
 import { LEGAL_ROUTES, ROUTES } from "@/lib/routes";
 import { LEGAL_NAV } from "@/lib/legalNav";
+import { IYZICO_ACIK } from "@/lib/ozellikBayraklari";
 import { usePopulerDersler } from "@/hooks/useSeo";
 
 /* ─── ortak site footer'ı ──────────────────────────────────
@@ -26,7 +27,7 @@ import { usePopulerDersler } from "@/hooks/useSeo";
 const SOSYAL_HESAPLAR: { ad: string; url: string; ikon: React.ReactNode }[] = [
   {
     ad: "Instagram",
-    url: "https://www.instagram.com/adanaozeldersofficial/",
+    url: "",
     ikon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
         <rect x="3" y="3" width="18" height="18" rx="5" />
@@ -37,7 +38,7 @@ const SOSYAL_HESAPLAR: { ad: string; url: string; ikon: React.ReactNode }[] = [
   },
   {
     ad: "TikTok",
-    url: "https://www.tiktok.com/@adanaozeldersofficial",
+    url: "",
     ikon: (
       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
         <path d="M16.6 3c.4 2 1.7 3.4 3.9 3.6v3c-1.5 0-2.8-.4-3.9-1.2v5.9c0 3.7-2.4 6.1-5.8 6.1-3.2 0-5.5-2.3-5.5-5.3 0-3.4 2.9-5.6 6.3-5.1v3.1c-.3-.1-.7-.2-1.1-.2-1.4 0-2.4 1-2.4 2.3 0 1.4 1 2.3 2.5 2.3 1.7 0 2.9-1.2 2.9-3.4V3h3.1z" />
@@ -46,7 +47,7 @@ const SOSYAL_HESAPLAR: { ad: string; url: string; ikon: React.ReactNode }[] = [
   },
   {
     ad: "YouTube",
-    url: "https://www.youtube.com/@adanaozeldersofficial",
+    url: "",
     ikon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
         <rect x="2.5" y="5.5" width="19" height="13" rx="3.5" />
@@ -56,7 +57,7 @@ const SOSYAL_HESAPLAR: { ad: string; url: string; ikon: React.ReactNode }[] = [
   },
   {
     ad: "Facebook",
-    url: "https://www.facebook.com/adanaozeldersofficial",
+    url: "",
     ikon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
         <path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.2-1.5 1.5-1.5h1.4V4.9c-.3 0-1.1-.1-2.1-.1-2.1 0-3.6 1.3-3.6 3.7V11H8.3v3h2.4v7h2.8z" />
@@ -65,7 +66,7 @@ const SOSYAL_HESAPLAR: { ad: string; url: string; ikon: React.ReactNode }[] = [
   },
   {
     ad: "X",
-    url: "https://x.com/adanaozelderstr",
+    url: "",
     ikon: (
       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
         <path d="M17.7 3H21l-7.3 8.3L22.2 21h-6.7l-5.3-6.5L4.2 21H1l7.8-8.9L1.8 3h6.9l4.8 5.9L17.7 3zm-1.2 16h1.9L7.6 4.9H5.5L16.5 19z" />
@@ -222,15 +223,17 @@ export function SiteFooter({ basaDon = false }: { basaDon?: boolean } = {}) {
                 sütununda (iyzico bandı: iyzico+Visa+MC+Amex tek dosyada). */}
             {/* Ödeme rozeti bir GÜVEN İŞARETİdir; telefonda bir sütunun
                 içinde değil, linklerin altında kendi satırında durur. */}
-            <div className="pt-3 sm:col-span-1 sm:space-y-2.5 sm:pt-0">
-              <p className={baslikCls}>Güvenli Ödeme</p>
-              <img
-                src="/odeme/iyzico-logo-band.svg"
-                alt="iyzico ile güvenli ödeme"
-                loading="lazy"
-                className="h-6 w-auto max-w-full object-contain "
-              />
-            </div>
+            {IYZICO_ACIK && (
+              <div className="pt-3 sm:col-span-1 sm:space-y-2.5 sm:pt-0">
+                <p className={baslikCls}>Güvenli Ödeme</p>
+                <img
+                  src="/odeme/iyzico-logo-band.svg"
+                  alt="iyzico ile güvenli ödeme"
+                  loading="lazy"
+                  className="h-6 w-auto max-w-full object-contain "
+                />
+              </div>
+            )}
           </nav>
 
         {/* Alt bölge — Trendyol deseni (31 Ağu): sosyal ikonlar da BURADA.
