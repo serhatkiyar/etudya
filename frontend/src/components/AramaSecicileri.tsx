@@ -274,7 +274,7 @@ export function YerSelect({
   hizaRef,
   id,
   // Telefondaki yer adımıyla aynı metin.
-  placeholder = "Şehir seçin",
+  placeholder = "İl veya ilçe seçin",
   yakinimda = false,
   onYakinimda,
 }: {
@@ -364,7 +364,7 @@ export function YerSelect({
                  Mahallede ilçe adı kalır — onu ayırt ettiren o. */
               /* İlçe ve Merkez'de alt yazı yok (kullanıcı kararı, 16 Eyl
                  2026); yalnız mahallede ilçe adı kalır. */
-              altEtiket={y.secim.tur === "mahalle" ? y.altBaslik : undefined}
+              altEtiket={y.altBaslik !== "Türkiye" ? y.altBaslik : undefined}
               ikon={<PinSvg />}
               onClick={() => sec(y.secim)}
             />

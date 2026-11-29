@@ -461,7 +461,7 @@ export function AramaAdimlari({
         baslik={o.baslik}
         /* İlçe ve Merkez'de alt başlık YOK (kullanıcı kararı, 16 Eyl 2026);
            yalnız mahallede ilçe adı kalır. */
-        altBaslik={o.secim.tur === "mahalle" ? o.altBaslik : undefined}
+        altBaslik={o.altBaslik !== "Türkiye" ? o.altBaslik : undefined}
         onSec={() => {
           /* Semt seçmek "yakınımda"yı iptal eder: ikisi aynı anda anlamsız. */
           setYakinimda(false);
@@ -512,7 +512,7 @@ export function AramaAdimlari({
               }
               placeholder={
                 yerAdimi
-                  ? "Şehir seçin"
+                  ? "İl veya ilçe seçin"
                   : kutuphaneMi
                     ? "Kütüphane adı giriniz"
                     : "Ders ekleyin"
@@ -625,7 +625,7 @@ export function AramaAdimlari({
             <Kutu
               deger={yerMetni}
               onDegis={setYerMetni}
-              ipucu="Şehir seçin"
+              ipucu="İl veya ilçe seçin"
               etiket="Yer"
             />
             <p className="mt-3 shrink-0 text-base font-medium text-slate-500">Önerilen yerler</p>

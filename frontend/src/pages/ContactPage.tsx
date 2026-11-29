@@ -181,18 +181,20 @@ export default function ContactPage() {
                 <dt className="text-slate-500 ">İşletme</dt>
                 <dd className="text-slate-800 ">{OPERATOR.entity}</dd>
               </div>
-              <div>
-                <dt className="text-slate-500 ">Adres</dt>
-                <dd className="text-slate-800 ">{OPERATOR.address}</dd>
-              </div>
+              {OPERATOR.address && (
+                <div>
+                  <dt className="text-slate-500 ">Adres</dt>
+                  <dd className="text-slate-800 ">{OPERATOR.address}</dd>
+                </div>
+              )}
               <div>
                 <dt className="text-slate-500 ">E-posta</dt>
                 <dd>
                   <a
-                    href={`mailto:${OPERATOR.email}`}
+                    href="mailto:destek@etudya.com"
                     className="text-marka-metin underline-offset-2 hover:underline "
                   >
-                    {OPERATOR.email}
+                    destek@etudya.com
                   </a>
                 </dd>
               </div>

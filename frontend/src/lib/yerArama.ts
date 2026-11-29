@@ -1,6 +1,7 @@
 import { ADANA_YERLER, type AdanaYer } from "@/lib/adanaYerler";
 import { normalize } from "@/lib/dersArama";
 import { SEARCH_MORE_DISTRICTS, SEARCH_PRIMARY_DISTRICTS } from "@/lib/districts";
+import { TUM_TURKIYE_ILCELERI, type IlceKaydi } from "@/lib/turkiyeIlceler";
 
 /**
  * Konum önerileri üzerinde saf arama — mahalle VE ilçe.
@@ -101,6 +102,12 @@ const ilceOnerisi = (ilce: string): YerOnerisi => ({
   secim: { tur: "ilce", ilce },
 });
 
+const turkiyeIlceOnerisi = (k: IlceKaydi): YerOnerisi => ({
+  baslik: k.ilce,
+  altBaslik: k.il,
+  secim: { tur: "ilce", ilce: `${k.ilce}, ${k.il}` },
+});
+
 const mahalleOnerisi = (y: AdanaYer): YerOnerisi => ({
   baslik: y.mahalle,
   altBaslik: `${y.ilce}, Adana`,
@@ -140,7 +147,14 @@ export function yerAra(sorgu: string, limit = 40): YerOnerisi[] {
   const q = normalize(sorgu);
   if (!q) return TUM_ILCELER.map(ilceOnerisi).slice(0, limit);
 
-  const ilceler = TUM_ILCELER.filter((d) => normalize(d).includes(q));
+  const iller = TUM_ILCELER.filter((d) => normalize(d).includes(q));
+  const ilceler = TUM_TURKIYE_ILCELERI.filter(
+    (k) =>
+      normalize(k.ilce).includes(q) ||
+      normalize(k.il).includes(q) ||
+      normalize(`${k.ilce} ${k.il}`).includes(q) ||
+      normalize(`${k.il} ${k.ilce}`).includes(q),
+  );
   const mahalleler = MAHALLE_ONERISI_ACIK
     ? ADANA_YERLER.filter((y) => normalize(y.mahalle).includes(q))
     : [];
@@ -154,7 +168,8 @@ export function yerAra(sorgu: string, limit = 40): YerOnerisi[] {
     });
 
   return [
-    ...onekOnce(ilceler, (d) => d).map(ilceOnerisi),
+    ...onekOnce(iller, (d) => d).map(ilceOnerisi),
+    ...onekOnce(ilceler, (k) => k.ilce).map(turkiyeIlceOnerisi),
     ...onekOnce(mahalleler, (y) => y.mahalle).map(mahalleOnerisi),
   ].slice(0, limit);
 }
