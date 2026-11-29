@@ -48,7 +48,6 @@ export type YerSecimi =
  */
 export const MERKEZ_ILCELER: readonly string[] = ["Seyhan", "Çukurova", "Yüreğir", "Sarıçam"];
 const MERKEZ_ETIKETI = "Merkez";
-const MERKEZ_ALT = "Seyhan · Çukurova · Yüreğir · Sarıçam";
 
 /** Verilen ilçe listesi tam olarak merkez kümesi mi (sıra önemsiz)? */
 export function merkezMi(ilceler: readonly string[]): boolean {
@@ -101,13 +100,6 @@ const ilceOnerisi = (ilce: string): YerOnerisi => ({
   altBaslik: "Türkiye",
   secim: { tur: "ilce", ilce },
 });
-
-/** Listenin başındaki "Merkez" satırı — alt başlığı hangi ilçeleri kapsadığını söyler. */
-const MERKEZ_ONERISI: YerOnerisi = {
-  baslik: MERKEZ_ETIKETI,
-  altBaslik: MERKEZ_ALT,
-  secim: { tur: "merkez" },
-};
 
 const mahalleOnerisi = (y: AdanaYer): YerOnerisi => ({
   baslik: y.mahalle,

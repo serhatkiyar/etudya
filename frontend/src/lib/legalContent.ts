@@ -25,7 +25,7 @@ export const OPERATOR = {
   name: SITE_NAME,
   entity: "Etudya",
   address: "",
-  email: "bilgi@etudya.com",
+  email: "info@etudya.com",
   phone: "+90 539 879 63 69",
   phoneHref: "+905398796369",
   taxNumber: "",
