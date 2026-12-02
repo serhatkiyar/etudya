@@ -15,7 +15,6 @@ import { getErrorMessage } from "@/lib/errors";
 import { Seo } from "@/components/Seo";
 import { AMENITY_OPTIONS, amenityLabel } from "@/lib/amenities";
 import { amenityIcon } from "@/lib/amenityIcons";
-import { LibraryRow } from "@/components/VitrinSeridi";
 import { AramaMobilBaslik, type FiltreCipi } from "@/components/AramaMobilBaslik";
 import { FiltreAcilir } from "@/components/FiltreAcilir";
 import { MesafeSecici } from "@/components/MesafeSecici";
@@ -353,14 +352,23 @@ export default function Libraries() {
           filtrelenmiş bir listenin üstünde "Çukurova Kütüphaneleri" şeridi hem
           çelişki hem de her tuş vuruşunda dört ek sorgu demek. */}
       {!filtreli && (
-        <div className="space-y-8">
-          {["Çukurova", "Seyhan", "Yüreğir", "Sarıçam"].map((ilce) => (
-            <LibraryRow
-              key={ilce}
-              heading={`${ilce} Kütüphaneleri`}
-              params={{ limit: 20, offset: 0, district: [ilce] }}
-            />
-          ))}
+        <div className="mx-auto max-w-[1216px] px-4 sm:px-6">
+          {isLoading ? (
+            <div className={KART_IZGARASI}>
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="h-60 animate-pulse rounded-2xl bg-slate-100"
+                />
+              ))}
+            </div>
+          ) : data && data.length > 0 ? (
+            <div className={KART_IZGARASI}>
+              {data.map((lib) => (
+                <LibraryCard key={lib.id} library={lib} />
+              ))}
+            </div>
+          ) : null}
         </div>
       )}
 

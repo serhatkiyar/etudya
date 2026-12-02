@@ -205,8 +205,8 @@ export function TutorRow({
 }) {
   const { data, isLoading } = useTutorSearch(params);
 
-  // Boş satırı hiç gösterme (örn. o branşta eğitmen yoksa).
-  if (!isLoading && (!data || data.length === 0)) return null;
+  // Yüklenirken veya boşken başlık/iskelet yanıp sönmesin.
+  if (isLoading || !data || data.length === 0) return null;
 
   const href = egitmenAramaAdresi({
     ders: params.subject ?? [],

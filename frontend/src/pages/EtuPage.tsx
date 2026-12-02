@@ -37,7 +37,6 @@ const INITIAL_MESSAGE: ChatMessage = {
 
 export default function EtuPage() {
   const [convId, setConvId] = useState<number | null>(null);
-  const [convStatus, setConvStatus] = useState<string>("ACTIVE");
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_MESSAGE]);
@@ -72,7 +71,6 @@ export default function EtuPage() {
   function handleReset() {
     if (loading) return;
     setConvId(null);
-    setConvStatus("ACTIVE");
     setMessages([INITIAL_MESSAGE]);
     setInput("");
   }
@@ -133,7 +131,6 @@ export default function EtuPage() {
 
       const data = await res.json();
       const nextStatus: string = data.status || "ACTIVE";
-      setConvStatus(nextStatus);
       setMessages((prev) => [
         ...prev,
         {
@@ -226,10 +223,6 @@ export default function EtuPage() {
                 </p>
               </div>
             </div>
-
-            <span className="hidden rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium text-white sm:inline-block">
-              {convStatus}
-            </span>
           </div>
 
           <div className="flex-1 space-y-4 overflow-y-auto bg-slate-50/70 p-4 sm:p-5">
