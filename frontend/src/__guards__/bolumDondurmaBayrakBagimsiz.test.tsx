@@ -35,6 +35,7 @@ vi.mock("@/lib/ozellikBayraklari", () => ({
   KISISELLESTIRME_ACIK: false,
   TALEPLER_ACIK: false,
   MAGAZA_ACIK: false,
+  SHOPIER_MAGAZA_URL: "https://www.shopier.com/etudya",
 }));
 
 import { CategoryBar } from "@/components/CategoryBar";

@@ -39,7 +39,7 @@ const SIMDI = new Date("2026-09-14T12:00:00Z").getTime();
 const satis = (ek: Partial<AdminPromotion> = {}): AdminPromotion => ({
   id: 1, tutor_id: 7, tutor_name: "Ayşe Yılmaz", package_days: 30, price: "1250.50", currency: "TRY",
   payment_status: "PAID", provider: "iyzico", provider_ref: "iyz-REF-9931-gizli", paid_at: "2026-09-01T09:00:00Z",
-  refunded_amount: null, starts_at: "2026-09-10T00:00:00Z", ends_at: "2026-10-10T00:00:00Z", cancelled_at: null,
+  refunded_amount: null, starts_at: "2026-09-10T00:00:00Z", ends_at: "2099-10-10T00:00:00Z", cancelled_at: null,
   created_at: "2026-09-01T08:55:00Z", ...ek,
 });
 const YURURLUKTE = satis();

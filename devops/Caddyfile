@@ -99,6 +99,11 @@
 		reverse_proxy backend:8000
 	}
 
+	# Etudya AI Destek Asistanı (support-agent-api)
+	handle_path /support-api/* {
+		reverse_proxy support-agent-api:8080
+	}
+
 	# iyzico ödeme callback'i: kullanıcının TARAYICISI buraya POST eder.
 	handle /payments/* {
 		reverse_proxy backend:8000

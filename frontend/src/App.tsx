@@ -6,6 +6,7 @@ import { queryClient } from "@/lib/queryClient";
 import { trackPageview } from "@/lib/analytics";
 import { Toaster } from "@/components/Toaster";
 import { CerezBandi } from "@/components/CerezBandi";
+import { SupportChatWidget } from "@/components/SupportChatWidget";
 import { ErrorBoundary, RouteErrorBoundary } from "@/components/ErrorBoundary";
 import { FullScreenSpinner } from "@/components/Spinner";
 import { KesifKabugu } from "@/components/kesif/KesifKabugu";
@@ -74,6 +75,7 @@ const BlogListPage = lazy(() => import("@/pages/blog/BlogListPage"));
 const BlogPostPage = lazy(() => import("@/pages/blog/BlogPostPage"));
 const FaqPage = lazy(() => import("@/pages/FaqPage"));
 const ContactPage = lazy(() => import("@/pages/ContactPage"));
+const EtuPage = lazy(() => import("@/pages/EtuPage"));
 // Eğitmen ön başvurusu — sosyal medyada paylaşılan hesapsız lead sayfası.
 const OperatorHome = lazy(() => import("@/pages/dashboards/OperatorHome"));
 // Kurye açılış ekranı (rol 5) — menüsüz; aktif tura yönlendirir.
@@ -697,6 +699,7 @@ function App() {
           <Route path={PATHS.blogPost} element={<BlogPostPage />} />
 
           <Route path={PATHS.faq} element={<FaqPage />} />
+          <Route path="/etu" element={<EtuPage />} />
           <Route path={PATHS.contact} element={<ContactPage />} />
 
           {/* ── Geliştirme prototipleri ──
@@ -1063,6 +1066,7 @@ function App() {
             <DeepWorkTimer />
           </Suspense>
         )}
+        <SupportChatWidget />
         <CerezBandi />
       </BrowserRouter>
       <Suspense fallback={null}>

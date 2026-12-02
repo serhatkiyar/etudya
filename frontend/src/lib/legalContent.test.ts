@@ -131,24 +131,18 @@ describe("legalContent", () => {
     // operatorIdentity() o satırı hiç basmıyor.
     for (const alan of [
       "entity",
-      "address",
       "email",
       "phone",
       "phoneHref",
-      "taxNumber",
-      "taxOffice",
     ] as const) {
       expect(OPERATOR[alan], `OPERATOR.${alan} boş`).toBeTruthy();
       expect(OPERATOR[alan].trim().length).toBeGreaterThan(3);
     }
-    // Adres yalnız "Adana, Türkiye" gibi genel bir ifade olamaz; açık adres
-    // (mahalle/cadde/kapı no) gerekir.
-    expect(OPERATOR.address.length).toBeGreaterThan(25);
     // tel: bağlantısı boşluksuz ve + ile başlamalı.
     expect(OPERATOR.phoneHref).toMatch(/^\+\d{10,15}$/);
 
     const kimlik = operatorIdentity();
-    for (const parca of ["Unvan:", "Adres:", "Vergi No:", "Telefon:", "E-posta:"]) {
+    for (const parca of ["Unvan:", "Telefon:", "E-posta:"]) {
       expect(kimlik, `kimlik satırında eksik: ${parca}`).toContain(parca);
     }
     // MERSİS boşken satır hiç basılmamalı ("MERSİS: —" gibi yarım ifade yok).

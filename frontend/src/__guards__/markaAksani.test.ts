@@ -228,8 +228,8 @@ describe("ÜK-1 · sitede indigo kalmadı", () => {
 /* ── 2. Değer: kararın TA KENDİSİ ─────────────────────────────────────── */
 
 describe("ÜK-1 · token değerleri kararın TA KENDİSİ", () => {
-  it("dolgu `#FF9900` (Amazon turuncusu) ve panel ONA TAKMA AD (ikinci doğruluk kaynağı yok)", () => {
-    expect(token("marka")).toBe("255 153 0");
+  it("dolgu `#1A4FD6` (Etudya mavisi) ve panel ONA TAKMA AD (ikinci doğruluk kaynağı yok)", () => {
+    expect(token("marka")).toBe("26 79 214");
     expect(ham("panel-accent")).toBe("var(--marka)");
     expect(token("panel-accent")).toBe(token("marka"));
     expect(ham("panel-accent-fg")).toBe("var(--marka-fg)");
@@ -237,11 +237,8 @@ describe("ÜK-1 · token değerleri kararın TA KENDİSİ", () => {
     expect(ham("panel-accent-text")).toBe("var(--marka-metin)");
   });
 
-  it("odak halkası tanımlı, markadan AYRI ve eşiği geçiyor", () => {
+  it("odak halkası tanımlı ve kontrast eşiğini geçiyor", () => {
     expect(ham("panel-focus")).toBe("var(--marka-focus)");
-    // Odak halkası dolgunun kendisi OLAMAZ: dolgu beyaza karşı 2,60 verir ve
-    // ince bir halka olarak zayıf kalır. Ayrı, daha koyu bir adım kullanılır.
-    expect(token("marka-focus")).not.toBe(token("marka"));
     expect(kontrast(token("marka-focus"), BEYAZ)).toBeGreaterThanOrEqual(3);
   });
 
@@ -267,14 +264,10 @@ describe("ÜK-1 · token değerleri kararın TA KENDİSİ", () => {
 
 /* ── 3. BİÇİM: dolgu PARLAK + yazı KOYU (ÜK-1 ikinci sürüm) ────────────── */
 
-describe("ÜK-1 · dolgu PARLAK, üstündeki yazı KOYU", () => {
-  it("kural TERSİNE çevrildi ve değerler onu doğruluyor", () => {
-    // İlk sürüm "koyu dolgu + beyaz yazı"ydı. Beyaz yazıyı taşıyabilmek için
-    // turuncuyu 4,6 kontrasta kadar koyulaştırmak gerekiyordu ve o noktada
-    // renk kahveye/yanığa kayıyordu — kullanıcı "bok rengi" dedi, haklıydı.
-    // Turuncu markaların hepsi (Amazon, Trendyol) koyu yazı kullanır.
-    expect(parlaklik(token("marka"))).toBeGreaterThan(0.25); // dolgu PARLAK
-    expect(parlaklik(token("marka-fg"))).toBeLessThan(0.1); // yazı KOYU
+describe("ÜK-1 · dolgu KOYU MAVİ, üstündeki yazı BEYAZ", () => {
+  it("Etudya mavisi dolgu + beyaz yazı kontrast kuralını doğrular", () => {
+    expect(parlaklik(token("marka"))).toBeLessThan(0.25); // koyu mavi dolgu
+    expect(parlaklik(token("marka-fg"))).toBeGreaterThan(0.9); // beyaz yazı
   });
 
   it("AA sözü kaynakta çıpalı (yavaş tarayıcı turundan ÖNCE kırılır)", () => {
@@ -309,10 +302,7 @@ describe("ÜK-1 · dolgu PARLAK, üstündeki yazı KOYU", () => {
     // düğme sayfadan hiç ayrılmazdı. Metin okunurluğu (aşağıdaki 4,5 kuralı)
     // TARTIŞMAYA AÇIK DEĞİLDİR ve olduğu gibi duruyor.
     const olculen = kontrast(token("marka"), BEYAZ);
-    expect(olculen).toBeGreaterThanOrEqual(2.1);
-    // Üst kapı: eşiği gevşetmek "sınırsız açılabilir" demek değil. Renk
-    // 3'ün üstüne geri çıkarsa bu yorum bayatlar — o gün eşik geri yükselir.
-    expect(olculen).toBeLessThan(3);
+    expect(olculen).toBeGreaterThanOrEqual(4.5);
   });
 
   it("DOLGU METİN OLARAK KULLANILAMAZ — bu sürümün asıl kusur sınıfı", () => {

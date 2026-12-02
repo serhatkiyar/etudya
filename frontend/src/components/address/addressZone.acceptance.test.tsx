@@ -23,6 +23,9 @@ function formuDoldur(getir: typeof screen, { ilce }: { ilce: string }) {
   fireEvent.change(getir.getByLabelText(/^Adres \(Mahalle/), {
     target: { value: "Test Mah. 1. Sok. No 1" },
   });
+  fireEvent.change(getir.getByLabelText("İl *"), {
+    target: { value: "Adana" },
+  });
   if (ilce) {
     fireEvent.change(getir.getByLabelText(/^İlçe/), { target: { value: ilce } });
   }

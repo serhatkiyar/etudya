@@ -28,7 +28,7 @@ export const PANEL_SIDER_BG = "#000000";
  * `index.css`'teki gerçek `--marka` ile karşılaştırır ve uyuşmazsa hangi
  * dosyanın güncellenmesi gerektiğini söyleyen bir mesajla kırmızıya döner.
  */
-const MARKA = "#FF9900"; // index.css → --marka: 255 153 0
+const MARKA = "#1A4FD6"; // index.css → --marka: 26 79 214
 
 /**
  * `index.css` kuralı: dolgu PARLAK, üstündeki yazı KOYU (`--marka-fg`).
@@ -45,7 +45,7 @@ const MARKA = "#FF9900"; // index.css → --marka: 255 153 0
  * menünün yazı renkleri aşağıda AÇIKÇA verilir ki hiçbir global token onları
  * sessizce ele geçiremesin.
  */
-const MARKA_USTU_YAZI = "#2B1000"; // index.css → --marka-fg: 43 16 0
+const MARKA_USTU_YAZI = "#FFFFFF"; // index.css → --marka-fg: 255 255 255
 
 /**
  * Koyu Sider/Menu zemini üstündeki yazı — `docs/ikas-panel-referans.md` §7'de
@@ -61,8 +61,8 @@ const MENU_YAZI = "#ECECED";
  * (#96430A, beyazda 6,77 kontrast). Parlak `--marka` metin olarak
  * kullanılamaz (2,1), o yüzden düğme dolgusuyla aynı değer değil.
  */
-const MARKA_METIN = "#96430A"; // index.css → --marka-metin: 150 67 10
-const MARKA_METIN_HOVER = "#7C3708"; // index.css → --marka-metin-hover: 124 55 8
+const MARKA_METIN = "#1A4FD6"; // index.css → --marka-metin: 26 79 214
+const MARKA_METIN_HOVER = "#153FB0"; // index.css → --marka-metin-hover: 21 63 176
 
 /** Panelin TEK renk/ölçü kaynağı. Başka dosyada renk sabiti yazılmaz. */
 export const panelTheme: ThemeConfig = {

@@ -83,17 +83,10 @@ describe("SiteFooter", () => {
     expect(hedefler).toContain(ROUTES.terms);
   });
 
-  it("iyzico ödeme rozetini lazy yükler ve erişilebilir metin verir", () => {
+  it("iyzico ödeme rozeti IYZICO_ACIK kapalıyken görünmez", () => {
     sar(<SiteFooter />);
     const footer = screen.getByRole("contentinfo");
-    const rozetler = within(footer).getAllByAltText("iyzico ile güvenli ödeme");
-
-    // Tek sürüm: site TEK temadır (koyu sürüm 29 Ağu'da ölü kod olarak silindi).
-    expect(rozetler).toHaveLength(1);
-    for (const img of rozetler) {
-      expect(img.getAttribute("loading")).toBe("lazy");
-      expect(img.getAttribute("src")).toMatch(/^\/odeme\/iyzico-logo-band/);
-    }
+    expect(within(footer).queryByAltText("iyzico ile güvenli ödeme")).toBeNull();
   });
 
   it("giriş/kayıt footer'da YOK (31 Ağu: Hesap sütunu kaldırıldı, navbar'da yaşar)", () => {
@@ -114,11 +107,7 @@ describe("PublicShell", () => {
 
     const footer = screen.getByRole("contentinfo");
     expect(footer).toBeTruthy();
-    // Footer'ın kimliğini doğrula: yalnız <footer> etiketi değil, BİZİM
-    // footer'ımız olduğunu ödeme rozetinden anlıyoruz.
-    expect(
-      within(footer).getAllByAltText("iyzico ile güvenli ödeme").length
-    ).toBe(1);
+    expect(within(footer).getByText(/Etudya\. Tüm hakları saklıdır\./)).toBeTruthy();
     // Hakkımızda sayfası "Biz Kimiz" etiketiyle durur (31 Ağu düzeni).
     expect(
       within(footer).getByRole("link", { name: "Biz Kimiz" }).getAttribute("href")

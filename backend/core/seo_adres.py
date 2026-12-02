@@ -108,6 +108,8 @@ REZERVE_ADLAR: frozenset[str] = frozenset(
         "blog",
         "sss",
         "iletisim",
+        "etu",
+        "etu-assets",
         "egitmen-on-basvuru",
         # ── Frontend: kimlik ──
         "giris",
