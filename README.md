@@ -4,8 +4,9 @@ Full-stack web platform combining a private tutoring marketplace, live online cl
 
 ## Main Modules
 
-- **Tutoring Marketplace:** Search tutors by subject and district, book trial lessons, and manage schedules and appointments.
+- **Tutoring Marketplace:** Search tutors by subject, city, and district across all 81 provinces, book trial lessons, and manage schedules and appointments.
 - **Live Classroom:** Video sessions (LiveKit / Agora / Zoom), interactive whiteboard (Excalidraw), and real-time classroom chat (Centrifugo).
+- **Etu AI Assistant:** Integrated support assistant available via the floating widget and dedicated `/etu` page with conversation switching.
 - **Book Store & Supplier Sync:** E-commerce for study materials and books, inventory ledger, and B2B supplier catalog synchronization.
 - **Delivery & Route Optimization:** Courier route planning with OSRM / VROOM and live order tracking.
 - **Spaced Repetition (FSRS-5):** Flashcard review scheduler for students.
