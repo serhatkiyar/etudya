@@ -10,7 +10,7 @@ PG_ALICI_2=BURAYA40HANELIPARMAKIZI0000000000000000
 # İsteğe bağlı (varsayılanlar):
 # PG_YEDEK_DIZIN=/opt/adanaozelders/backups
 # PG_GNUPGHOME=/etc/adana-yedek/gnupg
-# PG_POSTGRES_CONTAINER=adana-ozel-ders-prod-postgres-1
+# PG_POSTGRES_CONTAINER=etudya-postgres-1
 # PG_MAX_YAS_DK=180      # dump en fazla bu kadar dakika eski olabilir
 # PG_MIN_BOYUT=102400    # bayt; bundan küçük dump reddedilir
 # PG_MIN_YAS_SN=180      # dump en az bu kadar saniyedir değişmemiş olmalı

@@ -23,8 +23,9 @@ source <(grep -E '^(POSTGRES_USER|POSTGRES_DB)=' $PROJE/.env.prod)
 $DC exec -T postgres pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB" > "$HEDEF/db-$TARIH.dump"
 
 # MinIO
+MINIO_VOLUME="${MINIO_VOLUME:-etudya_miniodata}"
 docker run --rm \
-  -v adana-ozel-ders-prod_miniodata:/veri:ro \
+  -v "$MINIO_VOLUME":/veri:ro \
   -v "$HEDEF":/cikti \
   alpine tar czf "/cikti/minio-$TARIH.tar.gz" -C /veri .
 # Tar konteyner içinde yazıldığı için bu kabuğun umask'ı uygulanmaz (644 çıkar).

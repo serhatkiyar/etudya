@@ -19,7 +19,7 @@
 #
 # Yedekleme: scripts/backup-postgres.sh (cron ile günlük).
 
-name: adana-ozel-ders-prod
+name: etudya
 
 services:
   caddy:

@@ -59,7 +59,7 @@ sadece_sahibi "$R2_YEDEK_ENV" || { hata "$R2_YEDEK_ENV yalnız sahibine açık o
 . "$KONF"
 PG_YEDEK_DIZIN="${PG_YEDEK_DIZIN:-/opt/adanaozelders/backups}"
 PG_GNUPGHOME="${PG_GNUPGHOME:-/etc/adana-yedek/gnupg}"
-PG_POSTGRES_CONTAINER="${PG_POSTGRES_CONTAINER:-adana-ozel-ders-prod-postgres-1}"
+PG_POSTGRES_CONTAINER="${PG_POSTGRES_CONTAINER:-etudya-postgres-1}"
 PG_MAX_YAS_DK="${PG_MAX_YAS_DK:-180}"
 PG_MIN_BOYUT="${PG_MIN_BOYUT:-102400}"
 PG_MIN_YAS_SN="${PG_MIN_YAS_SN:-180}"
