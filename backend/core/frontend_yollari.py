@@ -34,6 +34,14 @@ SIPARISLERIM = "/siparislerim"
 AYARLAR = "/ayarlar"
 ONE_CIKAR = "/ilanimi-one-cikar"
 
+# ── SaaS Abonelik & Global Yasal (Polar.sh) ──
+PRICING = "/pricing"
+BILLING_CHECKOUT = "/billing/checkout"
+BILLING_SUCCESS = "/billing/success"
+TERMS_EN = "/terms"
+PRIVACY_EN = "/privacy"
+REFUND_EN = "/refund"
+
 # ── Admin ──
 # Hak edişler: öğretmenin para çekme talebi bildirimi buraya götürür.
 ADMIN_HAKEDISLER = "/yonetim/hakedisler"

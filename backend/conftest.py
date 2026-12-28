@@ -43,6 +43,7 @@ os.environ["SMS_PROVIDER"] = "console"
 # açıkça `0` verilebilmelidir.
 os.environ.setdefault("PAYMENT_PROVIDER", "fake")
 os.environ.setdefault("SUPPLIER_NETWORK_DISABLED", "True")
+os.environ.setdefault("POLAR_NETWORK_DISABLED", "True")
 
 # pytest-xdist: her işçi AYRI Postgres veritabanı ve AYRI Redis db'si kullanır.
 #

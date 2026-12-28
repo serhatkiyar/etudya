@@ -614,11 +614,64 @@ export interface Availability {
   end_minute: number;
 }
 
+export interface ExternalLinks {
+  website?: string | null;
+  instagram?: string | null;
+  youtube?: string | null;
+  linkedin?: string | null;
+  x?: string | null;
+  whatsapp?: string | null;
+}
+
+export type BillingInterval = "monthly" | "yearly";
+export type PlanTier = "free" | "pro" | "studio";
+
+export interface BillingEntitlements {
+  has_personal_page: boolean;
+  can_show_external_links: boolean;
+  has_pro_badge: boolean;
+}
+
+export interface BillingMeOut {
+  plan_tier: PlanTier;
+  billing_interval: BillingInterval | null;
+  status: string;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  is_pro: boolean;
+  billing_available: boolean;
+  entitlements: BillingEntitlements;
+}
+
+export interface BillingPlanOut {
+  interval: BillingInterval;
+  price_usd: number;
+  available: boolean;
+}
+
+export interface BillingPlansOut {
+  currency: string;
+  billing_available: boolean;
+  plans: BillingPlanOut[];
+}
+
+export interface CheckoutOut {
+  checkout_url: string;
+  checkout_id?: string | null;
+  client_secret?: string | null;
+  polar_api_base_url?: string | null;
+}
+
+export interface PortalOut {
+  portal_url: string;
+}
+
 export interface TutorProfileUpdate {
   headline?: string | null;
   bio?: string | null;
   lesson_info?: string | null;
   intro_video_url?: string | null;
+  external_links?: ExternalLinks | null;
   first_lesson_free?: boolean | null;
   hourly_rate?: number | null;
   teaching_mode?: TeachingMode | null;
@@ -711,6 +764,9 @@ export interface TutorOut extends UserOut {
   intro_video_url?: string | null;
   /** Siteye yüklenen (ACTIVE) tanıtım videosu. */
   intro_video?: IntroVideoPublic | null;
+  external_links?: ExternalLinks | null;
+  is_pro?: boolean;
+  has_personal_page?: boolean;
   first_lesson_free?: boolean;
   hourly_rate?: string | null; // Decimal -> string
   teaching_mode?: TeachingMode | null;
@@ -765,6 +821,10 @@ export interface TutorSearchOut {
   educations?: Education[];
   /** Ödeme hesabı (alt üye) onaylı → "Kimliği Doğrulanmış" rozeti. */
   identity_verified?: boolean;
+  /** Polar.sh Pro SaaS aboneliği yetkileri (aktif değilse false / null). */
+  is_pro?: boolean;
+  has_personal_page?: boolean;
+  external_links?: ExternalLinks | null;
 }
 
 export type PayoutStatus = "NONE" | "PENDING" | "ACTIVE" | "REJECTED";

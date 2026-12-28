@@ -5,6 +5,7 @@ import { AxiosError } from "axios";
 import { useSearchParams } from "react-router-dom";
 import { DashboardShell } from "@/components/DashboardShell";
 import { AddressSection } from "@/components/AddressSection";
+import { BillingSection } from "@/components/BillingSection";
 import { PayoutSection } from "@/components/PayoutSection";
 import { LibraryPayoutForm } from "@/components/LibraryPayoutForm";
 import { PersonalizePanel } from "@/components/PersonalizeModal";
@@ -29,7 +30,13 @@ import { toast } from "@/store/toastStore";
 import { alisverisYapabilir } from "@/lib/roles";
 import { Gender, ROLE_IDS } from "@/types";
 
-type CategoryKey = "personal" | "security" | "payments" | "appearance" | "addresses";
+type CategoryKey =
+  | "personal"
+  | "security"
+  | "billing"
+  | "payments"
+  | "appearance"
+  | "addresses";
 
 /**
  * URL slug'ları — sekmeler artık ADRESTE yaşıyor (kullanıcı kararı, 8 Eyl 2026).
@@ -44,6 +51,7 @@ type CategoryKey = "personal" | "security" | "payments" | "appearance" | "addres
 const BOLUM_SLUG: Record<CategoryKey, string> = {
   personal: "kisisel",
   security: "guvenlik",
+  billing: "billing",
   payments: "odeme",
   appearance: "gorunum",
   addresses: "adresler",
@@ -131,6 +139,7 @@ export default function Settings() {
 
   const roleNav = navForRole(user?.role_id);
 
+  const showBilling = user?.role_id === ROLE_IDS.TUTOR;
   const showPayments =
     user?.role_id === ROLE_IDS.TUTOR ||
     user?.role_id === ROLE_IDS.LIBRARY_OPERATOR;
@@ -138,6 +147,9 @@ export default function Settings() {
   const categories: CategoryDef[] = [
     { key: "personal", label: "Kişisel bilgiler", icon: PersonIcon },
     { key: "security", label: "Oturum açma ve güvenlik", icon: ShieldIcon },
+    ...(showBilling
+      ? [{ key: "billing" as const, label: "Billing", icon: WalletIcon }]
+      : []),
     ...(showPayments
       ? [{ key: "payments" as const, label: "Ödeme bilgileri", icon: WalletIcon }]
       : []),
@@ -164,8 +176,10 @@ export default function Settings() {
       setActive("personal", true);
     } else if (active === "payments" && !showPayments) {
       setActive("personal", true);
+    } else if (active === "billing" && !showBilling) {
+      setActive("personal", true);
     }
-  }, [active, user, showPayments]);
+  }, [active, user, showPayments, showBilling]);
 
   return (
     <DashboardShell title="Ayarlar" navItems={roleNav} genislik="orta">
@@ -213,6 +227,7 @@ export default function Settings() {
             <div className="min-w-0">
               {active === "personal" && <PersonalSection />}
               {active === "security" && <SecuritySection />}
+              {active === "billing" && showBilling && <BillingSection />}
               {active === "payments" && showPayments && <PaymentsSection />}
               {active === "appearance" && KISISELLESTIRME_ACIK && (
                 <section>

@@ -50,6 +50,7 @@ FLAG_STORE_PAYMENTS_LIVE = "store_payments_live"
 FLAG_TUTOR_MARKETPLACE_PAYMENTS_LIVE = "tutor_marketplace_payments_live"
 FLAG_LIBRARY_MARKETPLACE_PAYMENTS_LIVE = "library_marketplace_payments_live"
 FLAG_TUTOR_PROMOTION_PAYMENTS_LIVE = "tutor_promotion_payments_live"
+FLAG_TUTOR_BILLING_LIVE = "tutor_billing_live"
 FLAG_DIGITAL_PRODUCTS_LIVE = "digital_products_live"
 FLAG_MINOR_BOOKINGS_LIVE = "minor_bookings_live"
 FLAG_INVOICING_LIVE = "invoicing_live"
@@ -111,6 +112,19 @@ FLAG_SPECS: tuple[FlagSpec, ...] = (
             "işyeri gerektirmez ve eğitmen pazaryeri kolundan bağımsızdır. "
             "Varsayılanı kapalı: hizmet koşulları metni yayımlanmadan ve "
             "sanal POS faaliyet kapsamı teyit edilmeden açılmamalıdır."
+        ),
+        enforced=True,
+    ),
+    FlagSpec(
+        key=FLAG_TUTOR_BILLING_LIVE,
+        default=True,
+        label="Öğretmen Pro SaaS aboneliği (Polar.sh)",
+        description=(
+            "Öğretmenlere yönelik SaaS çalışma alanı aboneliği (kişisel sayfa, "
+            "dış sosyal/iletişim bağlantıları ve Pro rozeti). Polar.sh Merchant "
+            "of Record üzerinden yürür; pazaryeri tahsilatından bağımsızdır. "
+            "Kapalıyken yeni checkout ve portal oturumları 503 döner, gelen "
+            "webhook'lar ise mevcut kayıt bütünlüğü için işlenmeye devam eder."
         ),
         enforced=True,
     ),

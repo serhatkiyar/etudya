@@ -9,6 +9,7 @@ from models.admin_access import (
     AdminRolePermission,
 )
 from models.audit_log import AuditLog
+from models.billing import BillingWebhookEvent, TutorSubscription
 from models.booking import Booking, BookingStatus
 from models.booking_comment import BookingComment
 from models.booking_private_note import BookingPrivateNote
@@ -211,6 +212,7 @@ __all__ = [
     "AdminRoleAssignment",
     "AdminRolePermission",
     "AuditLog",
+    "BillingWebhookEvent",
     "BlockReason",
     "Booking",
     "BookingComment",
@@ -387,6 +389,7 @@ __all__ = [
     "TutorPreApplication",
     "PreApplicationStatus",
     "TutorPromotion",
+    "TutorSubscription",
     "TutorStatus",
     "TutorSubject",
     "TutorSubjectLevel",

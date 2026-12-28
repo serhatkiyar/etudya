@@ -66,6 +66,58 @@ class TeachingMode(str, enum.Enum):
     BOTH = "BOTH"  # Her ikisi
 
 
+_URL_SCHEME_RE = re.compile(r"^https://[^\s/$.?#].[^\s]*$", re.IGNORECASE)
+_WHATSAPP_URL_RE = re.compile(
+    r"^https://(wa\.me|api\.whatsapp\.com)/\S+$", re.IGNORECASE
+)
+_WHATSAPP_PHONE_RE = re.compile(r"^\+?[0-9][0-9\s\-]{6,20}$")
+
+
+class ExternalLinks(BaseModel):
+    """Pro öğretmenlerin profilinde gösterebileceği dış bağlantılar."""
+
+    website: str | None = Field(default=None, max_length=300)
+    instagram: str | None = Field(default=None, max_length=300)
+    youtube: str | None = Field(default=None, max_length=300)
+    linkedin: str | None = Field(default=None, max_length=300)
+    x: str | None = Field(default=None, max_length=300)
+    whatsapp: str | None = Field(default=None, max_length=120)
+
+    @field_validator("website", "instagram", "youtube", "linkedin", "x")
+    @classmethod
+    def _validate_https_url(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        if not v:
+            return None
+        if not _URL_SCHEME_RE.match(v):
+            raise ValueError("External link must be a valid https:// URL")
+        return v
+
+    @field_validator("whatsapp")
+    @classmethod
+    def _validate_whatsapp(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        if not v:
+            return None
+        if _WHATSAPP_URL_RE.match(v):
+            return v
+        if _WHATSAPP_PHONE_RE.match(v):
+            digits = re.sub(r"[^\d]", "", v)
+            if 7 <= len(digits) <= 15:
+                return f"https://wa.me/{digits}"
+        raise ValueError(
+            "WhatsApp must be a valid https://wa.me/... link or phone number"
+        )
+
+    def to_clean_dict(self) -> dict[str, str] | None:
+        cleaned = {k: v for k, v in self.model_dump().items() if v}
+        return cleaned or None
+
+
 class TutorProfileUpdate(BaseModel):
     headline: str | None = Field(default=None, max_length=255)
     bio: str | None = None
@@ -94,6 +146,8 @@ class TutorProfileUpdate(BaseModel):
     gender: Gender | None = None
     # Tanıtım videosu (YouTube/Vimeo). Boş string → temizle (None'a çevrilir).
     intro_video_url: str | None = Field(default=None, max_length=500)
+    # Dış sosyal medya / WhatsApp / web bağlantıları (yalnız aktif Pro abonelik).
+    external_links: ExternalLinks | None = None
     # İlk ders ücretsiz mi (opt-in/opt-out).
     first_lesson_free: bool | None = None
 
@@ -138,6 +192,9 @@ class TutorOut(UserOut):
     intro_video_url: str | None = None
     # Siteye yüklenen (ACTIVE) tanıtım videosu; `intro_video_url` ile aynı anda dolu olmaz.
     intro_video: IntroVideoOut | None = None
+    external_links: ExternalLinks | None = None
+    is_pro: bool = False
+    has_personal_page: bool = False
     first_lesson_free: bool = True
     hourly_rate: Decimal | None = None
     teaching_mode: TeachingMode | None = None
@@ -221,6 +278,10 @@ class TutorSearchOut(BaseModel):
     educations: list[PublicEducationOut] = []
     # Ödeme hesabı (alt üye) onaylı → "Kimliği Doğrulanmış" rozeti.
     identity_verified: bool = False
+    # Polar.sh Pro SaaS aboneliği — yalnız aktif Pro iken True / dolu döner.
+    is_pro: bool = False
+    has_personal_page: bool = False
+    external_links: ExternalLinks | None = None
     #: Kök ilan adresi — site içi bütün eğitmen linkleri buna gider. Eski
     #: `/egitmenler/<slug>` adresi yalnız yönlendirme olarak yaşar.
     url_slug: str | None = None

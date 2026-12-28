@@ -36,6 +36,11 @@ import { JsonLd } from "@/components/JsonLd";
 import { useCanonicalTutorSlug } from "@/hooks/useCanonicalTutorSlug";
 import { recordViewedTutor } from "@/lib/recentlyViewed";
 import { TanitimVideosu, tanitimVideosuVar } from "@/components/egitmen/TanitimVideosu";
+import {
+  ExternalLinksBar,
+  ProBadge,
+  hasAnyExternalLink,
+} from "@/components/tutor/ProEntitlements";
 import { useNavSearch } from "@/hooks/useNavSearch";
 import { useBekleyenNiyet } from "@/hooks/useBekleyenNiyet";
 import { useMobil } from "@/hooks/useMedyaSorgusu";
@@ -259,7 +264,11 @@ export default function TutorProfile({
                   <p className="text-2xl font-bold text-slate-900 ">
                     {tutor.display_name}
                   </p>
+                  {tutor.is_pro && <ProBadge size="xs" />}
                 </div>
+                {tutor.is_pro && hasAnyExternalLink(tutor.external_links) && (
+                  <ExternalLinksBar links={tutor.external_links} compact />
+                )}
 
                 {/* Bilerek ARTIK BUTON DEĞİL (kullanıcı kararı, 21 Eyl 2026):
                     yıldız+puan tüm satırı tıklanabilir/hover'lı göstermek

@@ -531,6 +531,20 @@ class Settings(BaseSettings):
     IYZICO_SECRET_KEY: str | None = None
     IYZICO_BASE_URL: str = "https://sandbox-api.iyzipay.com"
 
+    # ── Polar.sh SaaS abonelik (iyzico/escrow'dan tamamen bağımsız) ──
+    # Geliştirmede anahtarlar boş bırakılabilir: uygulama açılır, yalnızca
+    # billing checkout/portal uçları 503 döner.
+    POLAR_ENV: Literal["sandbox", "production"] = "sandbox"
+    POLAR_ACCESS_TOKEN: str = ""
+    POLAR_WEBHOOK_SECRET: str = ""
+    POLAR_PRODUCT_ID_PRO_MONTHLY: str = ""
+    POLAR_PRODUCT_ID_PRO_YEARLY: str = ""
+    POLAR_PRO_MONTHLY_PRICE_USD: int = 19
+    POLAR_PRO_YEARLY_PRICE_USD: int = 190
+    POLAR_HTTP_TIMEOUT_SECONDS: float = 15.0
+    # Testlerde dış ağa çıkışı kapatır (`conftest.py::setdefault`).
+    POLAR_NETWORK_DISABLED: bool = False
+
     # Escrow iade mutabakatı (reconciler — bkz. services/escrow.py):
     # REFUNDING'de sarkan kayıt, niyet damgasından bu kadar dakika geçmeden ellenmesin
     # (uçuştaki istekle yarışma); deneme sınırı aşılınca yalnız alarm (retry durur).
@@ -636,6 +650,55 @@ class Settings(BaseSettings):
     def GOOGLE_OAUTH_ENABLED(self) -> bool:
         """İkisi de doluysa açık. Yarım yapılandırma = kapalı (fail-closed)."""
         return bool(self.GOOGLE_OAUTH_CLIENT_ID and self.GOOGLE_OAUTH_CLIENT_SECRET)
+
+    @property
+    def POLAR_API_BASE_URL(self) -> str:
+        if self.POLAR_ENV == "production":
+            return "https://api.polar.sh/v1"
+        return "https://sandbox-api.polar.sh/v1"
+
+    @property
+    def POLAR_CONFIGURED(self) -> bool:
+        """Token, webhook sırrı ve en az bir ürün kimliği doluysa açık."""
+        return bool(
+            self.POLAR_ACCESS_TOKEN.strip()
+            and self.POLAR_WEBHOOK_SECRET.strip()
+            and (
+                self.POLAR_PRODUCT_ID_PRO_MONTHLY.strip()
+                or self.POLAR_PRODUCT_ID_PRO_YEARLY.strip()
+            )
+        )
+
+    @model_validator(mode="after")
+    def _guard_polar(self) -> "Settings":
+        """Polar sırları yarım yapılandırılmışsa ortamdan bağımsız reddet.
+
+        Hepsi boşsa geçer (geliştirme/onay öncesi ortamda uygulama sorunsuz
+        açılır, billing uçları 503 döner). Ancak erişim anahtarı varken
+        webhook sırrı eksikse (ya da tersi) sessiz hata yerine açılışta dur.
+        """
+        has_token = bool(self.POLAR_ACCESS_TOKEN.strip())
+        has_secret = bool(self.POLAR_WEBHOOK_SECRET.strip())
+        has_product = bool(
+            self.POLAR_PRODUCT_ID_PRO_MONTHLY.strip()
+            or self.POLAR_PRODUCT_ID_PRO_YEARLY.strip()
+        )
+        if any((has_token, has_secret, has_product)):
+            eksik: list[str] = []
+            if not has_token:
+                eksik.append("POLAR_ACCESS_TOKEN")
+            if not has_secret:
+                eksik.append("POLAR_WEBHOOK_SECRET")
+            if not has_product:
+                eksik.append(
+                    "POLAR_PRODUCT_ID_PRO_MONTHLY veya POLAR_PRODUCT_ID_PRO_YEARLY"
+                )
+            if eksik:
+                raise ValueError(
+                    "Polar.sh yarım yapılandırılmış — eksik değişkenler: "
+                    + ", ".join(eksik)
+                )
+        return self
 
     @property
     def GOOGLE_OAUTH_REDIRECT_URI(self) -> str:
@@ -744,6 +807,11 @@ class Settings(BaseSettings):
                 "GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET yarım "
                 "yapılandırılmış (biri dolu, biri boş) — Google girişi sessizce "
                 "kapalı kalır"
+            )
+        if self.POLAR_CONFIGURED and self.POLAR_ENV != "production":
+            problems.append(
+                "POLAR_ENV='sandbox' — ENVIRONMENT=production iken Polar "
+                "yapılandırılmışsa POLAR_ENV='production' olmalıdır"
             )
 
         if self.PAYMENT_PROVIDER.strip().lower() != "iyzico":

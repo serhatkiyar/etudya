@@ -4,6 +4,7 @@ from api.routers import (
     addresses,
     admin,
     auth,
+    billing,
     blog,
     bookings,
     bookmarks,
@@ -81,6 +82,7 @@ api_router.include_router(admin.router)
 api_router.include_router(notifications.router)
 api_router.include_router(messages.router)
 api_router.include_router(payments.router)
+api_router.include_router(billing.router)
 api_router.include_router(payouts.router)
 api_router.include_router(payout.router)
 api_router.include_router(wallet.router)

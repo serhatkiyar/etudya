@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import { PlainButton } from "@/components/ui/PlainButton";
 import { reklamEtiketleriniBaslat, trackPageview } from "@/lib/analytics";
@@ -26,6 +26,7 @@ import { ROUTES } from "@/lib/routes";
  * örn. eğitmen profilindeki "Ders talep et") üstünde; metin üstte, düğmeler altta.
  */
 export function CerezBandi() {
+  const { pathname } = useLocation();
   const [acik, setAcik] = useState(() => cerezTercihi() === null);
   const [gorunur, setGorunur] = useState(false);
 
@@ -38,7 +39,9 @@ export function CerezBandi() {
     return () => window.clearTimeout(id);
   }, [acik]);
 
-  if (!acik) return null;
+  if (!acik || pathname === ROUTES.pricing || pathname.startsWith("/billing/")) {
+    return null;
+  }
 
   const sec = (t: CerezTercihi) => {
     cerezTercihiKaydet(t);

@@ -32,6 +32,7 @@ from models.tutor_promotion import TutorPromotion
 from schemas.education import PublicEducationOut
 from schemas.tutor import AvailabilityOut, TutorSearchOut, TutorSort
 from services import (
+    billing_service,
     education_service,
     seo_slug_service,
     tutor_promotion_service,
@@ -61,6 +62,8 @@ def _to_search_out(
     avg_response_seconds: int | None = None,
     include_lesson_info: bool = False,
     intro_video=None,
+    is_pro: bool = False,
+    include_external_links: bool = False,
 ) -> TutorSearchOut:
     return TutorSearchOut(
         id=tutor.id,
@@ -100,6 +103,13 @@ def _to_search_out(
             AvailabilityOut.model_validate(a) for a in (availability or [])
         ],
         educations=[PublicEducationOut.model_validate(e) for e in (educations or [])],
+        is_pro=is_pro,
+        has_personal_page=is_pro,
+        external_links=(
+            tutor.external_links
+            if (is_pro and include_external_links and tutor.external_links)
+            else None
+        ),
     )
 
 
@@ -382,6 +392,9 @@ async def search_tutors(
     stmt = stmt.limit(limit).offset(offset)
 
     rows = (await db.execute(stmt)).all()
+    pro_ids = await billing_service.aktif_pro_tutor_ids(
+        db, [row[0].id for row in rows]
+    )
     results: list[TutorSearchOut] = []
     for row in rows:
         tutor = row[0]
@@ -393,6 +406,7 @@ async def search_tutors(
                 confidence,
                 subjects=[link.subject for link in tutor.subject_links],
                 distance_km=float(distance) if distance is not None else None,
+                is_pro=(tutor.id in pro_ids),
             )
         )
     await seo_slug_service.url_slug_doldur(db, results)
@@ -613,6 +627,9 @@ async def featured_tutors(
     ).order_by(func.random()).limit(SLOT_LIMIT)
 
     rows = (await db.execute(stmt)).all()
+    pro_ids = await billing_service.aktif_pro_tutor_ids(
+        db, [row[0].id for row in rows]
+    )
     sonuc = [
         _to_search_out(
             row[0],
@@ -620,6 +637,7 @@ async def featured_tutors(
             confidence,
             subjects=[link.subject for link in row[0].subject_links],
             distance_km=float(row[1]) if geo and row[1] is not None else None,
+            is_pro=(row[0].id in pro_ids),
         )
         for row in rows
     ]
@@ -711,6 +729,7 @@ async def get_tutor_public(db: AsyncSession, tutor_id: int) -> TutorSearchOut:
     intro_video = tutor_video_service.to_public_out(
         await tutor_video_service.get_active(db, tutor.id)
     )
+    is_pro = await billing_service.aktif_pro_mu(db, tutor.id)
     out = _to_search_out(
         tutor,
         prior_mean,
@@ -722,6 +741,8 @@ async def get_tutor_public(db: AsyncSession, tutor_id: int) -> TutorSearchOut:
         avg_response_seconds=avg_response_seconds,
         include_lesson_info=True,
         intro_video=intro_video,
+        is_pro=is_pro,
+        include_external_links=True,
     )
     out.url_slug = await seo_slug_service.ilan_slugu(db, tutor.id)
     return out

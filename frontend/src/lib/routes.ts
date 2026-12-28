@@ -75,6 +75,14 @@ export const PATHS = {
   faq: "/sss",
   contact: "/iletisim",
 
+  // ── Global SaaS Pricing, Billing & English Legal (Polar.sh) ──
+  pricing: "/pricing",
+  billingCheckout: "/billing/checkout",
+  billingSuccess: "/billing/success",
+  termsEn: "/terms",
+  privacyEn: "/privacy",
+  refundEn: "/refund",
+
 
   // ── Kimlik & token akışları ──
   login: "/giris",
@@ -359,6 +367,14 @@ export const ROUTES = {
   // ── Destek ──
   faq: PATHS.faq,
   contact: PATHS.contact,
+
+  // ── Global SaaS Pricing, Billing & English Legal (Polar.sh) ──
+  pricing: PATHS.pricing,
+  billingCheckout: PATHS.billingCheckout,
+  billingSuccess: PATHS.billingSuccess,
+  termsEn: PATHS.termsEn,
+  privacyEn: PATHS.privacyEn,
+  refundEn: PATHS.refundEn,
 
 
   // ── Kimlik & token akışları ──

@@ -30,6 +30,7 @@ import {
   VideoGereksinimleriKutusu,
 } from "@/components/tutor/VideoGereksinimleri";
 import { Modal } from "@/components/ui/Modal";
+import { ProBadge } from "@/components/tutor/ProEntitlements";
 import { useLevelScales, useSubjects } from "@/hooks/useSubjects";
 import type { Ders } from "@/api/subjects";
 import { WEEKDAYS_LONG, hhmmToMin, minToHHMM } from "@/lib/availability";
@@ -378,7 +379,19 @@ function ProfilKarti({ tutor }: { tutor: TutorOut }) {
             {ad.charAt(0).toLocaleUpperCase("tr")}
           </div>
         )}
-        <p className={`min-w-0 truncate ${ETIKET}`}>{ad}</p>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <p className={`min-w-0 truncate ${ETIKET}`}>{ad}</p>
+            {tutor.is_pro && <ProBadge size="xs" />}
+          </div>
+          <Link
+            to={tutor.is_pro ? `${ROUTES.settings}?bolum=billing` : ROUTES.pricing}
+            state={tutor.is_pro ? undefined : { from: ROUTES.tutorListing }}
+            className="mt-0.5 inline-block text-xs font-medium text-slate-500 underline underline-offset-2 hover:text-slate-900"
+          >
+            {tutor.is_pro ? "Manage Pro plan" : "Upgrade to Pro"}
+          </Link>
+        </div>
       </div>
       {/* Herkese açık sayfa yalnız yayındaki profili gösterir
           (`search_service.get_tutor_public`); diğer durumlarda 404 olurdu. */}
@@ -570,7 +583,147 @@ function HakkindaBolumu({ tutor }: { tutor: TutorOut }) {
 
         <KaydetDugmesi tutor={tutor} kaydediliyor={kaydediliyor} />
       </form>
+
+      <DisBaglantilarBolumu tutor={tutor} />
     </BolumKabugu>
+  );
+}
+
+function DisBaglantilarBolumu({ tutor }: { tutor: TutorOut }) {
+  const uid = useId();
+  const { kaydet, kaydediliyor } = useBolumKaydet();
+  const isPro = Boolean(tutor.is_pro);
+  const acik = duzenlenebilir(tutor) && isPro;
+  const [website, setWebsite] = useState(tutor.external_links?.website ?? "");
+  const [whatsapp, setWhatsapp] = useState(tutor.external_links?.whatsapp ?? "");
+  const [instagram, setInstagram] = useState(tutor.external_links?.instagram ?? "");
+  const [youtube, setYoutube] = useState(tutor.external_links?.youtube ?? "");
+  const [linkedin, setLinkedin] = useState(tutor.external_links?.linkedin ?? "");
+  const [xUrl, setXUrl] = useState(tutor.external_links?.x ?? "");
+
+  const kaydetBaglantilar = (e: FormEvent) => {
+    e.preventDefault();
+    kaydet({
+      external_links: {
+        website: website.trim() || null,
+        whatsapp: whatsapp.trim() || null,
+        instagram: instagram.trim() || null,
+        youtube: youtube.trim() || null,
+        linkedin: linkedin.trim() || null,
+        x: xUrl.trim() || null,
+      },
+    });
+  };
+
+  return (
+    <div className="mt-10 border-t border-slate-200 pt-8">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h3 className="text-base font-bold text-slate-900">
+            External Links (Website, WhatsApp & Social)
+          </h3>
+          <ProBadge size="xs" />
+        </div>
+        {!isPro && (
+          <Link
+            to={ROUTES.pricing}
+            state={{ from: ROUTES.tutorListing }}
+            className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800"
+          >
+            Upgrade to Pro
+          </Link>
+        )}
+      </div>
+      <p className={`mt-1.5 ${KUCUK_ACIKLAMA}`}>
+        {isPro
+          ? "These links are shown publicly on your personal educator page."
+          : "Upgrade to Etudya Pro to publish your website, WhatsApp, and social media links on your public profile."}
+      </p>
+
+      <form onSubmit={kaydetBaglantilar} className="mt-5 grid gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor={`${uid}-web`} className={labelCls}>Website</label>
+          <input
+            id={`${uid}-web`}
+            type="url"
+            value={website}
+            disabled={!acik}
+            onChange={(e) => setWebsite(e.target.value)}
+            placeholder="https://yourwebsite.com"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label htmlFor={`${uid}-wa`} className={labelCls}>WhatsApp</label>
+          <input
+            id={`${uid}-wa`}
+            type="text"
+            value={whatsapp}
+            disabled={!acik}
+            onChange={(e) => setWhatsapp(e.target.value)}
+            placeholder="https://wa.me/15551234567 or +15551234567"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label htmlFor={`${uid}-ig`} className={labelCls}>Instagram</label>
+          <input
+            id={`${uid}-ig`}
+            type="url"
+            value={instagram}
+            disabled={!acik}
+            onChange={(e) => setInstagram(e.target.value)}
+            placeholder="https://instagram.com/username"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label htmlFor={`${uid}-yt`} className={labelCls}>YouTube</label>
+          <input
+            id={`${uid}-yt`}
+            type="url"
+            value={youtube}
+            disabled={!acik}
+            onChange={(e) => setYoutube(e.target.value)}
+            placeholder="https://youtube.com/@channel"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label htmlFor={`${uid}-li`} className={labelCls}>LinkedIn</label>
+          <input
+            id={`${uid}-li`}
+            type="url"
+            value={linkedin}
+            disabled={!acik}
+            onChange={(e) => setLinkedin(e.target.value)}
+            placeholder="https://linkedin.com/in/username"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label htmlFor={`${uid}-x`} className={labelCls}>X (Twitter)</label>
+          <input
+            id={`${uid}-x`}
+            type="url"
+            value={xUrl}
+            disabled={!acik}
+            onChange={(e) => setXUrl(e.target.value)}
+            placeholder="https://x.com/username"
+            className={inputCls}
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <button
+            type="submit"
+            disabled={!acik || kaydediliyor}
+            className={DUGME_BIRINCIL}
+          >
+            {kaydediliyor ? "Saving…" : "Save External Links"}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 

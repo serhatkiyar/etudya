@@ -34,6 +34,11 @@ import { ROUTES, ilanYolu, parseTutorId } from "@/lib/routes";
 import type { IlanSayfasiVerisi } from "@/api/seo";
 import { useCanonicalTutorSlug } from "@/hooks/useCanonicalTutorSlug";
 import { TanitimVideosu, tanitimVideosuVar } from "@/components/egitmen/TanitimVideosu";
+import {
+  ExternalLinksBar,
+  ProBadge,
+  hasAnyExternalLink,
+} from "@/components/tutor/ProEntitlements";
 import { TeachingMode } from "@/types";
 
 const MODE_LABEL: Partial<Record<TeachingMode, string>> = {
@@ -257,7 +262,7 @@ export default function PublicTutorProfile({
                     ile ismin sağına asılmıştı ki isim tam merkezde kalsın; o
                     çözüm rozeti akıştan çıkardığı için başlık dengesiz
                     görünüyordu. Basit hizalama daha düzgün duruyor. */}
-                <div className="mt-3 flex items-center justify-center gap-1.5">
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
                   {/* Ad `p`: sayfanın H1'i İLAN BAŞLIĞIDIR (Modül 6 — aranan
                       şey ders, isim değil). Görünüm aynı. Boyut `xl`e çıktı
                       (kullanıcı kararı, 21 Eyl 2026): büyüyen fotoğrafla
@@ -265,8 +270,12 @@ export default function PublicTutorProfile({
                   <p className="text-2xl font-bold text-slate-900 ">
                     {tutor.display_name}
                   </p>
+                  {tutor.is_pro && <ProBadge size="xs" />}
                   {hasVerifiedEducation(tutor.educations) && <DocumentedBadge />}
                 </div>
+                {tutor.is_pro && hasAnyExternalLink(tutor.external_links) && (
+                  <ExternalLinksBar links={tutor.external_links} compact />
+                )}
 
                 {/* Bilerek ARTIK BUTON DEĞİL (kullanıcı kararı, 21 Eyl 2026):
                     yıldız+puan tüm satırı tıklanabilir/hover'lı göstermek

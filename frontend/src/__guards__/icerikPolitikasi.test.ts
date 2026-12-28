@@ -30,9 +30,11 @@ const basliklar = oku("nginx-security-headers.conf");
  *  Analytics, Meta Pixel ve Microsoft Clarity eklendi (kurucu kararı); değişiklik bilinçli olsun
  *  diye özet sabitlenir. 28 Eyl 2026: yerel depo (`localhost:9000`) `media-src`
  *  ve `connect-src`'ye eklendi — yüklenen tanıtım videosu MinIO'dan oynar ve
- *  tarayıcı imzalı PUT ile MinIO'ya yükler (üretimde `https:` zaten kapsıyor). */
+ *  tarayıcı imzalı PUT ile MinIO'ya yükler (üretimde `https:` zaten kapsıyor).
+ *  28 Ara 2026: Polar.sh Embedded Checkout için `frame-src`'ye polar.sh alan
+ *  adları eklendi (`script-src` değişmedi). */
 const ESKI_DIZE_SHA256 =
-  "da5bcd1fe3e1cd29018700430426d5092a58f319b7fce676f66003504c6849c7";
+  "8a4f544b7357018bffa142b2299b51ad336ad0b49c4fad4aa3efcbd26ba3144d";
 
 const VARSAYILAN_SCRIPT_SRC =
   "script-src 'self' https://www.googletagmanager.com https://connect.facebook.net " +
@@ -65,8 +67,12 @@ function kollar(): Record<string, string> {
 const scriptSrc = (dize: string) => dize.match(/script-src [^;]*;/)?.[0] ?? "";
 
 describe("içerik güvenlik politikası · canlı ders kolu", () => {
-  it("map yalnız iki kol taşır: `~^/canli-ders/` ve `default`", () => {
-    expect(Object.keys(kollar()).sort()).toEqual(["default", "~^/canli-ders/"]);
+  it("map yalnız beklenen kolları taşır: `~^/canli-ders/`, `~^/billing/checkout` ve `default`", () => {
+    expect(Object.keys(kollar()).sort()).toEqual([
+      "default",
+      "~^/billing/checkout",
+      "~^/canli-ders/",
+    ]);
   });
 
   it("varsayılan kol sabitlenmiş dizeyle birebir aynı", () => {

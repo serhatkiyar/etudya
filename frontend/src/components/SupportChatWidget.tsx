@@ -89,13 +89,16 @@ export function SupportChatWidget() {
     }
   }, [activeThread.messages, loading, open, view]);
 
-  // Canlı ders odasında, yönetim panelinde ve /etu sayfasında sohbet balonunu gizle.
+  // Canlı ders odasında, yönetim panelinde, /etu sayfasında ve dikkat dağıtmayan
+  // fiyatlandırma / ödeme akışında sohbet balonunu gizle.
   if (
     pathname === "/etu" ||
     pathname.startsWith("/etu/") ||
     pathname.startsWith("/yonetim") ||
     pathname.startsWith("/canli") ||
-    pathname.startsWith("/ders/")
+    pathname.startsWith("/ders/") ||
+    pathname === "/pricing" ||
+    pathname.startsWith("/billing/")
   ) {
     return null;
   }

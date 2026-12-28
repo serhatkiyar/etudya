@@ -21,6 +21,7 @@ from models.tutor import (
 from schemas.tutor import TutorProfileUpdate
 from core.search_text import normalize_tr
 from services import (
+    billing_service,
     notification_service,
     seo_slug_service,
     subject_service,
@@ -56,6 +57,9 @@ async def attach_subjects(db: AsyncSession, tutor: Tutor) -> Tutor:
     tutor.subject_levels = seviyeler
     # Kendi ilan adresi (yayına hiç girmemişse None) — "ilanımı gör" bağlantısı.
     tutor.url_slug = await seo_slug_service.ilan_slugu(db, tutor.id)
+    pro = await billing_service.aktif_pro_mu(db, tutor.id)
+    tutor.is_pro = pro
+    tutor.has_personal_page = pro
     return tutor
 
 
@@ -228,6 +232,28 @@ async def update_profile(
     subject_levels = data.subject_levels if "subject_levels" in payload else None
     payload.pop("subject_levels", None)
     availability = payload.pop("availability", None)
+    has_external_links_key = "external_links" in payload
+    payload.pop("external_links", None)
+    if has_external_links_key:
+        cleaned_links = (
+            data.external_links.to_clean_dict()
+            if data.external_links is not None
+            else None
+        )
+        if cleaned_links is not None:
+            if not await billing_service.aktif_pro_mu(db, tutor.id):
+                raise HTTPException(
+                    status.HTTP_403_FORBIDDEN,
+                    {
+                        "code": "PRO_REQUIRED",
+                        "message": (
+                            "External links require an active Pro subscription. "
+                            "Upgrade to Pro at /pricing to add website, WhatsApp, "
+                            "and social media links."
+                        ),
+                    },
+                )
+        tutor.external_links = cleaned_links
     for field, value in payload.items():
         # Public profil metinleri maskeden geçer. Bu, anti-disintermediation'ın
         # EN BÜYÜK açığıydı: mesajlaşma maskeliyken biyografiye telefon yazan

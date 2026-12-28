@@ -71,6 +71,10 @@ const OrderDetailPage = lazy(() => import("@/pages/store/OrderDetailPage"));
 const SellerProducts = lazy(() => import("@/pages/store/SellerProducts"));
 // Yasal sayfalar — tek chunk, belge prop'la seçilir (içerik lib/legalContent.ts)
 const LegalPage = lazy(() => import("@/pages/LegalPage"));
+const EnglishLegalPage = lazy(() => import("@/pages/EnglishLegalPage"));
+const PricingPage = lazy(() => import("@/pages/PricingPage"));
+const BillingCheckoutPage = lazy(() => import("@/pages/BillingCheckoutPage"));
+const BillingSuccessPage = lazy(() => import("@/pages/BillingSuccessPage"));
 const BlogListPage = lazy(() => import("@/pages/blog/BlogListPage"));
 const BlogPostPage = lazy(() => import("@/pages/blog/BlogPostPage"));
 const FaqPage = lazy(() => import("@/pages/FaqPage"));
@@ -694,6 +698,12 @@ function App() {
           <Route path={PATHS.rankingCriteria} element={<LegalPage doc="ranking-criteria" />} />
           <Route path={PATHS.about} element={<LegalPage doc="about" />} />
 
+          {/* ── Global SaaS Pricing & English Legal (Polar.sh) ── */}
+          <Route path={PATHS.pricing} element={<PricingPage />} />
+          <Route path={PATHS.termsEn} element={<EnglishLegalPage doc="terms" />} />
+          <Route path={PATHS.privacyEn} element={<EnglishLegalPage doc="privacy" />} />
+          <Route path={PATHS.refundEn} element={<EnglishLegalPage doc="refund" />} />
+
           {/* ── Destek (public) ── */}
           <Route path={PATHS.blog} element={<BlogListPage />} />
           <Route path={PATHS.blogPost} element={<BlogPostPage />} />
@@ -808,6 +818,8 @@ function App() {
 
           {/* ── Yalnızca TUTOR ── */}
           <Route element={<ProtectedRoute allowedRoleId={ROLE_IDS.TUTOR} />}>
+            <Route path={PATHS.billingCheckout} element={<BillingCheckoutPage />} />
+            <Route path={PATHS.billingSuccess} element={<BillingSuccessPage />} />
             <Route path={PATHS.tutorListing} element={<TutorSettings />} />
             <Route
               path={PATHS.tutorOnboarding}

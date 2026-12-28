@@ -15,7 +15,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.dialects.postgresql import TSVECTOR
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.schema import Computed
 
@@ -95,6 +95,9 @@ class Tutor(
     lesson_info: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Tanıtım videosu (YouTube/Vimeo URL) — profilde gömülü oynatıcıyla gösterilir.
     intro_video_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Dış sosyal medya / WhatsApp / web bağlantıları (yalnız aktif Pro aboneliği
+    # olan eğitmenler kaydedebilir ve public profilde gösterilir).
+    external_links: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # İlk ders ücretsiz mi? Varsayılan açık; eğitmen kapatabilir. Açıkken öğrenci
     # ilk dersini ücretsiz talep edebilir (price=0, ödeme atlanır).
     first_lesson_free: Mapped[bool] = mapped_column(
