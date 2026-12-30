@@ -1,10 +1,20 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useLocation } from "react-router-dom";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { Link, useLocation } from "react-router-dom";
+import { ROUTES } from "@/lib/routes";
+import { useAuthStore } from "@/store/authStore";
+import { ROLE_IDS } from "@/types";
 
 interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  createdAt?: number;
   escalated?: boolean;
   resolved?: boolean;
   isError?: boolean;
@@ -19,22 +29,63 @@ interface ChatThread {
 }
 
 const SUPPORT_API_BASE = "/support-api";
-const WIDGET_USER_ID = 1;
-const STORAGE_KEY = "etudya_etu_threads_v1";
+const FALLBACK_WIDGET_USER_ID = 1;
+const STORAGE_KEY = "etudya_etu_threads_v2";
+const LEGACY_STORAGE_KEY = "etudya_etu_threads_v1";
 
-const ETU_POSES = {
-  wave: "/etu-assets/etu-wave.png",
-  typing: "/etu-assets/etu-typing.png",
-  sad: "/etu-assets/etu-sad.png",
-  resolved: "/etu-assets/etu-resolved.png",
-} as const;
+// NN/g (5 Qualities of Site-Specific AI Chatbots): AI kimliği ve kapsamı ilk satırda açık.
+const WELCOME_TEXT =
+  "Merhaba, Etudya Yapay Zeka Asistanı **Etu** ile konuşuyorsun. Özel ders, rezervasyon, ödeme ve hesap sorularında yardımcı olabilirim.";
+
+const TUTOR_PROMPTS = [
+  "İlanım ne zaman onaylanır?",
+  "Ödeme ve IBAN süreci nasıl işler?",
+  "Ders saatini nasıl değiştiririm?",
+] as const;
+
+const LESSON_PROMPTS = [
+  "Dersimi nasıl ertelerim?",
+  "İptal ve iade kuralları neler?",
+  "Canlı derse nasıl katılırım?",
+] as const;
+
+const DISCOVERY_PROMPTS = [
+  "Özel ders nasıl alırım?",
+  "İlk ders ücretsiz mi?",
+  "İptal ve iade kuralları neler?",
+] as const;
+
+/** NN/g Prompt Suggestions: genel yerine sayfa ve role özel başlangıç soruları. */
+function getContextualPrompts(
+  pathname: string,
+  roleId?: number
+): readonly string[] {
+  if (
+    roleId === ROLE_IDS.TUTOR ||
+    pathname.startsWith("/profil") ||
+    pathname.startsWith("/takvim") ||
+    pathname.startsWith("/ogrenciler") ||
+    pathname.startsWith("/analizler") ||
+    pathname.startsWith("/ilanimi-one-cikar") ||
+    pathname.startsWith("/ilanini-olustur")
+  ) {
+    return TUTOR_PROMPTS;
+  }
+  if (
+    pathname.startsWith("/ders-talepleri") ||
+    pathname.startsWith("/dersler")
+  ) {
+    return LESSON_PROMPTS;
+  }
+  return DISCOVERY_PROMPTS;
+}
 
 function createWelcomeMessage(): ChatMessage {
   return {
     id: "welcome",
     role: "assistant",
-    content:
-      "Merhaba, ben Etu! Etudya hakkında özel ders, iptal/iade veya kullanım sorularını bana sorabilirsin.",
+    content: WELCOME_TEXT,
+    createdAt: Date.now(),
   };
 }
 
@@ -42,7 +93,7 @@ function createThread(): ChatThread {
   return {
     localId: `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     convId: null,
-    title: "Yeni sohbet",
+    title: "Yeni Sohbet",
     updatedAt: Date.now(),
     messages: [createWelcomeMessage()],
   };
@@ -50,11 +101,21 @@ function createThread(): ChatThread {
 
 function loadThreads(): ChatThread[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw =
+      localStorage.getItem(STORAGE_KEY) ??
+      localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return [createThread()];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
+      return parsed.map((t: ChatThread) => ({
+        ...t,
+        title: t.title === "Yeni sohbet" ? "Yeni Sohbet" : t.title,
+        messages: Array.isArray(t.messages)
+          ? t.messages.map((m) =>
+              m.id === "welcome" ? { ...m, content: WELCOME_TEXT } : m
+            )
+          : [createWelcomeMessage()],
+      }));
     }
   } catch {
     // ignore storage errors
@@ -62,19 +123,91 @@ function loadThreads(): ChatThread[] {
   return [createThread()];
 }
 
+function formatRelativeTime(ts: number, now: number): string {
+  const diffSec = Math.max(0, Math.floor((now - ts) / 1000));
+  if (diffSec < 60) return "Az önce";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins} dk`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} sa`;
+  const days = Math.floor(hours / 24);
+  return `${days} g`;
+}
+
+function summarizeTitle(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= 28) return clean;
+  return `${clean.slice(0, 27).trimEnd()}…`;
+}
+
+/** `**kalın**` parçalarını güvenli JSX olarak çizer (HTML inject etmez). */
+function renderFormattedText(content: string): ReactNode {
+  const parts = content.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-white">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+type PatiMood = "idle" | "hover" | "thinking" | "writing" | "happy";
+
+/** Etudya AI asistanı maskot avatarı (dairesel PNG). */
+function PatiAvatar({
+  mood = "idle",
+  className = "h-8 w-8",
+}: {
+  mood?: PatiMood;
+  className?: string;
+}) {
+  return (
+    <img
+      src={`/pati/${mood}.png`}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      className={`${className} shrink-0 rounded-full object-cover shadow-sm ring-1 ring-white/25`}
+    />
+  );
+}
+
 export function SupportChatWidget() {
   const { pathname } = useLocation();
-  const [open, setOpen] = useState(false);
-  const [view, setView] = useState<"chat" | "list">("chat");
+  const authUser = useAuthStore((s) => s.user);
+  const widgetUserId = authUser?.id ?? FALLBACK_WIDGET_USER_ID;
+  const prompts = getContextualPrompts(pathname, authUser?.role_id);
+
   const [threads, setThreads] = useState<ChatThread[]>(() => loadThreads());
-  const [activeId, setActiveId] = useState<string>(() => loadThreads()[0].localId);
+  const [activeId, setActiveId] = useState<string>(
+    () => loadThreads()[0].localId
+  );
+  const [open, setOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [minimizedUnread, setMinimizedUnread] = useState(false);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [launcherHover, setLauncherHover] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [hiddenTabUnread, setHiddenTabUnread] = useState(false);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const savedTitleRef = useRef<string | null>(null);
 
   const activeThread =
     threads.find((t) => t.localId === activeId) ?? threads[0];
 
+  const hasUserMessages = activeThread.messages.some((m) => m.role === "user");
+
+  // Thread kalıcılığı (rota değişimlerinde korunur — NN/g guideline).
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(threads.slice(0, 15)));
@@ -83,14 +216,81 @@ export function SupportChatWidget() {
     }
   }, [threads]);
 
+  // Göreli zaman etiketlerini (Az önce · 2 dk · 3 sa) 30 saniyede bir tazele.
   useEffect(() => {
-    if (view === "chat") {
+    const id = window.setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Yeni mesaj geldiğinde en alta kaydır.
+  useEffect(() => {
+    if (open) {
       endRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [activeThread.messages, loading, open, view]);
+  }, [activeThread.messages, loading, open]);
+
+  // Dışarı tıklanınca sohbet menüsünü kapat; Escape ile paneli kapat.
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      if (!rootRef.current) return;
+      if (!rootRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (menuOpen) {
+        setMenuOpen(false);
+      } else if (open) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, menuOpen]);
+
+  // NN/g Indicators & Notifications: yalnız sekme arka plandayken (`document.hidden`)
+  // tek, statik `(1) ...` ön eki koy (asla yanıp sönen/dönen başlık yok).
+  useEffect(() => {
+    if (!hiddenTabUnread) {
+      if (savedTitleRef.current !== null) {
+        document.title = savedTitleRef.current;
+        savedTitleRef.current = null;
+      }
+      return;
+    }
+    if (savedTitleRef.current === null) {
+      savedTitleRef.current = document.title;
+    }
+    document.title = `(1) ${savedTitleRef.current}`;
+
+    const clearOnReturn = () => {
+      if (!document.hidden) {
+        setHiddenTabUnread(false);
+      }
+    };
+    document.addEventListener("visibilitychange", clearOnReturn);
+    window.addEventListener("focus", clearOnReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", clearOnReturn);
+      window.removeEventListener("focus", clearOnReturn);
+    };
+  }, [hiddenTabUnread]);
+
+  useEffect(() => {
+    return () => {
+      if (savedTitleRef.current !== null) {
+        document.title = savedTitleRef.current;
+      }
+    };
+  }, []);
 
   // Canlı ders odasında, yönetim panelinde, /etu sayfasında ve dikkat dağıtmayan
-  // fiyatlandırma / ödeme akışında sohbet balonunu gizle.
+  // fiyatlandırma / ödeme akışında sohbet bileşenini gizle.
   if (
     pathname === "/etu" ||
     pathname.startsWith("/etu/") ||
@@ -101,24 +301,6 @@ export function SupportChatWidget() {
     pathname.startsWith("/billing/")
   ) {
     return null;
-  }
-
-  const lastAssistantMsg = [...activeThread.messages]
-    .reverse()
-    .find((m) => m.role === "assistant");
-
-  const headerPose = loading
-    ? ETU_POSES.typing
-    : lastAssistantMsg?.escalated || lastAssistantMsg?.isError
-      ? ETU_POSES.sad
-      : lastAssistantMsg?.resolved
-        ? ETU_POSES.resolved
-        : ETU_POSES.wave;
-
-  function getMessagePose(m: ChatMessage): string {
-    if (m.escalated || m.isError) return ETU_POSES.sad;
-    if (m.resolved) return ETU_POSES.resolved;
-    return ETU_POSES.wave;
   }
 
   function updateThread(
@@ -135,14 +317,31 @@ export function SupportChatWidget() {
     const fresh = createThread();
     setThreads((prev) => [fresh, ...prev]);
     setActiveId(fresh.localId);
-    setView("chat");
+    setMenuOpen(false);
+    setOpen(true);
+    setMinimizedUnread(false);
     setInput("");
+    requestAnimationFrame(() => inputRef.current?.focus());
   }
 
   function handleSelectThread(localId: string) {
     if (loading) return;
     setActiveId(localId);
-    setView("chat");
+    setMenuOpen(false);
+    setOpen(true);
+    setMinimizedUnread(false);
+  }
+
+  function openPanel() {
+    setOpen(true);
+    setMenuOpen(false);
+    setMinimizedUnread(false);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
+  function minimizePanel() {
+    setOpen(false);
+    setMenuOpen(false);
   }
 
   async function ensureConversation(thread: ChatThread): Promise<number> {
@@ -150,7 +349,7 @@ export function SupportChatWidget() {
     const res = await fetch(`${SUPPORT_API_BASE}/conversations/`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ user_id: WIDGET_USER_ID }),
+      body: JSON.stringify({ user_id: widgetUserId }),
     });
     if (!res.ok) {
       throw new Error("Sohbet başlatılamadı.");
@@ -162,27 +361,29 @@ export function SupportChatWidget() {
     return id;
   }
 
-  async function handleSend(e: FormEvent) {
-    e.preventDefault();
-    const text = input.trim();
+  async function sendText(rawText: string) {
+    const text = rawText.trim();
     if (!text || loading) return;
 
     const current = activeThread;
     const targetId = current.localId;
 
     setInput("");
+    setMenuOpen(false);
+    setOpen(true);
+    setMinimizedUnread(false);
+
+    const now = Date.now();
     updateThread(targetId, (t) => ({
       ...t,
       title:
-        t.title === "Yeni sohbet"
-          ? text.length > 42
-            ? `${text.slice(0, 42)}…`
-            : text
+        t.title === "Yeni Sohbet" || t.title === "Yeni sohbet"
+          ? summarizeTitle(text)
           : t.title,
-      updatedAt: Date.now(),
+      updatedAt: now,
       messages: [
         ...t.messages,
-        { id: `u-${Date.now()}`, role: "user", content: text },
+        { id: `u-${now}`, role: "user", content: text, createdAt: now },
       ],
     }));
     setLoading(true);
@@ -204,6 +405,7 @@ export function SupportChatWidget() {
             {
               id: `a-${Date.now()}`,
               role: "assistant",
+              createdAt: Date.now(),
               content:
                 "Çok kısa sürede fazla mesaj gönderdin. Lütfen biraz bekleyip tekrar dene.",
               isError: true,
@@ -218,20 +420,28 @@ export function SupportChatWidget() {
       }
 
       const data = await res.json();
+      const replyTs = Date.now();
       updateThread(targetId, (t) => ({
         ...t,
-        updatedAt: Date.now(),
+        updatedAt: replyTs,
         messages: [
           ...t.messages,
           {
-            id: `a-${Date.now()}`,
+            id: `a-${replyTs}`,
             role: "assistant",
+            createdAt: replyTs,
             content: data.reply || "Şu an yanıt veremiyorum.",
             escalated: data.status === "ESCALATED",
             resolved: data.status === "RESOLVED",
           },
         ],
       }));
+      if (document.hidden) {
+        setHiddenTabUnread(true);
+      }
+      if (!openRef.current) {
+        setMinimizedUnread(true);
+      }
     } catch {
       updateThread(targetId, (t) => ({
         ...t,
@@ -241,8 +451,9 @@ export function SupportChatWidget() {
           {
             id: `e-${Date.now()}`,
             role: "assistant",
+            createdAt: Date.now(),
             content:
-              "Şu an bağlantı kuramadım. Dilersen destek@etudya.com adresinden bize yazabilirsin.",
+              "Şu an bağlantı kuramadım. İstersen doğrudan destek ekibimize yazabilirsin.",
             isError: true,
           },
         ],
@@ -252,291 +463,338 @@ export function SupportChatWidget() {
     }
   }
 
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!input.trim()) {
+      if (!open) openPanel();
+      return;
+    }
+    void sendText(input);
+  }
+
+  const desktopWidth = open ? "md:w-[420px]" : "md:w-auto";
+
+  const placeholderText = hasUserMessages
+    ? "Mesaj..."
+    : "Ne isterseniz sorabilirsiniz...";
+
+  const hasText = input.trim().length > 0;
+
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end">
+    <div
+      ref={rootRef}
+      className={`fixed bottom-[76px] right-3 z-50 flex flex-col items-end transition-[width] duration-300 ease-out md:bottom-5 md:left-auto md:right-5 ${
+        open ? "left-3 w-auto" : "w-auto"
+      } ${desktopWidth}`}
+    >
+      {/* ── 1. AÇIK SOHBET CAM PANELİ (NN/g okunabilir nötr füme cam) ── */}
       {open && (
-        <div
+        <section
           role="dialog"
-          aria-label="Etu - Etudya AI Destek"
-          className="mb-3 flex h-[480px] w-[345px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:w-[375px]"
+          aria-label="Etu - Etudya Yapay Zeka Asistanı"
+          className="etu-glass-panel etu-panel-in relative mb-2.5 flex h-[min(470px,calc(100dvh-200px))] w-full flex-col overflow-hidden rounded-[24px] text-white"
         >
-          <div className="flex items-center justify-between bg-marka px-3.5 py-3 text-marka-fg">
-            <div className="flex items-center gap-2">
-              {view === "chat" ? (
-                <button
-                  type="button"
-                  onClick={() => setView("list")}
-                  disabled={loading}
-                  aria-label="Sohbet geçmişi"
-                  title="Sohbetler"
-                  className="rounded-lg p-1.5 text-white/85 transition hover:bg-white/15 hover:text-white disabled:opacity-40"
-                >
-                  <svg
-                    className="h-4 w-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={2.2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M15.75 19.5 8.25 12l7.5-7.5"
-                    />
-                  </svg>
-                </button>
-              ) : null}
-
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-0.5 shadow-sm">
-                <img
-                  src={view === "list" ? ETU_POSES.wave : headerPose}
-                  alt="Etu"
-                  className="h-full w-full object-contain"
+          {/* Üst çubuk: sol sohbet seçici + sağ küçült oku */}
+          <header className="relative z-10 flex shrink-0 items-center justify-between px-4 pb-2 pt-3.5">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              className="flex min-w-0 items-center gap-2.5 rounded-xl px-1.5 py-1 text-left transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            >
+              <PatiAvatar
+                mood={loading ? "thinking" : "idle"}
+                className="h-8 w-8"
+              />
+              <span className="truncate text-[15px] font-semibold tracking-[-0.01em] text-white">
+                {activeThread.title}
+              </span>
+              <svg
+                className={`h-4 w-4 shrink-0 text-white/85 transition-transform duration-200 ${
+                  menuOpen ? "rotate-180" : ""
+                }`}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2.2}
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="m19.5 8.25-7.5 7.5-7.5-7.5"
                 />
-              </div>
-              <div>
-                <p className="text-sm font-semibold leading-tight">
-                  {view === "list" ? "Sohbetler" : "Etu"}
-                </p>
-                <p className="text-[11px] text-white/85">
-                  {view === "list"
-                    ? "Etudya AI Destek"
-                    : loading
-                      ? "Yanıt yazıyor..."
-                      : "Etudya AI Destek"}
-                </p>
-              </div>
-            </div>
+              </svg>
+            </button>
 
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={handleNewThread}
-                disabled={loading}
-                aria-label="Yeni sohbet"
-                title="Yeni sohbet"
-                className="rounded-lg p-1.5 text-white/85 transition hover:bg-white/15 hover:text-white disabled:opacity-40"
+            <button
+              type="button"
+              onClick={minimizePanel}
+              aria-label="Sohbeti küçült"
+              title="Küçült"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            >
+              <svg
+                className="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2.2}
+                aria-hidden="true"
               >
-                <svg
-                  className="h-4 w-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2.2}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M12 4.5v15m7.5-7.5h-15"
-                  />
-                </svg>
-              </button>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="Destek penceresini kapat"
-                className="rounded-lg p-1.5 text-white/85 transition hover:bg-white/15 hover:text-white"
-              >
-                <svg
-                  className="h-4 w-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2.2}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M6 18 18 6M6 6l12 12"
-                  />
-                </svg>
-              </button>
-            </div>
-          </div>
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="m19.5 8.25-7.5 7.5-7.5-7.5"
+                />
+              </svg>
+            </button>
+          </header>
 
-          {view === "list" ? (
-            <div className="flex flex-1 flex-col overflow-hidden bg-slate-50">
-              <div className="flex-1 divide-y divide-slate-200/80 overflow-y-auto">
+          {/* Yüzen beyaz sohbet geçmişi + insan desteği menüsü (tam opak beyaz) */}
+          {menuOpen && (
+            <div
+              role="menu"
+              aria-label="Sohbet geçmişi"
+              className="etu-panel-in absolute left-3.5 top-14 z-30 w-[264px] max-w-[calc(100%-1.75rem)] overflow-hidden rounded-[18px] bg-white text-slate-900 shadow-[0_14px_38px_rgba(15,23,42,0.34)] ring-1 ring-slate-200"
+            >
+              <div className="max-h-56 divide-y divide-slate-100 overflow-y-auto">
                 {threads.map((t) => {
-                  const lastMsg = t.messages[t.messages.length - 1];
-                  const isActive = t.localId === activeThread.localId;
+                  const isCurrent = t.localId === activeThread.localId;
                   return (
                     <button
                       key={t.localId}
                       type="button"
+                      role="menuitem"
                       onClick={() => handleSelectThread(t.localId)}
-                      className={`flex w-full items-start gap-2.5 px-4 py-3 text-left transition hover:bg-white ${
-                        isActive ? "bg-white" : ""
+                      className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm transition hover:bg-slate-100/80 ${
+                        isCurrent
+                          ? "bg-slate-100/90 font-medium text-slate-900"
+                          : "text-slate-700"
                       }`}
                     >
-                      <img
-                        src={ETU_POSES.wave}
-                        alt="Etu"
-                        className="mt-0.5 h-8 w-8 shrink-0 rounded-full bg-white object-contain p-0.5 shadow-sm ring-1 ring-slate-200/80"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="truncate text-sm font-semibold text-slate-900">
-                            {t.title}
-                          </p>
-                          <span className="shrink-0 text-[11px] text-slate-400">
-                            {new Date(t.updatedAt).toLocaleTimeString("tr-TR", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 truncate text-xs text-slate-500">
-                          {lastMsg?.content}
-                        </p>
-                      </div>
+                      <span className="truncate">{t.title}</span>
+                      <span className="shrink-0 text-xs text-slate-400">
+                        {formatRelativeTime(t.updatedAt, nowTick)}
+                      </span>
                     </button>
                   );
                 })}
               </div>
-              <div className="border-t border-slate-200 bg-white p-3">
+              <div className="divide-y divide-slate-100 border-t border-slate-200/80">
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={handleNewThread}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-marka px-4 py-2.5 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover"
-                >
-                  <span>Yeni sohbet başlat</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50 p-3.5 text-sm">
-                {activeThread.messages.map((m) => (
-                  <div
-                    key={m.id}
-                    className={`flex items-end gap-2 ${m.role === "user" ? "justify-end" : "justify-start"}`}
-                  >
-                    {m.role === "assistant" && (
-                      <img
-                        src={getMessagePose(m)}
-                        alt="Etu"
-                        className="h-7 w-7 shrink-0 rounded-full bg-white object-contain p-0.5 shadow-sm ring-1 ring-slate-200/80"
-                      />
-                    )}
-                    <div
-                      className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 leading-relaxed ${
-                        m.role === "user"
-                          ? "rounded-br-sm bg-marka text-marka-fg"
-                          : "rounded-bl-sm border border-slate-200 bg-white text-slate-800 shadow-sm"
-                      }`}
-                    >
-                      <p className="whitespace-pre-wrap">{m.content}</p>
-                      {m.escalated && (
-                        <span className="mt-1.5 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
-                          Destek talebi oluşturuldu
-                        </span>
-                      )}
-                      {m.resolved && (
-                        <span className="mt-1.5 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
-                          Sorun çözüldü
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                {loading && (
-                  <div className="flex items-end justify-start gap-2">
-                    <img
-                      src={ETU_POSES.typing}
-                      alt="Etu yazıyor"
-                      className="h-8 w-8 shrink-0 animate-pulse rounded-full bg-white object-contain p-0.5 shadow-sm ring-1 ring-slate-200/80"
-                    />
-                    <div className="rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-500 shadow-sm">
-                      Etu yazıyor...
-                    </div>
-                  </div>
-                )}
-                <div ref={endRef} />
-              </div>
-
-              <form
-                onSubmit={handleSend}
-                className="flex items-center gap-2 border-t border-slate-200 bg-white p-2.5"
-              >
-                <input
-                  type="text"
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  placeholder="Etu'ya sor..."
                   disabled={loading}
-                  className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-marka focus:bg-white"
-                />
-                <button
-                  type="submit"
-                  disabled={loading || !input.trim()}
-                  aria-label="Gönder"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-marka text-marka-fg transition hover:bg-marka-hover disabled:opacity-40"
+                  className="flex w-full items-center gap-2.5 px-4 py-3 text-left text-sm font-medium text-slate-900 transition hover:bg-slate-100/80 disabled:opacity-50"
                 >
                   <svg
-                    className="h-4 w-4"
+                    className="h-4 w-4 text-slate-700"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
-                    strokeWidth={2.2}
+                    strokeWidth={2}
+                    aria-hidden="true"
                   >
                     <path
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5"
+                      d="M12 4.5v15m7.5-7.5h-15"
                     />
                   </svg>
+                  <span>Yeni Sohbet</span>
                 </button>
-              </form>
-            </>
+                <Link
+                  to={ROUTES.contact}
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-100/80 hover:text-slate-900"
+                >
+                  <span>Destek ekibine yaz</span>
+                  <span aria-hidden="true">→</span>
+                </Link>
+              </div>
+            </div>
           )}
-        </div>
+
+          {/* Mesaj alanı — üst kenarda yumuşak solma maskesi */}
+          <div className="flex-1 space-y-4 overflow-y-auto px-5 pb-5 pt-3 [mask-image:linear-gradient(to_bottom,transparent_0%,black_18px,black_100%)]">
+            {activeThread.messages.map((m) =>
+              m.role === "user" ? (
+                <div key={m.id} className="flex justify-end">
+                  <div className="etu-glass-user-bubble max-w-[82%] rounded-[18px] px-4 py-2.5 text-[15px] leading-snug text-white">
+                    <p className="whitespace-pre-wrap break-words">
+                      {m.content}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div key={m.id} className="space-y-2.5 pr-3">
+                  <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.55] text-white">
+                    {renderFormattedText(m.content)}
+                  </p>
+                  {m.escalated && (
+                    <span className="inline-flex items-center rounded-full bg-amber-400/25 px-2.5 py-0.5 text-xs font-medium text-amber-100 ring-1 ring-amber-300/35">
+                      Destek talebi oluşturuldu
+                    </span>
+                  )}
+                  {m.resolved && (
+                    <span className="inline-flex items-center rounded-full bg-emerald-400/25 px-2.5 py-0.5 text-xs font-medium text-emerald-100 ring-1 ring-emerald-300/35">
+                      Sorun çözüldü
+                    </span>
+                  )}
+                  {(m.isError || m.escalated) && (
+                    <div>
+                      <Link
+                        to={ROUTES.contact}
+                        onClick={() => setOpen(false)}
+                        className="etu-glass-inline-chip inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white transition"
+                      >
+                        <span>Destek ekibine yaz</span>
+                        <span aria-hidden="true">→</span>
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              )
+            )}
+
+            {/* Boş/Yeni sohbette sayfa+rol bağlamlı tıklanabilir başlangıç soruları (NN/g) */}
+            {!hasUserMessages && !loading && (
+              <div
+                className="flex flex-col items-start gap-2 pt-1"
+                aria-label="Önerilen sorular"
+              >
+                {prompts.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => void sendText(prompt)}
+                    className="etu-glass-inline-chip max-w-full rounded-full px-3.5 py-2 text-left text-sm font-medium text-white transition active:scale-[0.98]"
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Yanıt bekleniyor: sol hizalı cam kapsül içinde yazan maskot + 3 nokta */}
+            {loading && (
+              <div
+                className="flex items-center gap-2"
+                role="status"
+                aria-label="Etu yanıt hazırlıyor"
+              >
+                <PatiAvatar mood="writing" className="h-7 w-7" />
+                <div className="etu-glass-typing inline-flex items-center gap-1.5 rounded-full px-3.5 py-2.5">
+                  <span
+                    className="etu-dot h-1.5 w-1.5 rounded-full bg-white"
+                    style={{ animationDelay: "0ms" }}
+                  />
+                  <span
+                    className="etu-dot h-1.5 w-1.5 rounded-full bg-white"
+                    style={{ animationDelay: "160ms" }}
+                  />
+                  <span
+                    className="etu-dot h-1.5 w-1.5 rounded-full bg-white"
+                    style={{ animationDelay: "320ms" }}
+                  />
+                </div>
+              </div>
+            )}
+            <div ref={endRef} />
+          </div>
+        </section>
       )}
 
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-label={open ? "Destek penceresini kapat" : "Etudya Destek asistanını aç"}
-        className={
-          open
-            ? "flex h-12 w-12 items-center justify-center rounded-full bg-marka text-marka-fg shadow-lg transition hover:bg-marka-hover active:scale-95"
-            : "flex h-12 items-center gap-2 rounded-full bg-marka px-4 text-sm font-semibold text-marka-fg shadow-lg transition hover:bg-marka-hover active:scale-95"
-        }
-      >
-        {open ? (
-          <svg
-            className="h-5 w-5"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2.2}
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M6 18 18 6M6 6l12 12"
+      {/* ── 2. KAPALI YUVARLAK MASKOT BAŞLATICI (masaüstü + mobil) ── */}
+      {!open && (
+        <button
+          type="button"
+          onClick={openPanel}
+          onMouseEnter={() => setLauncherHover(true)}
+          onMouseLeave={() => setLauncherHover(false)}
+          aria-label="Etu yapay zeka asistanını aç"
+          className="relative flex h-12 w-12 items-center justify-center rounded-full shadow-[0_8px_24px_rgba(15,23,42,0.22)] ring-2 ring-white transition duration-200 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marka focus-visible:ring-offset-2 md:h-14 md:w-14"
+        >
+          <PatiAvatar
+            mood={launcherHover ? "hover" : "idle"}
+            className="h-full w-full ring-0"
+          />
+          {minimizedUnread && (
+            <span
+              className="absolute right-0 top-0 h-3 w-3 rounded-full bg-rose-500 ring-2 ring-white"
+              aria-hidden="true"
             />
-          </svg>
-        ) : (
-          <>
+          )}
+        </button>
+      )}
+
+      {/* ── 4B. YÜZEN BEYAZ GİRİŞ KAPSÜLÜ (yalnız panel açıkken) ── */}
+      {open && (
+        <form
+          onSubmit={handleSubmit}
+          className="etu-input-pill flex h-[52px] w-full items-center gap-2 rounded-full pl-5 pr-2 transition focus-within:ring-2 focus-within:ring-slate-900/15"
+        >
+          <input
+            ref={inputRef}
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={placeholderText}
+            aria-label="Etu yapay zeka asistanına sor"
+            disabled={loading}
+            className="min-w-0 flex-1 bg-transparent text-[15px] text-slate-900 placeholder:text-slate-400 focus:outline-none disabled:opacity-60"
+          />
+
+          <button
+            type="submit"
+            disabled={loading}
+            aria-label="Mesajı gönder"
+            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-95 disabled:opacity-40 ${
+              hasText
+                ? "bg-slate-900 text-white hover:bg-slate-800"
+                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+            }`}
+          >
             <svg
-              className="h-5 w-5"
+              className="h-4 w-4"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth={2}
+              strokeWidth={2.2}
+              aria-hidden="true"
             >
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                d="M8.625 12a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H8.25m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H12m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 0 1-2.555-.337A5.972 5.972 0 0 1 5.41 20.97a5.969 5.969 0 0 1-.474-.065 4.48 4.48 0 0 0 .978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25Z"
+                d="M12 19.5v-15m0 0-6.75 6.75M12 4.5l6.75 6.75"
               />
             </svg>
-            <span className="hidden sm:inline">Destek</span>
-          </>
-        )}
-      </button>
+          </button>
+        </form>
+      )}
+
+      {/* Gizlilik satırı */}
+      {open && (
+        <div className="mt-1.5 flex w-full justify-center">
+          <p className="rounded-full bg-white/90 px-3 py-0.5 text-center text-[11px] text-slate-600 shadow-sm ring-1 ring-slate-900/5 backdrop-blur-md">
+            Sohbet ederek{" "}
+            <Link
+              to={ROUTES.privacy}
+              className="underline underline-offset-2 transition hover:text-slate-900"
+            >
+              Gizlilik Politikamızı
+            </Link>{" "}
+            kabul etmiş olursun.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

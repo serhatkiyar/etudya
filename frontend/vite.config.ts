@@ -106,6 +106,12 @@ export default defineConfig({
         ws: true,
         rewrite: (yol) => yol.replace(/^\/gercekzaman/, ""),
       },
+      // Etudya AI Destek Asistanı (support-agent-api): yerelde 8080 portu.
+      "/support-api": {
+        target: "http://localhost:8080",
+        changeOrigin: true,
+        rewrite: (yol) => yol.replace(/^\/support-api/, ""),
+      },
     },
   },
 });
