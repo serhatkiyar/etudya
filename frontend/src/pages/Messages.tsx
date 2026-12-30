@@ -134,7 +134,14 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
 
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const urlKonusmaId = (() => {
+    const raw = searchParams.get("konusma");
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isInteger(n) && n > 0 ? n : null;
+  })();
+
+  const [selectedId, setSelectedId] = useState<number | null>(urlKonusmaId);
   // Seçili sohbetin başlık/arşiv bilgisi. Gözatma listesinde olmayabileceği için
   // (ör. arşiv sekmesindeyken aramadan bir mesaja atlanınca) tıklama anında saklanır.
   const [selectedMeta, setSelectedMeta] = useState<SohbetMeta | null>(null);
@@ -163,8 +170,18 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
     setQuery("");
   };
 
-  const { data: conversations, isLoading } = useConversations(filter === "archived");
-  const { data: searchResults, isLoading: searchLoading } = useMessageSearch(term);
+  const {
+    data: conversations,
+    isLoading,
+    isError: convsError,
+    refetch: refetchConvs,
+  } = useConversations(filter === "archived");
+  const {
+    data: searchResults,
+    isLoading: searchLoading,
+    isError: searchError,
+    refetch: refetchSearch,
+  } = useMessageSearch(term);
   // Okunmamış sayısı: gelen kutusu rozeti "Okunmamış" çipinde, arşivdeki
   // okunmamışlar ise arşiv ikonunda gösterilir (arama sonucuna bağlı değil).
   const { data: unreadCounts } = useMessagesUnreadCount();
@@ -175,12 +192,36 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
     meta: SohbetMeta,
     matchMessageId?: number | null
   ) => {
+    const acikDegildi = selectedId === null;
     setSelectedId(meta.id);
     setSelectedMeta(meta);
     setDraft(null);
     setReplyTarget(null);
     setPendingScrollMessageId(matchMessageId ?? null);
+    if (!embedded) {
+      const next = new URLSearchParams(searchParams);
+      next.set("konusma", String(meta.id));
+      next.delete("to");
+      next.delete("name");
+      next.delete("role");
+      // Mobil geri tuşu listeden sohbete girildiyse tekrar listeye dönsün.
+      setSearchParams(next, { replace: !acikDegildi });
+    }
   };
+
+  // Tarayıcı / telefon geri tuşu `?konusma=` parametresini kaldırdığında listeye dön.
+  useEffect(() => {
+    if (embedded) return;
+    if (searchParams.get("to")) return;
+    if (urlKonusmaId === null && selectedId !== null) {
+      setSelectedId(null);
+      setSelectedMeta(null);
+      setReplyTarget(null);
+      setPendingScrollMessageId(null);
+    } else if (urlKonusmaId !== null && urlKonusmaId !== selectedId) {
+      setSelectedId(urlKonusmaId);
+    }
+  }, [urlKonusmaId, selectedId, embedded, searchParams]);
 
   // Profilden "Mesaj Gönder" ile gelindiğinde (?to=&name=) doğru sohbeti seç
   // veya henüz yoksa taslak oluştur. Çözümleyince parametreyi temizle.
@@ -282,7 +323,12 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
           ? egitmenIlanYolu
           : null; // Öğrenci profili sayfası yok (23 Eyl 2026).
 
-  const { data: messages, isLoading: messagesLoading } = useMessages(selectedId);
+  const {
+    data: messages,
+    isLoading: messagesLoading,
+    isError: messagesError,
+    refetch: refetchMessages,
+  } = useMessages(selectedId);
   const send = useSendMessage();
   // Mesaj gönderimi sunucuda telefon doğrulamasına bağlı (403). Eskiden kapı
   // yalnız gönderimden sonra bir toast'la söyleniyor, doğrulama yolu
@@ -313,6 +359,7 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
   const siteHost = typeof window !== "undefined" ? window.location.hostname : "";
 
   const bottomRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   // En-alta kaydırmanın hangi sohbet/uzunlukta yapıldığını izler; böylece bir
   // arama hedefine atlama "en alta in" ile çakışmaz ve her poll'da zıplamayız.
   const bottomStateRef = useRef<{ conv: number | null; count: number }>({
@@ -341,18 +388,29 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
     setPendingScrollMessageId(null);
   }, [messages, messagesLoading, selectedId, pendingScrollMessageId]);
 
-  // (2) En alta in: sohbet açıldığında veya yeni mesaj eklendiğinde. Atlama
-  // beklerken devre dışı (yukarı kaydırmayı geri almasın).
+  // (2) En alta in: sohbet açıldığında veya kullanıcı zaten alttayken / kendi
+  // mesajını gönderdiğinde. Geçmişi yukarıda okuyan kullanıcı zorla aşağı çekilmez.
   useEffect(() => {
     if (pendingScrollMessageId !== null || !messages) return;
     const prev = bottomStateRef.current;
     const convChanged = selectedId !== prev.conv;
     const grew = selectedId === prev.conv && messages.length > prev.count;
-    if (convChanged || grew) {
+    const sonBenim = messages.length > 0 && messages[messages.length - 1].sender_role === role;
+    const el = messagesContainerRef.current;
+    const altta = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+    if (convChanged || (grew && (sonBenim || altta))) {
       bottomRef.current?.scrollIntoView({ block: "end" });
     }
     bottomStateRef.current = { conv: selectedId, count: messages.length };
-  }, [messages, selectedId, pendingScrollMessageId]);
+  }, [messages, selectedId, pendingScrollMessageId, role]);
+
+  // Çok satırlı mesaj yazarken textarea'yı içeriğe göre büyüt (en fazla 144px).
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+  }, [text]);
 
   // Vurguyu animasyon bitince temizle (aynı mesaja tekrar atlanabilsin).
   useEffect(() => {
@@ -399,6 +457,11 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
     setDraft(null);
     setReplyTarget(null);
     setPendingScrollMessageId(null);
+    if (!embedded && searchParams.has("konusma")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("konusma");
+      setSearchParams(next, { replace: true });
+    }
   };
 
   const engeliKaldir = () => {
@@ -659,6 +722,21 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
             {searching ? (
               searchLoading && !searchResults ? (
                 <ListSkeleton />
+              ) : searchError ? (
+                <div
+                  role="alert"
+                  className="flex h-full flex-col items-center justify-center px-6 text-center"
+                >
+                  <p className={ETIKET}>Arama yapılamadı</p>
+                  <p className={`mt-1 ${ACIKLAMA}`}>Bağlantını kontrol edip tekrar dene.</p>
+                  <button
+                    type="button"
+                    onClick={() => void refetchSearch()}
+                    className="mt-4 min-h-[44px] rounded-lg bg-marka px-4 py-2 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover"
+                  >
+                    Tekrar dene
+                  </button>
+                </div>
               ) : !searchResults ||
                 (searchResults.chats.length === 0 &&
                   searchResults.messages.length === 0) ? (
@@ -725,6 +803,21 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
               )
             ) : isLoading ? (
               <ListSkeleton />
+            ) : convsError ? (
+              <div
+                role="alert"
+                className="flex h-full flex-col items-center justify-center px-6 pb-20 text-center"
+              >
+                <p className={ETIKET}>Sohbetler yüklenemedi</p>
+                <p className={`mt-1 ${ACIKLAMA}`}>Bağlantını kontrol edip tekrar dene.</p>
+                <button
+                  type="button"
+                  onClick={() => void refetchConvs()}
+                  className="mt-4 min-h-[44px] rounded-lg bg-marka px-4 py-2 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover"
+                >
+                  Tekrar dene
+                </button>
+              </div>
             ) : !conversations || conversations.length === 0 ? (
               filter === "archived" ? (
                 <EmptyArchived />
@@ -788,7 +881,7 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
                   type="button"
                   onClick={backToList}
                   aria-label="Listeye dön"
-                  className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 md:hidden"
+                  className="-ml-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 md:hidden"
                 >
                   <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
@@ -799,9 +892,11 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
                     to={counterpartyHref}
                     className="-mx-1.5 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-1.5 py-1 transition hover:bg-slate-100 "
                     title={
-                      role === "CLIENT"
-                        ? "Öğretmenin ilanını görüntüle"
-                        : "Öğrencinin profilini görüntüle"
+                      activeCounterpartyRole === "LIBRARY"
+                        ? "Kütüphane sayfasını görüntüle"
+                        : activeCounterpartyRole === "TUTOR"
+                          ? "Öğretmenin ilanını görüntüle"
+                          : "Profili görüntüle"
                     }
                   >
                     <Avatar name={activeName ?? "?"} avatar_url={activeAvatar} size="md" />
@@ -937,7 +1032,10 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
               )}
 
               {/* Mesajlar */}
-              <div className="flex-1 overflow-y-auto bg-slate-50 px-4 py-5 sm:px-6">
+              <div
+                ref={messagesContainerRef}
+                className="flex-1 overflow-y-auto bg-slate-50 px-4 py-5 sm:px-6"
+              >
                 <div className="mx-auto w-full max-w-4xl space-y-2.5">
                 {selectedId !== null && messagesLoading ? (
                   <div className="space-y-2">
@@ -949,6 +1047,23 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
                         }`}
                       />
                     ))}
+                  </div>
+                ) : selectedId !== null && messagesError ? (
+                  <div
+                    role="alert"
+                    className="flex flex-col items-center justify-center py-12 text-center"
+                  >
+                    <p className={ETIKET}>Mesajlar yüklenemedi</p>
+                    <p className={`mt-1 ${ACIKLAMA}`}>
+                      Bağlantını kontrol edip tekrar dene.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void refetchMessages()}
+                      className="mt-4 min-h-[44px] rounded-lg bg-marka px-4 py-2 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover"
+                    >
+                      Tekrar dene
+                    </button>
                   </div>
                 ) : !messages || messages.length === 0 ? (
                   <div className="flex h-full flex-col items-center justify-center text-center">
@@ -1004,7 +1119,11 @@ export default function Messages({ embedded = false }: { embedded?: boolean }) {
                 {messages && messages.length > 0 && role && (() => {
                   const last = messages[messages.length - 1];
                   if (last.sender_role !== role) return null;
-                  const readAt = browseConv?.counterparty_last_read_at;
+                  const readAt =
+                    browseConv?.counterparty_last_read_at ??
+                    searchResults?.chats.find((c) => c.id === selectedId)
+                      ?.counterparty_last_read_at ??
+                    null;
                   const seen =
                     readAt != null &&
                     new Date(last.created_at).getTime() <= new Date(readAt).getTime();
@@ -1371,7 +1490,7 @@ function MessageRow({
         )}
 
         <div
-          className={`relative mt-1 flex items-center gap-1 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100 ${
+          className={`relative mt-1 flex items-center gap-1 opacity-75 transition focus-within:opacity-100 md:opacity-0 md:group-hover:opacity-100 ${
             mine ? "flex-row-reverse" : ""
           }`}
         >
@@ -1380,7 +1499,7 @@ function MessageRow({
             onClick={onReply}
             title="Yanıtla"
             aria-label="Yanıtla"
-            className="rounded-full p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 "
+            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
           >
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 6 6v3" />
@@ -1391,7 +1510,7 @@ function MessageRow({
             onClick={() => setPickerOpen((o) => !o)}
             title="Tepki ver"
             aria-label="Tepki ver"
-            className="rounded-full p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 "
+            className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
           >
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M15.182 15.182a4.5 4.5 0 0 1-6.364 0M9 9.75h.008v.008H9V9.75Zm6 0h.008v.008H15V9.75ZM21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />

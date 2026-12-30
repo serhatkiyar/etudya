@@ -15,4 +15,8 @@ export interface AdimProps {
   odakla: boolean;
   /** Özet ekranının eksik bir maddeden ilgili adıma atlaması için. */
   gitAdim: (n: number) => void;
+  /** Aktif adımdaki doğrulama veya sunucu hatası — alan içi kırmızı vurgu için. */
+  hata?: string | null;
+  /** Hatanın ait olduğu `data-alan` anahtarı (çok alanlı adımlarda hedefleme için). */
+  hataAlani?: string;
 }

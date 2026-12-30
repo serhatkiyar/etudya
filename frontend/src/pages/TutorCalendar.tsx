@@ -13,6 +13,7 @@ import {
   ACIKLAMA,
   DUGME_BIRINCIL,
   DUGME_IKINCIL,
+  DUGME_SATIR_BIRINCIL,
   DUGME_SATIR_IKINCIL,
   DUGME_SATIR_TEHLIKE,
 } from "@/components/pano/stil";
@@ -158,14 +159,14 @@ function MiniAyTakvimi({ onSecim }: { onSecim: (tarih: Date) => void }) {
         <p className="text-sm font-semibold text-slate-900">
           {ay.toLocaleDateString("tr-TR", { month: "long", year: "numeric" })}
         </p>
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-1">
           <button
             type="button"
             aria-label="Önceki ay"
             onClick={() => setAy((a) => new Date(a.getFullYear(), a.getMonth() - 1, 1))}
-            className="flex h-6 w-6 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-3.5 w-3.5" aria-hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-4 w-4" aria-hidden>
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
           </button>
@@ -173,9 +174,9 @@ function MiniAyTakvimi({ onSecim }: { onSecim: (tarih: Date) => void }) {
             type="button"
             aria-label="Sonraki ay"
             onClick={() => setAy((a) => new Date(a.getFullYear(), a.getMonth() + 1, 1))}
-            className="flex h-6 w-6 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-3.5 w-3.5" aria-hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-4 w-4" aria-hidden>
               <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
             </svg>
           </button>
@@ -195,12 +196,12 @@ function MiniAyTakvimi({ onSecim }: { onSecim: (tarih: Date) => void }) {
               key={i}
               type="button"
               onClick={() => onSecim(gun)}
-              className={`mx-auto flex h-7 w-7 items-center justify-center rounded-full text-sm transition ${
+              className={`mx-auto flex h-9 w-9 items-center justify-center rounded-full text-sm transition ${
                 buGunBugunMu
                   ? "bg-marka font-semibold text-white"
                   : buAy
                     ? "bg-marka/[0.01] font-[380] text-slate-900 hover:bg-marka/20"
-                    : "bg-marka/[0.01] font-light text-slate-900 hover:bg-marka/20"
+                    : "bg-marka/[0.01] font-light text-slate-400 hover:bg-marka/20"
               }`}
             >
               {gun.getDate()}
@@ -220,8 +221,9 @@ export default function TutorCalendar() {
   const aracSatiriRef = useRef<HTMLDivElement>(null);
   const panelIcerikRef = useRef<HTMLDivElement>(null);
 
-  // Sol panel yalnız geniş ekranda kapanır; dar ekranda panel ızgaranın
-  // üstünde durur ve hep açıktır.
+  // Geniş ekranda kullanıcı tercihi, dar ekranda (<1024px) varsayılan kapalı:
+  // böylece mobilde bugünkü dersler katlamanın altında kalmaz, tek dokunuşla
+  // mini ay takvimi ve etiketler açılır.
   const genis = useMedyaSorgusu("(min-width: 1024px)");
   const [panelTercihi, setPanelTercihi] = useState(() => {
     try {
@@ -230,7 +232,9 @@ export default function TutorCalendar() {
       return true;
     }
   });
-  const panelAcik = !genis || panelTercihi;
+  const [mobilPanelAcik, setMobilPanelAcik] = useState(false);
+  const panelAcik = genis ? panelTercihi : mobilPanelAcik;
+  const olusturGenis = !genis || panelAcik;
   const flipOnce = useRef<{ izgara: DOMRect; arac: DOMRect } | null>(null);
 
   const [ilkGorunum] = useState(() => (mobil ? "listWeek" : "timeGridWeek"));
@@ -476,10 +480,25 @@ export default function TutorCalendar() {
 
         {ogrenciParam && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-marka-mid bg-marka-soft/40 px-4 py-3">
-            <p className={ACIKLAMA}>Ders teklif etmek için takvimden bir saat seç.</p>
-            <button type="button" onClick={ogrenciSeciminiBirak} className={DUGME_SATIR_IKINCIL}>
-              Vazgeç
-            </button>
+            <p className={ACIKLAMA}>
+              {mobil
+                ? "Seçili kişi için ders teklifi oluşturabilirsin."
+                : "Ders teklif etmek için takvimden bir saat seç."}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {mobil && (
+                <button
+                  type="button"
+                  onClick={() => setTeklifAraligi(varsayilanDersAraligi())}
+                  className={DUGME_SATIR_BIRINCIL}
+                >
+                  Ders teklifi oluştur
+                </button>
+              )}
+              <button type="button" onClick={ogrenciSeciminiBirak} className={DUGME_SATIR_IKINCIL}>
+                Vazgeç
+              </button>
+            </div>
           </div>
         )}
 
@@ -497,26 +516,25 @@ export default function TutorCalendar() {
             gridTemplateColumns: `${panelAcik ? PANEL_ACIK : PANEL_KAPALI}px 24px minmax(0,1fr)`,
           }}
         >
-          <aside className="mb-6 lg:mb-0">
+          <aside className="mb-4 lg:mb-0">
             <div ref={panelIcerikRef} className="space-y-6">
-            {/* Google Takvim'deki "+ Oluştur" düğmesi (kullanıcı kararı, 22 Eyl
-                2026): eskiden burada 4 ayrı düğme yan yana duruyordu, artık
-                tek düğme + açılır menü. */}
+            {/* Google Takvim'deki "+ Oluştur" düğmesi + mobilde ay/etiket aç-kapa */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
             <div ref={olusturRef} className="relative">
               <button
                 type="button"
                 onClick={() => setOlusturAcik((o) => !o)}
                 aria-expanded={olusturAcik}
-                aria-label={panelAcik ? undefined : "Oluştur"}
+                aria-label={olusturGenis ? undefined : "Oluştur"}
                 className={`-mt-0.5 inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full border border-slate-200 bg-white text-base font-medium text-slate-900 shadow-md transition hover:bg-slate-900/[0.05] active:scale-95 ${
-                  panelAcik ? "h-11 w-auto px-5" : "h-11 w-11"
+                  olusturGenis ? "h-11 w-auto px-5" : "h-11 w-11"
                 }`}
               >
                 <svg viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5" aria-hidden>
                   <rect x="9" y="4" width="1.5" height="12" rx="0.75" />
                   <rect x="4" y="9" width="12" height="1.5" rx="0.75" />
                 </svg>
-                {panelAcik && (
+                {olusturGenis && (
                   <>
                     Oluştur
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} className="h-[18px] w-[18px]" aria-hidden>
@@ -567,6 +585,27 @@ export default function TutorCalendar() {
                   </Link>
                 </div>
               )}
+            </div>
+            {!genis && (
+              <button
+                type="button"
+                aria-expanded={mobilPanelAcik}
+                onClick={() => setMobilPanelAcik((v) => !v)}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                Ay ve etiketler
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  className={`h-4 w-4 transition-transform ${mobilPanelAcik ? "rotate-180" : ""}`}
+                  aria-hidden
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+                </svg>
+              </button>
+            )}
             </div>
             {panelAcik && (
             <>

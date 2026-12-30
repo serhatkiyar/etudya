@@ -62,6 +62,7 @@ const KOK = resolve(
 
 function girisYap(roleId: number) {
   useAuthStore.setState({
+    token: "test-token",
     user: {
       id: 7,
       role_id: roleId,
@@ -284,21 +285,15 @@ describe("panel şeridi · hiçbir yüzey erişilemez kalmadı", () => {
     kabuguCiz(ROLE_IDS.TUTOR);
     fireEvent.click(screen.getByRole("button", { name: "Hesap menüsü" }));
 
-    const panom = screen.getAllByRole("link", { name: /Genel Bakış/ });
-    expect(panom.length, "menüde Panom satırı yok").toBeGreaterThan(0);
-    expect(panom[0].getAttribute("href")).toBe(ROUTES.bookings);
+    const menu = screen.getByRole("menu");
+    const menuLinks = Array.from(menu.querySelectorAll("a[href]"));
+    const panom = menuLinks.find((a) => /Genel Bakış/.test(a.textContent ?? ""));
+    expect(panom, "hesap menüsünde Genel Bakış satırı yok").toBeTruthy();
+    expect(panom!.getAttribute("href")).toBe(ROUTES.bookings);
 
-    /*
-     * HESABIN TEK GİRİŞİ MENÜDEKİ "Hesap ayarları" SATIRIDIR (ikinci tur).
-     *
-     * "Hesabım" sekmesi şeritten kalktı; eğer bu satır da menüden düşerse
-     * eğitmen şifresini, telefonunu, ödeme bilgilerini ve hesap silmeyi
-     * HİÇBİR YERDEN açamaz. Rota ayakta kalır, sayfa çalışır, tip kontrolü
-     * geçer — yalnız yol kapanır. Sessiz kaybın tam tanımı.
-     */
-    const hesapAyarlari = screen.getAllByRole("link", { name: /^Ayarlar$/ });
-    expect(hesapAyarlari.length, "menüde hesap ayarları girişi yok").toBeGreaterThan(0);
-    expect(hesapAyarlari[0].getAttribute("href")).toBe(ROUTES.settings);
+    const hesapAyarlari = menuLinks.find((a) => /^Ayarlar$/.test((a.textContent ?? "").trim()));
+    expect(hesapAyarlari, "hesap menüsünde Ayarlar girişi yok").toBeTruthy();
+    expect(hesapAyarlari!.getAttribute("href")).toBe(ROUTES.settings);
 
     // "Hesabım" eğitmende artık NE şeritte NE menüde.
     expect(

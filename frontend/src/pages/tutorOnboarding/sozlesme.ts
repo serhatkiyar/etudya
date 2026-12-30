@@ -161,7 +161,7 @@ export const ADIMLAR: Adim[] = [
       kelimeSay(d.headline) < BASLIK_EN_AZ_KELIME
         ? {
             alan: "baslik",
-            mesaj: `Başlık en az ${BASLIK_EN_AZ_KELIME} sözcük olmalı; şu an ${kelimeSay(d.headline)}.`,
+            mesaj: `Yayına göndermek için en az ${BASLIK_EN_AZ_KELIME} sözcük gerekir; şu an ${kelimeSay(d.headline)}.`,
           }
         : null,
     yama: (d) => ({ headline: d.headline.trim() }),
@@ -348,6 +348,18 @@ export function adimiSinirla(n: number): number {
   if (!Number.isFinite(n)) return 0;
   return Math.min(Math.max(Math.trunc(n), 0), SON_ADIM);
 }
+
+/**
+ * Yayına gönderme kapısının zorunlu adımları — sunucudaki `submit_for_approval`
+ * engelleriyle hizalıdır (`baslik` adım 1'de ilerlemeyi kesmez ama yayına
+ * göndermek için en az 10 sözcük şarttır).
+ */
+export const ZORUNLU_YAYIN_ANAHTARLARI: ReadonlySet<string> = new Set([
+  "dersler",
+  "baslik",
+  "yer",
+  "ucret",
+]);
 
 /**
  * Yayın kapısının önkoşulları — sunucudaki `submit_for_approval` ile hizalı.

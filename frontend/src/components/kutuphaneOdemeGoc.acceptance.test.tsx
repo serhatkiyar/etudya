@@ -114,7 +114,8 @@ describe("Ö-1 · beş alanın beşi de adlı", () => {
     const { container } = sar();
     await screen.findByLabelText(/^IBAN/);
 
-    expect(formKontrolleri(container).length).toBe(5);
+    // 5 metin/telefon girdisi + PhoneNumberField içindeki `Ülke kodu` seçicisi = 6 kontrol
+    expect(formKontrolleri(container).length).toBe(6);
     expect(adsizKontroller(container).map((a) => a.html)).toEqual([]);
   });
 

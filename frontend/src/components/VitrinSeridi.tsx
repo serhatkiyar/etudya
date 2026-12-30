@@ -6,13 +6,14 @@
  * `/kutuphaneler` sayfasına taşındı; kopyalamak yerine buraya çıkarıldı,
  * `TutorRow` da aynı yerden besleniyor — iki şerit tasarımı ayrışamaz.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { HScroll } from "@/components/HScroll";
 import { LibraryCard } from "@/components/LibraryCard";
 import { TutorCard } from "@/components/TutorCard";
 import { DaireBaglanti } from "@/components/ui/DaireDugme";
+import { PlainButton } from "@/components/ui/PlainButton";
 import { useLibrarySearch } from "@/hooks/useLibraries";
 import { useFeaturedTutors, useTutorSearch } from "@/hooks/useTutorSearch";
 import { egitmenAramaAdresi, kutuphaneAramaAdresi } from "@/lib/aramaUrl";
@@ -159,9 +160,19 @@ function RowSkeleton() {
   );
 }
 
-export function FeaturedTutorRow() {
+export function FeaturedTutorRow({
+  onIds,
+}: {
+  onIds?: (ids: number[]) => void;
+} = {}) {
   const { data } = useFeaturedTutors({});
   const tutors = data ?? [];
+  const idsKey = tutors.map((t) => t.id).join(",");
+
+  useEffect(() => {
+    onIds?.(idsKey ? idsKey.split(",").map(Number) : []);
+  }, [idsKey, onIds]);
+
   if (tutors.length === 0) return null;
 
   return (
@@ -199,37 +210,77 @@ export function FeaturedTutorRow() {
 export function TutorRow({
   heading,
   params,
+  excludeIds = [],
 }: {
   heading: string;
   params: TutorSearchParams;
+  excludeIds?: readonly number[];
 }) {
-  const { data, isLoading } = useTutorSearch(params);
-
-  // Yüklenirken veya boşken başlık/iskelet yanıp sönmesin.
-  if (isLoading || !data || data.length === 0) return null;
+  const { data, isLoading, isError, refetch } = useTutorSearch(params);
 
   const href = egitmenAramaAdresi({
     ders: params.subject ?? [],
     sinav: params.exam ?? "",
   });
 
-  return (
-    <section className={VITRIN_KAP}>
-      <div className={VITRIN_IC}>
-      {isLoading ? (
-        <>
+  if (isLoading) {
+    return (
+      <section className={VITRIN_KAP} aria-busy="true">
+        <div className={VITRIN_IC}>
           <div className="mb-4">
             <RowHeader heading={heading} href={href} />
           </div>
           <RowSkeleton />
-        </>
-      ) : (
+        </div>
+      </section>
+    );
+  }
+
+  if (isError) {
+    return (
+      <section className={VITRIN_KAP}>
+        <div className={VITRIN_IC}>
+          <div
+            role="alert"
+            className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center"
+          >
+            <div>
+              <p className="text-sm font-semibold text-slate-900">
+                Öğretmenler şu an yüklenemedi.
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Bağlantını kontrol edip tekrar deneyebilirsin.
+              </p>
+            </div>
+            <PlainButton
+              onClick={() => void refetch()}
+              className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-marka px-4 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover"
+            >
+              Tekrar dene
+            </PlainButton>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (!data || data.length === 0) return null;
+
+  const dislanan = excludeIds.length > 0 ? new Set(excludeIds) : null;
+  const gorunenler = dislanan
+    ? data.filter((t: TutorSearchOut) => !dislanan.has(t.id))
+    : data;
+  const liste = gorunenler.length > 0 ? gorunenler : data;
+
+  return (
+    <section className={VITRIN_KAP}>
+      <div className={VITRIN_IC}>
         <HScroll
           className={VITRIN_RAY}
           etiket={heading}
           baslik={<RowHeader heading={heading} href={href} />}
         >
-          {data!.map((tutor: TutorSearchOut) => (
+          {liste.map((tutor: TutorSearchOut) => (
             <div key={tutor.id} className={VITRIN_KART}>
               <TutorCard tutor={tutor} />
             </div>
@@ -238,7 +289,7 @@ export function TutorRow({
             <TumunuGorKarti
               href={href}
               etiket={`${heading}, tümünü görüntüle`}
-              gorseller={data!.slice(-3).map((t: TutorSearchOut) => ({
+              gorseller={liste.slice(-3).map((t: TutorSearchOut) => ({
                 anahtar: t.id,
                 src: t.avatar_url ?? null,
                 harf: t.display_name.charAt(0).toLocaleUpperCase("tr"),
@@ -246,8 +297,7 @@ export function TutorRow({
             />
           </div>
         </HScroll>
-      )}
-    </div>
+      </div>
     </section>
   );
 }

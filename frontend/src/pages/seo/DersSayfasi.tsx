@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 
 import type { DersSayfasiVerisi, SeoBaglanti } from "@/api/seo";
+import { DashboardShell } from "@/components/DashboardShell";
 import { JsonLd } from "@/components/JsonLd";
 import { PublicShell } from "@/components/PublicShell";
 import { Seo } from "@/components/Seo";
@@ -12,7 +13,10 @@ import {
   KUCUK_ACIKLAMA,
   SAYFA_BASLIGI,
 } from "@/components/pano/stil";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { formatTRY } from "@/lib/money";
+import { navForRole } from "@/lib/nav";
+import { useAuthStore } from "@/store/authStore";
 
 /**
  * Ders ve ilçe+ders sayfası (Modül 6) — `/matematik-ozel-ders`,
@@ -28,6 +32,8 @@ import { formatTRY } from "@/lib/money";
  * adresine gider (Superprof modeli).
  */
 export function DersSayfasi({ veri }: { veri: DersSayfasiVerisi }) {
+  const token = useAuthStore((s) => s.token);
+  const { data: user } = useCurrentUser();
   const ist = veri.istatistik;
   const olculer: string[] = [`${ist.egitmen_sayisi} öğretmen`];
   if (ist.ortalama_ucret != null) {
@@ -39,8 +45,8 @@ export function DersSayfasi({ veri }: { veri: DersSayfasiVerisi }) {
     olculer.push(`${ist.ortalama_puan.toFixed(1)} puan · ${ist.yorum_sayisi} yorum`);
   }
 
-  return (
-    <PublicShell>
+  const icerik = (
+    <>
       <Seo title={veri.baslik} tamBaslik description={veri.aciklama} canonicalPath={veri.yol}>
         <JsonLd data={veri.json_ld} />
       </Seo>
@@ -130,8 +136,22 @@ export function DersSayfasi({ veri }: { veri: DersSayfasiVerisi }) {
           </section>
         )}
       </div>
-    </PublicShell>
+    </>
   );
+
+  if (token) {
+    return (
+      <DashboardShell
+        title={veri.h1}
+        navItems={navForRole(user?.role_id)}
+        sekmeler={null}
+      >
+        {icerik}
+      </DashboardShell>
+    );
+  }
+
+  return <PublicShell>{icerik}</PublicShell>;
 }
 
 function Baglantilar({ baslik, liste }: { baslik: string; liste: SeoBaglanti[] }) {

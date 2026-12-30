@@ -214,6 +214,9 @@ export const OLCUM_TABANI = [
   // ekler (ham düğme değil, adı zorunlu `aria-label` ile geliyor).
   "src/components/ui/DaireDugme.tsx",
   "src/components/ui/Field.tsx",
+  // Figma Essential Forms & Controls UI Kit + NN/g form bileşenleri (LibraryPayoutForm
+  // üzerinden panel import grafiğine girdi — ölçüme dahil).
+  "src/components/ui/FormFields.tsx",
   "src/components/ui/Modal.tsx",
   "src/components/ui/PlainButton.tsx",
   "src/components/admin/AccessState.tsx",

@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { Icon } from "@/components/AppIcon";
 import { useGirisKapisi } from "@/hooks/useGirisKapisi";
 import { PublicShell } from "@/components/PublicShell";
@@ -17,6 +17,7 @@ import { formatRateSymbol, parseMoney } from "@/lib/money";
 import { ShareButton } from "@/components/ShareButton";
 import { BookmarkButton } from "@/components/BookmarkButton";
 import { MesajDugmesi } from "@/components/egitmen/MesajDugmesi";
+import { OzgecmisBolumu } from "@/components/egitmen/OzgecmisBolumu";
 import { useNavSearch } from "@/hooks/useNavSearch";
 import { useMobil } from "@/hooks/useMedyaSorgusu";
 import { useGeriDonus } from "@/hooks/useGeriDonus";
@@ -59,7 +60,6 @@ export default function PublicTutorProfile({
   const { slug } = useParams();
   const tutorId = verilenId ?? parseTutorId(slug);
   const { girisGerekli } = useGirisKapisi();
-  const navigate = useNavigate();
   const { center, bottom, open: searchOpen, setOpen: setSearchOpen } =
     useNavSearch("egitmenler");
   /* Telefonda ekran BAŞKA bir şeydir (kullanıcı kararı, 10 Eyl 2026) ve seçim
@@ -67,7 +67,7 @@ export default function PublicTutorProfile({
      ve iki "Ders talep et" düğmesi olurdu. Bkz. `EgitmenMobilUst`. */
   const mobil = useMobil();
   const geriDon = useGeriDonus(ROUTES.tutors);
-  const { data: tutor, isLoading, isError, error } = useTutorDetail(tutorId);
+  const { data: tutor, isLoading, isError, error, refetch } = useTutorDetail(tutorId);
   useCanonicalTutorSlug(tutor);
   // "Son görüntülenen ilanlar" için bu eğitmeni kaydet.
   useEffect(() => {
@@ -80,24 +80,36 @@ export default function PublicTutorProfile({
   if (isLoading) return <FullScreenSpinner />;
 
   if (isError || !tutor) {
+    const durum = detayDurumu({ isLoading, data: tutor, error });
+    const bulunamadi = durum === "not_found";
     return (
       <PublicShell>
         {/* noindex YALNIZ kayıt gerçekten yoksa; geçici hatada (5xx/ağ)
             yayındaki ilan dizinden düşmesin. */}
-        {detayDurumu({ isLoading, data: tutor, error }) === "not_found" && (
-          <Seo title="Öğretmen bulunamadı" noindex />
-        )}
+        {bulunamadi && <Seo title="Öğretmen bulunamadı" noindex />}
         <div className="mx-auto max-w-2xl">
           <button
-            onClick={() => navigate(-1)}
-            className="text-sm font-medium text-marka-metin hover:text-marka-metin-hover "
+            type="button"
+            onClick={geriDon}
+            className="inline-flex min-h-[44px] items-center text-sm font-medium text-marka-metin hover:text-marka-metin-hover "
           >
             ← Geri dön
           </button>
-          <div className="mt-6 flex flex-col items-center rounded-2xl border border-dashed border-slate-300 py-16 text-center ">
-            <p className="text-sm text-slate-500 ">
-              Öğretmen bulunamadı.
+          <div className="mt-6 flex flex-col items-center rounded-2xl border border-dashed border-slate-300 px-6 py-16 text-center ">
+            <p className="text-sm text-slate-600 ">
+              {bulunamadi
+                ? "Öğretmen bulunamadı."
+                : "Öğretmen bilgileri şu an yüklenemedi."}
             </p>
+            {!bulunamadi && (
+              <button
+                type="button"
+                onClick={() => void refetch()}
+                className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-marka px-5 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover"
+              >
+                Tekrar dene
+              </button>
+            )}
           </div>
         </div>
       </PublicShell>
@@ -215,10 +227,21 @@ export default function PublicTutorProfile({
             <EgitmenMobilUst
               tutor={tutor}
               ucret={rate !== null ? formatRateSymbol(tutor.hourly_rate) : null}
-              rozet={hasVerifiedEducation(tutor.educations) ? <DocumentedBadge /> : undefined}
+              rozet={
+                hasVerifiedEducation(tutor.educations) ? (
+                  <DocumentedBadge href="#egitim" />
+                ) : undefined
+              }
               ilkDersMetni={tutor.first_lesson_free !== false ? "İlk ders ücretsiz" : null}
               onGeri={geriDon}
               onYorumlar={() => setShowReviews(true)}
+              onMesaj={() =>
+                girisGerekli({
+                  tip: "mesaj",
+                  egitmenId: tutor.id,
+                  egitmenAdi: tutor.display_name,
+                })
+              }
             />
           )}
           {/* ── Sağ: öğretmen bilgi + rezervasyon kartı (dikey, sticky) ── */}
@@ -240,11 +263,17 @@ export default function PublicTutorProfile({
                   iter ve kartı uzatırlardı; kart zaten ekrana sığması için
                   kompaktlanmıştı (7 Eyl, 632 -> 516 px). */}
               <div className="absolute right-4 top-4 z-10 flex flex-col items-center gap-3">
-                {/* Anonim ziyaretçi: mesaj için önce giriş (kullanıcı kararı,
-                    23 Eyl 2026 — ders talep etmeden de yazılabilsin). Giriş
-                    sonrası profil girişli kabukla açılır, düğme oradan sohbete
-                    götürür. */}
-                <MesajDugmesi onClick={() => girisGerekli()} />
+                {/* Anonim ziyaretçi: mesaj niyeti saklanır, giriş sonrası
+                    doğrudan sohbete yönlenir. */}
+                <MesajDugmesi
+                  onClick={() =>
+                    girisGerekli({
+                      tip: "mesaj",
+                      egitmenId: tutor.id,
+                      egitmenAdi: tutor.display_name,
+                    })
+                  }
+                />
                 <BookmarkButton tutorId={tutor.id} size="md" onSolid />
                 <ShareButton size="md" />
               </div>
@@ -271,7 +300,9 @@ export default function PublicTutorProfile({
                     {tutor.display_name}
                   </p>
                   {tutor.is_pro && <ProBadge size="xs" />}
-                  {hasVerifiedEducation(tutor.educations) && <DocumentedBadge />}
+                  {hasVerifiedEducation(tutor.educations) && (
+                    <DocumentedBadge href="#egitim" />
+                  )}
                 </div>
                 {tutor.is_pro && hasAnyExternalLink(tutor.external_links) && (
                   <ExternalLinksBar links={tutor.external_links} compact />
@@ -397,12 +428,10 @@ export default function PublicTutorProfile({
               </section>
             )}
 
-            {/* Headline / İlan Başlığı */}
-            {tutor.headline && (
-              <h1 className="text-3xl font-extrabold leading-tight text-slate-900 ">
-                {tutor.headline}
-              </h1>
-            )}
+            {/* Headline / İlan Başlığı (boşsa erişilebilir tek H1 için ad düşer) */}
+            <h1 className="text-3xl font-extrabold leading-tight text-slate-900 ">
+              {tutor.headline || tutor.display_name}
+            </h1>
 
             {/* Bio */}
             {tutor.bio && (
@@ -438,6 +467,13 @@ export default function PublicTutorProfile({
                   {tutor.lesson_info}
                 </p>
               </section>
+            )}
+
+            {/* Eğitim & e-Devlet doğrulama özeti (DocumentedBadge hedefi #egitim) */}
+            {tutor.educations && tutor.educations.length > 0 && (
+              <div className="border-t border-slate-200 pt-6">
+                <OzgecmisBolumu educations={tutor.educations} />
+              </div>
             )}
 
             {/* Müsait Saatler — Wyzant tarzı haftalık çizelge (7 günün tamamı) */}

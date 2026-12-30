@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Field } from "@/components/ui/Field";
+import { CheckboxField, OutlinedTextarea } from "@/components/ui/FormFields";
 import { Modal } from "@/components/ui/Modal";
 import { PhoneEditor } from "@/components/PhoneEditor";
 import { isSlotConflictError, useCreateBooking } from "@/hooks/useBookings";
@@ -69,6 +69,29 @@ function gunFarki(a: string, b: string): number {
 
 function saatAraligi(startIso: string, endIso: string): string {
   return `${formatIstanbulTime(startIso)}–${formatIstanbulTime(endIso)}`;
+}
+
+function InlineErrorBanner({ message }: { message: string }) {
+  return (
+    <div
+      role="alert"
+      className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-medium text-rose-700"
+    >
+      <svg
+        viewBox="0 0 20 20"
+        fill="currentColor"
+        className="mt-0.5 h-4 w-4 shrink-0 text-rose-500"
+        aria-hidden="true"
+      >
+        <path
+          fillRule="evenodd"
+          d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"
+          clipRule="evenodd"
+        />
+      </svg>
+      <span>{message}</span>
+    </div>
+  );
 }
 
 function Pill({
@@ -206,15 +229,18 @@ export function BookingModal({
   const gunSec = (gun: string) => {
     setSelectedDate(gun);
     setSelectedSlot(null);
+    setHata(null);
   };
   const haftaDegistir = (yeni: number) => {
     setHafta(yeni);
     setSelectedDate("");
     setSelectedSlot(null);
+    setHata(null);
   };
   const sureDegistir = (yeni: number) => {
     setDuration(yeni);
     setSelectedSlot(null);
+    setHata(null);
   };
 
   // Form'dan gelen adresi kaydet/güncelle; başarılı olunca buluşma adresi olarak seç.
@@ -257,6 +283,7 @@ export function BookingModal({
     // Mesajlar'daki kapıyla aynı: basınca doğrulama açılır ve görünür kılınır.
     if (telefonGerekli) {
       setTelefonAcik(true);
+      setHata("Talebi göndermek için önce telefon numaranı doğrula.");
       requestAnimationFrame(() =>
         telefonBlokRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })
       );
@@ -319,15 +346,16 @@ export function BookingModal({
   const totalSteps = mode === TeachingMode.IN_PERSON ? 4 : 3;
 
   const handleNext = () => {
+    setHata(null);
     if (step === 2) {
       if (!selectedSlot) {
-        toast.error("Lütfen tarih ve saat seçin.");
+        setHata("Devam etmek için lütfen bir tarih ve saat seçin.");
         return;
       }
     }
     if (mode === TeachingMode.IN_PERSON && step === 3) {
       if (!bookingLocation.trim() && !locationLat) {
-        toast.error("Lütfen buluşma yeri seçin.");
+        setHata("Devam etmek için lütfen bir buluşma yeri seçin.");
         return;
       }
     }
@@ -365,6 +393,7 @@ export function BookingModal({
     setLocationLng(a.location_lng ?? null);
     setSelectedSavedId(a.id);
     setShowAddressForm(false);
+    setHata(null);
   };
 
   // Yeni adres formunu boş aç.
@@ -372,6 +401,7 @@ export function BookingModal({
     setFormInitial(null);
     setSelectedSavedId(null);
     setShowAddressForm(true);
+    setHata(null);
   };
 
   // Mevcut adresi düzenleme formunda aç.
@@ -441,8 +471,8 @@ export function BookingModal({
           <BasariEkrani booking={basari} tutor={tutor} onClose={onClose} baslikRef={baslikRef} />
         ) : (
         <>
-        {/* Progress Bar — görsel; adım bilgisi ekran okuyucuya metinle verilir. */}
-        <p className="sr-only">
+        {/* Görünür adım göstergesi + ilerleme çubuğu (NN/g Visibility of System Status) */}
+        <p className="mb-2 text-xs font-medium text-slate-500">
           Adım {step} / {totalSteps}: {adimBasligi}
         </p>
         <div className="mb-6 flex gap-2" aria-hidden="true">
@@ -560,9 +590,18 @@ export function BookingModal({
                 <>
                   {/* Süre — değişince seçili saat sıfırlanır */}
                   <div>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400 ">
-                      Süre
-                    </p>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                        Süre
+                      </p>
+                      {slotVerisi?.price?.amount && (
+                        <span className="text-sm font-semibold text-slate-900">
+                          {canRequestFreeLesson && freeLesson
+                            ? "İlk ders ücretsiz"
+                            : formatTRY(slotVerisi.price.amount)}
+                        </span>
+                      )}
+                    </div>
                     <div className="flex flex-wrap gap-2">
                       {DURATIONS.map((d) => (
                         <Pill
@@ -669,6 +708,7 @@ export function BookingModal({
                                         onClick={() => {
                                           setSelectedSlot(sl);
                                           setSlotDoldu(false);
+                                          setHata(null);
                                         }}
                                       >
                                         {saat}
@@ -685,14 +725,16 @@ export function BookingModal({
                     <p className={`mt-3 ${KUCUK_ACIKLAMA}`}>Saatler Türkiye saatiyle.</p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleNext}
-                    disabled={!selectedSlot}
-                    className="mt-6 w-full rounded-xl bg-marka px-4 py-3.5 text-center text-sm font-bold text-marka-fg transition hover:bg-marka-hover disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    Devam Et
-                  </button>
+                  <div className="mt-6 space-y-3">
+                    {hata && <InlineErrorBanner message={hata} />}
+                    <button
+                      type="button"
+                      onClick={handleNext}
+                      className="w-full rounded-xl bg-marka px-4 py-3.5 text-center text-sm font-bold text-marka-fg transition hover:bg-marka-hover"
+                    >
+                      Devam Et
+                    </button>
+                  </div>
                 </>
               )}
             </div>
@@ -758,14 +800,16 @@ export function BookingModal({
                     </svg>
                     Yeni adres ekle
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleNext}
-                    disabled={!bookingLocation.trim() && !locationLat}
-                    className="mt-3 w-full rounded-xl bg-marka px-4 py-3.5 text-center text-sm font-bold text-marka-fg transition hover:bg-marka-hover disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    Devam Et
-                  </button>
+                  <div className="mt-3 space-y-3">
+                    {hata && <InlineErrorBanner message={hata} />}
+                    <button
+                      type="button"
+                      onClick={handleNext}
+                      className="w-full rounded-xl bg-marka px-4 py-3.5 text-center text-sm font-bold text-marka-fg transition hover:bg-marka-hover"
+                    >
+                      Devam Et
+                    </button>
+                  </div>
                 </div>
               ) : (
                 /* ── Hiç kayıtlı adres yok: ekleme daveti ── */
@@ -811,40 +855,31 @@ export function BookingModal({
                 />
               )}
 
-              {/* Ücretsiz ilk ders */}
+              {/* Ücretsiz ilk ders — NN/g: form gönderimine bağlı seçenek onay kutusu kalır */}
               {canRequestFreeLesson && (
-                <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 ">
-                  <input
-                    type="checkbox"
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+                  <CheckboxField
                     checked={freeLesson}
                     onChange={(e) => setFreeLesson(e.target.checked)}
-                    className="mt-0.5 h-5 w-5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 accent-marka"
+                    label={
+                      <span className="font-semibold text-emerald-900">
+                        İlk dersim ücretsiz olsun
+                      </span>
+                    }
+                    description="Bu öğretmenle ilk dersin ücretsiz. İşaretlersen ödeme alınmaz."
                   />
-                  <span className="text-sm">
-                    <span className="font-semibold text-emerald-800 ">
-                      İlk dersim ücretsiz olsun
-                    </span>
-                    <span className="mt-0.5 block text-xs text-emerald-700/80 ">
-                      Bu öğretmenle ilk dersin ücretsiz. İşaretlersen ödeme alınmaz.
-                    </span>
-                  </span>
-                </label>
+                </div>
               )}
 
               {/* Ek Not */}
-              <Field label="Öğretmene Mesaj (Opsiyonel)" labelClassName="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-400 ">
-                {(id) => (
-                    <textarea
-                    id={id}
-                      rows={8}
-                      maxLength={1000}
-                      placeholder="Kendinizi kısaca tanıtın, ders beklentilerinizi veya hedeflerinizi yazın..."
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-marka-mid focus:ring-2 focus:ring-marka/20 "
-                    />
-                )}
-              </Field>
+              <OutlinedTextarea
+                label="Öğretmene Mesaj (İsteğe bağlı)"
+                rows={3}
+                maxLength={1000}
+                placeholder="Kendinizi kısaca tanıtın, ders beklentilerinizi veya hedeflerinizi yazın..."
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
 
               {telefonGerekli && (
                 // Düz metin, kart DEĞİL: pencere içinde kart-içinde-kart olurdu
@@ -879,15 +914,8 @@ export function BookingModal({
                 </div>
               )}
 
-              <form onSubmit={handleBooking}>
-                {hata && (
-                  <p
-                    role="alert"
-                    className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-                  >
-                    {hata}
-                  </p>
-                )}
+              <form onSubmit={handleBooking} className="space-y-4">
+                {hata && <InlineErrorBanner message={hata} />}
                 <button
                   ref={gonderRef}
                   type="submit"
@@ -896,7 +924,7 @@ export function BookingModal({
                     (mode === TeachingMode.IN_PERSON && !bookingLocation.trim() && !locationLat)
                   }
                   aria-describedby={telefonGerekli ? "ders-talebi-telefon" : undefined}
-                  className="mt-6 w-full rounded-xl bg-marka px-4 py-3.5 text-center text-sm font-bold text-marka-fg transition hover:bg-marka-hover disabled:cursor-not-allowed disabled:opacity-60"
+                  className="mt-2 w-full rounded-xl bg-marka px-4 py-3.5 text-center text-sm font-bold text-marka-fg transition hover:bg-marka-hover disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {createBooking.isPending
                     ? "Gönderiliyor…"
@@ -937,15 +965,15 @@ function OzetKarti({
   // ders "takvim randevusu"dur, ücret eğitmene doğrudan ödenir.
   const { data: availability } = usePaymentAvailability();
   const emanetli = canPromiseEscrow(availability, "tutor_marketplace");
-  const iptalSonu = new Date(
-    Date.parse(slot.start_at) - gecIptalSaati * 60 * 60 * 1000
-  ).toISOString();
+  const iptalSonuMs = Date.parse(slot.start_at) - gecIptalSaati * 60 * 60 * 1000;
+  const gecIptalPenceresi = iptalSonuMs <= Date.now();
+  const iptalSonu = new Date(iptalSonuMs).toISOString();
   return (
     <div className={`${KART} space-y-3`}>
       <div>
         <p className={ETIKET}>{formatIstanbulDay(slot.start_at)}</p>
         <p className={ACIKLAMA}>
-          {saatAraligi(slot.start_at, slot.end_at)} · {MOD_ETIKETI[mode] ?? mode}
+          {saatAraligi(slot.start_at, slot.end_at)} (TSİ) · {MOD_ETIKETI[mode] ?? mode}
         </p>
       </div>
       {ucretsiz ? (
@@ -961,9 +989,9 @@ function OzetKarti({
         </>
       )}
       <p className={KUCUK_ACIKLAMA}>
-        Öğretmen kabul etmeden önce istediğin zaman, kabul ettikten sonra{" "}
-        {formatIstanbulDay(iptalSonu)} {formatIstanbulTime(iptalSonu)} tarihine kadar ücretsiz
-        iptal.
+        {gecIptalPenceresi
+          ? `Öğretmen kabul etmeden önce istediğin zaman ücretsiz iptal edebilirsin. Derse ${gecIptalSaati} saatten az kaldığı için kabul sonrası ücretsiz iptal süresi geçmiş olur.`
+          : `Öğretmen kabul etmeden önce istediğin zaman, kabul ettikten sonra ${formatIstanbulDay(iptalSonu)} ${formatIstanbulTime(iptalSonu)} (TSİ) tarihine kadar ücretsiz iptal.`}
       </p>
     </div>
   );
@@ -989,11 +1017,26 @@ function BasariEkrani({
         <h3 ref={baslikRef} tabIndex={-1} className={`${BOLUM_BASLIGI} focus:outline-none`}>
           Ders talebin öğretmene iletildi
         </h3>
-        <p className={`mt-2 ${ACIKLAMA}`}>
-          {formatIstanbulDay(booking.start_at)}, {saatAraligi(booking.start_at, booking.end_at)}
+        <p className={`mt-2 ${ETIKET}`}>
+          {formatIstanbulDay(booking.start_at)}, {saatAraligi(booking.start_at, booking.end_at)} (TSİ)
+        </p>
+        <p className={`mt-1.5 ${ACIKLAMA}`}>
+          {booking.is_free_lesson
+            ? "Öğretmenin onayladığında bildirim alacaksın ve ücretsiz dersin takvimine eklenecek."
+            : "Öğretmenin onayladığında bildirim alacaksın. Onay sonrası ders sayfasından ödemeni tamamlayıp derse katılabilirsin."}
         </p>
       </div>
       <div className="flex flex-col gap-3">
+        <Link to={ROUTES.lesson(booking.id)} className={DUGME_SATIR_BIRINCIL} onClick={onClose}>
+          Ders talebimi gör
+        </Link>
+        <Link
+          to={ROUTES.messageWith(tutor.id, tutor.display_name, "TUTOR")}
+          className={DUGME_SATIR_IKINCIL}
+          onClick={onClose}
+        >
+          Öğretmene mesaj gönder
+        </Link>
         <a
           href={googleTakvimLinki(booking, baslik, detay)}
           target="_blank"
@@ -1009,16 +1052,6 @@ function BasariEkrani({
         >
           Takvim dosyası indir (.ics)
         </button>
-        <Link
-          to={ROUTES.messageWith(tutor.id, tutor.display_name, "TUTOR")}
-          className={DUGME_SATIR_IKINCIL}
-          onClick={onClose}
-        >
-          Öğretmene mesaj gönder
-        </Link>
-        <Link to={ROUTES.lesson(booking.id)} className={DUGME_SATIR_BIRINCIL} onClick={onClose}>
-          Ders talebimi gör
-        </Link>
       </div>
     </div>
   );

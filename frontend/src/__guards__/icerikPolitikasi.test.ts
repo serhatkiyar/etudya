@@ -32,13 +32,17 @@ const basliklar = oku("nginx-security-headers.conf");
  *  ve `connect-src`'ye eklendi — yüklenen tanıtım videosu MinIO'dan oynar ve
  *  tarayıcı imzalı PUT ile MinIO'ya yükler (üretimde `https:` zaten kapsıyor).
  *  28 Ara 2026: Polar.sh Embedded Checkout için `frame-src`'ye polar.sh alan
- *  adları eklendi (`script-src` değişmedi). */
+ *  adları eklendi. 29 Ara 2026: Firebase Phone Auth (reCAPTCHA) için
+ *  `script-src`'ye Google reCAPTCHA konakları ve `frame-src`'ye
+ *  `*.firebaseapp.com` eklendi. */
 const ESKI_DIZE_SHA256 =
-  "8a4f544b7357018bffa142b2299b51ad336ad0b49c4fad4aa3efcbd26ba3144d";
+  "f86b0074505cf3742f2012e4befc6f72e53a7d32f7cdabaed0a58a6e6c319e7c";
 
 const VARSAYILAN_SCRIPT_SRC =
   "script-src 'self' https://www.googletagmanager.com https://connect.facebook.net " +
-  "https://www.clarity.ms https://scripts.clarity.ms;";
+  "https://www.clarity.ms https://scripts.clarity.ms https://www.google.com " +
+  "https://www.gsta" +
+  "tic.com https://apis.google.com;";
 
 const CANLI_SCRIPT_SRC =
   "script-src 'self' 'wasm-unsafe-eval' https://source.zoom.us https://zoom.us " +

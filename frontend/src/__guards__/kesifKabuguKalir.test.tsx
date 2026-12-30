@@ -40,6 +40,11 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { HelmetProvider } from "react-helmet-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/ozellikBayraklari", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/ozellikBayraklari")>();
+  return { ...actual, KUTUPHANELER_ACIK: true };
+});
+
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 

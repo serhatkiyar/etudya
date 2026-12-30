@@ -180,19 +180,73 @@ function LibraryStatusBanner({ libraryId }: { libraryId: number }) {
   };
 
   if (lib.status === "PENDING") {
+    const hazirlikAdimlari = [
+      {
+        label: "Fotoğraflar (kapak ve salon görselleri)",
+        done: Boolean(lib.cover_url) || (lib.images?.length ?? 0) > 0,
+      },
+      {
+        label: "Çalışma saatleri",
+        done: (lib.hours?.length ?? 0) > 0,
+      },
+      {
+        label: "Olanaklar (Wi-Fi, sessiz alan, priz vb.)",
+        done: (lib.amenities?.length ?? 0) > 0,
+      },
+    ];
+
     return (
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 ">
-        <p className="flex items-center gap-2 text-sm font-bold text-amber-800 ">
-          <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
+      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 ">
+        <p className="flex items-center gap-2 text-sm font-bold text-amber-900 ">
+          <svg
+            aria-hidden="true"
+            className="h-4 w-4 shrink-0 text-amber-700"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+          >
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
           </svg>
           Başvurun inceleniyor
         </p>
-        <p className="mt-1 text-sm text-amber-700/90 ">
-          Admin onayından sonra kütüphanen yayına girer ve öğrencilere görünür olur.
-          Bu sırada <Link to={ROUTES.operatorLibrary} className="font-semibold underline">profilini tamamlayabilirsin</Link>{" "}
-          (saatler, görseller, olanaklar, konum): onaylanır onaylanmaz hazır olsun.
+        <p className="mt-1 text-sm text-amber-800/90 ">
+          Onay sürecinde mekan profilini tamamlayabilirsin; onaylanır onaylanmaz öğrencilere eksiksiz görünür olur.
         </p>
+        <ul className="mt-3 space-y-1.5 text-sm text-amber-900">
+          {hazirlikAdimlari.map((adim) => (
+            <li key={adim.label} className="flex items-center gap-2">
+              {adim.done ? (
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                  className="h-4 w-4 shrink-0 text-emerald-600"
+                >
+                  <path
+                    fillRule="evenodd"
+                    d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-4 w-4 shrink-0 rounded-full border border-amber-400 bg-white/80"
+                />
+              )}
+              <span className={adim.done ? "line-through opacity-75" : ""}>
+                {adim.label}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <Link
+          to={ROUTES.operatorLibrary}
+          className="mt-4 inline-flex items-center rounded-xl bg-amber-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-amber-800"
+        >
+          Kütüphane profilini tamamla →
+        </Link>
       </div>
     );
   }

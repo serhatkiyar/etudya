@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { loadStripe, type Stripe } from "@stripe/stripe-js";
+import { loadStripe, type Stripe, type StripeElementsOptions } from "@stripe/stripe-js";
 import {
   Elements,
   PaymentElement,
@@ -9,6 +9,7 @@ import {
 } from "@stripe/react-stripe-js";
 import { Seo } from "@/components/Seo";
 import { ProBadge } from "@/components/tutor/ProEntitlements";
+import { OutlinedInput, OutlinedSelect } from "@/components/ui/FormFields";
 import { useCreateCheckout, useSyncCheckout } from "@/hooks/useBilling";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { ROUTES } from "@/lib/routes";
@@ -96,8 +97,8 @@ function resolveSafeReturnPath(rawFrom: unknown): string {
     !rawFrom.startsWith("//") &&
     !rawFrom.startsWith(ROUTES.pricing) &&
     !rawFrom.startsWith("/billing") &&
-    !rawFrom.startsWith(ROUTES.login) &&
-    !rawFrom.startsWith(ROUTES.register)
+    !rawFrom.startsWith("/giris") &&
+    !rawFrom.startsWith("/kayit")
   ) {
     return rawFrom;
   }
@@ -349,6 +350,76 @@ export default function BillingCheckoutPage() {
   const elementsMode =
     polarCheckout.total_amount > 0 ? ("subscription" as const) : ("setup" as const);
 
+  const baseElementsAppearance: StripeElementsOptions["appearance"] = {
+    theme: "stripe",
+    variables: {
+      colorPrimary: "#0f172a",
+      colorBackground: "#ffffff",
+      colorText: "#0f172a",
+      colorTextSecondary: "#475569",
+      colorTextPlaceholder: "#94a3b8",
+      colorDanger: "#dc2626",
+      fontFamily:
+        'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+      fontSizeBase: "14px",
+      fontWeightNormal: "400",
+      fontWeightMedium: "500",
+      fontWeightBold: "600",
+      borderRadius: "12px",
+      spacingUnit: "4px",
+    },
+    rules: {
+      ".Label": {
+        fontSize: "12px",
+        fontWeight: "500",
+        color: "#475569",
+        marginBottom: "6px",
+      },
+      ".Tab": {
+        border: "1px solid #e2e8f0",
+        boxShadow: "none",
+        padding: "10px 14px",
+      },
+      ".Tab--selected": {
+        border: "1.5px solid #0f172a",
+        boxShadow: "none",
+      },
+      ".TabLabel": {
+        fontSize: "13px",
+        fontWeight: "500",
+      },
+      ".Input": {
+        border: "1px solid #e2e8f0",
+        boxShadow: "none",
+        fontSize: "14px",
+        lineHeight: "20px",
+        padding: "10px 14px",
+      },
+      ".Input:focus": {
+        border: "1px solid #0f172a",
+        boxShadow: "0 0 0 2px rgba(15, 23, 42, 0.08)",
+      },
+    },
+  };
+
+  const elementsOptions: StripeElementsOptions =
+    elementsMode === "subscription"
+      ? {
+          mode: "subscription",
+          amount: polarCheckout.total_amount,
+          currency: polarCheckout.currency.toLowerCase(),
+          paymentMethodCreation: "manual",
+          ...(stripeFonts ? { fonts: stripeFonts } : {}),
+          appearance: baseElementsAppearance,
+        }
+      : {
+          mode: "setup",
+          currency: polarCheckout.currency.toLowerCase(),
+          paymentMethodCreation: "manual",
+          ...(stripeFonts ? { fonts: stripeFonts } : {}),
+          appearance: baseElementsAppearance,
+        };
+
   return (
     <div className="min-h-screen bg-white font-sans text-slate-900">
       <Seo
@@ -363,66 +434,7 @@ export default function BillingCheckoutPage() {
       <Elements
         key={elementsMode}
         stripe={stripePromise}
-        options={{
-          mode: elementsMode,
-          ...(elementsMode === "subscription"
-            ? { amount: polarCheckout.total_amount }
-            : {}),
-          currency: polarCheckout.currency.toLowerCase(),
-          paymentMethodCreation: "manual",
-          ...(stripeFonts ? { fonts: stripeFonts } : {}),
-          appearance: {
-            theme: "stripe",
-            variables: {
-              colorPrimary: "#0f172a",
-              colorBackground: "#ffffff",
-              colorText: "#0f172a",
-              colorTextSecondary: "#475569",
-              colorTextPlaceholder: "#94a3b8",
-              colorDanger: "#dc2626",
-              fontFamily:
-                'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-              fontSizeBase: "14px",
-              fontWeightNormal: "400",
-              fontWeightMedium: "500",
-              fontWeightBold: "600",
-              borderRadius: "12px",
-              spacingUnit: "4px",
-            },
-            rules: {
-              ".Label": {
-                fontSize: "12px",
-                fontWeight: "500",
-                color: "#475569",
-                marginBottom: "6px",
-              },
-              ".Tab": {
-                border: "1px solid #e2e8f0",
-                boxShadow: "none",
-                padding: "10px 14px",
-              },
-              ".Tab--selected": {
-                border: "1.5px solid #0f172a",
-                boxShadow: "none",
-              },
-              ".TabLabel": {
-                fontSize: "13px",
-                fontWeight: "500",
-              },
-              ".Input": {
-                border: "1px solid #e2e8f0",
-                boxShadow: "none",
-                fontSize: "14px",
-                lineHeight: "20px",
-                padding: "10px 14px",
-              },
-              ".Input:focus": {
-                border: "1px solid #0f172a",
-                boxShadow: "0 0 0 2px rgba(15, 23, 42, 0.08)",
-              },
-            },
-          },
-        }}
+        options={elementsOptions}
       >
         <CheckoutWorkspace
           baseUrl={session.polar_api_base_url!}
@@ -708,8 +720,6 @@ function CheckoutWorkspace({
 
   const intervalLabel =
     checkout.product?.recurring_interval === "year" ? "Yearly" : "Monthly";
-  const inputCls =
-    "w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10";
 
   return (
     <main className="mx-auto max-w-5xl px-5 pb-16 pt-2 sm:px-8">
@@ -767,104 +777,76 @@ function CheckoutWorkspace({
             <h2 className="text-sm font-semibold text-slate-900">
               Billing details
             </h2>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-600">
-                  Full name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Jane Doe"
-                  className={inputCls}
-                />
-              </div>
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-600">
-                  Email
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className={inputCls}
-                />
-              </div>
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <OutlinedInput
+                label="Full name"
+                type="text"
+                required
+                autoComplete="name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Jane Doe"
+              />
+              <OutlinedInput
+                label="Email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+              />
             </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-600">
-                Country or region
-              </label>
-              <select
-                value={country}
-                onChange={(e) => handleCountryChange(e.target.value)}
-                className={inputCls}
-              >
-                {COUNTRIES.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <OutlinedSelect
+              label="Country or region"
+              value={country}
+              onChange={(e) => handleCountryChange(e.target.value)}
+            >
+              {COUNTRIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.label}
+                </option>
+              ))}
+            </OutlinedSelect>
 
             {needsFullAddress && (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <label className="mb-1.5 block text-xs font-medium text-slate-600">
-                    Street address
-                  </label>
-                  <input
-                    type="text"
-                    required={addrFields?.line1 === "required"}
-                    value={line1}
-                    onChange={(e) => setLine1(e.target.value)}
-                    placeholder="123 Main St"
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-600">
-                    City
-                  </label>
-                  <input
-                    type="text"
-                    required={addrFields?.city === "required"}
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-600">
-                    State / Province
-                  </label>
-                  <input
-                    type="text"
-                    required={addrFields?.state === "required"}
-                    value={stateCode}
-                    onChange={(e) => setStateCode(e.target.value)}
-                    placeholder="CA"
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-600">
-                    Postal code
-                  </label>
-                  <input
-                    type="text"
-                    required={addrFields?.postal_code === "required"}
-                    value={postalCode}
-                    onChange={(e) => setPostalCode(e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
+              <div className="grid gap-3.5 sm:grid-cols-2">
+                <OutlinedInput
+                  label="Street address"
+                  type="text"
+                  required={addrFields?.line1 === "required"}
+                  autoComplete="street-address"
+                  value={line1}
+                  onChange={(e) => setLine1(e.target.value)}
+                  placeholder="123 Main St"
+                  wrapperClassName="sm:col-span-2"
+                />
+                <OutlinedInput
+                  label="City"
+                  type="text"
+                  required={addrFields?.city === "required"}
+                  autoComplete="address-level2"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                />
+                <OutlinedInput
+                  label="State / Province"
+                  type="text"
+                  required={addrFields?.state === "required"}
+                  autoComplete="address-level1"
+                  value={stateCode}
+                  onChange={(e) => setStateCode(e.target.value)}
+                  placeholder="CA"
+                />
+                <OutlinedInput
+                  label="Postal code"
+                  type="text"
+                  required={addrFields?.postal_code === "required"}
+                  autoComplete="postal-code"
+                  value={postalCode}
+                  onChange={(e) => setPostalCode(e.target.value)}
+                />
               </div>
             )}
           </section>

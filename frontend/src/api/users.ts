@@ -28,19 +28,38 @@ export async function changePassword(payload: PasswordChange): Promise<Token> {
   return data;
 }
 
-export type OtpKanali = "whatsapp" | "sms";
+export type OtpKanali = "whatsapp" | "sms" | "firebase_sms";
+
+export interface FirebaseWebConfig {
+  api_key: string;
+  auth_domain: string;
+  project_id: string;
+  app_id?: string | null;
+}
+
+export interface PhoneConfigOut {
+  whatsapp_enabled: boolean;
+  sms_provider: string;
+  firebase: FirebaseWebConfig | null;
+}
+
+export async function getPhoneConfig(): Promise<PhoneConfigOut> {
+  const { data } = await apiClient.get<PhoneConfigOut>("/auth/phone/config");
+  return data;
+}
 
 // Telefon doğrulama: numara kaydet + OTP iste. Sunucu WhatsApp ayarlıysa önce
 // WhatsApp'tan, olmazsa SMS'le gönderir; `channel: "sms"` doğrudan SMS ister.
-// Maskeli numara ve kodun fiilen gittiği kanal döner.
+// SMS_PROVIDER=firebase iken `channel: "firebase_sms"` ve E.164 numara döner.
 export async function requestPhoneOtp(
   phone: string,
-  channel?: OtpKanali
-): Promise<{ phone_masked: string; channel: OtpKanali }> {
-  const { data } = await apiClient.post<{ phone_masked: string; channel: OtpKanali }>(
-    "/auth/me/phone",
-    channel ? { phone, channel } : { phone }
-  );
+  channel?: "whatsapp" | "sms"
+): Promise<{ phone_masked: string; channel: OtpKanali; phone_e164?: string | null }> {
+  const { data } = await apiClient.post<{
+    phone_masked: string;
+    channel: OtpKanali;
+    phone_e164?: string | null;
+  }>("/auth/me/phone", channel ? { phone, channel } : { phone });
   return data;
 }
 
@@ -49,6 +68,15 @@ export async function verifyPhoneOtp(code: string): Promise<UserOut> {
   const { data } = await apiClient.post<UserOut>("/auth/me/phone/verify", {
     code,
   });
+  return data;
+}
+
+// Firebase Phone Auth ID Token doğrulaması → güncel kullanıcı (phone_verified=true) döner.
+export async function verifyPhoneFirebase(idToken: string): Promise<UserOut> {
+  const { data } = await apiClient.post<UserOut>(
+    "/auth/me/phone/verify-firebase",
+    { id_token: idToken }
+  );
   return data;
 }
 

@@ -1,15 +1,22 @@
 import { FormEvent, useState } from "react";
-import { Field } from "@/components/ui/Field";
+import { OutlinedInput, PhoneNumberField } from "@/components/ui/FormFields";
 import { useMyPayout, useSubmitPayout } from "@/hooks/usePayout";
+import { IYZICO_ACIK } from "@/lib/ozellikBayraklari";
 import { getErrorMessage } from "@/lib/errors";
 import { toast } from "@/store/toastStore";
 import type { PayoutStatus } from "@/types";
 
-const inputCls =
-  "w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-marka-mid focus:ring-2 focus:ring-marka/20 ";
-const labelCls = "mb-1.5 block text-xs font-medium text-slate-500 ";
 const sectionLabelCls =
   "text-xs font-semibold uppercase tracking-wide text-slate-400 ";
+
+function buildPhonePayload(dial: string, national: string): string | null {
+  const digits = national.replace(/\D/g, "");
+  if (!digits) return null;
+  if (dial === "+90" && digits.startsWith("0")) {
+    return `${dial}${digits.slice(1)}`;
+  }
+  return `${dial}${digits}`;
+}
 
 const STATUS_META: Record<PayoutStatus, { label: string; cls: string }> = {
   NONE: {
@@ -31,7 +38,7 @@ const STATUS_META: Record<PayoutStatus, { label: string; cls: string }> = {
 };
 
 export function PayoutSection() {
-  const { data: payout, isLoading } = useMyPayout();
+  const { data: payout, isLoading, isError, refetch } = useMyPayout();
   const submit = useSubmitPayout();
 
   const status: PayoutStatus = payout?.payout_status ?? "NONE";
@@ -43,7 +50,8 @@ export function PayoutSection() {
 
   const [iban, setIban] = useState("");
   const [tckn, setTckn] = useState("");
-  const [gsm, setGsm] = useState("");
+  const [gsmDial, setGsmDial] = useState("+90");
+  const [gsmNational, setGsmNational] = useState("");
   const [consent, setConsent] = useState(false);
 
   const handleSubmit = (e: FormEvent) => {
@@ -62,7 +70,11 @@ export function PayoutSection() {
       return;
     }
     submit.mutate(
-      { iban: ibanClean, tckn: tckn.trim(), gsm: gsm.trim() || null },
+      {
+        iban: ibanClean,
+        tckn: tckn.trim(),
+        gsm: buildPhonePayload(gsmDial, gsmNational),
+      },
       {
         onSuccess: () => {
           toast.success("Ödeme bilgilerin alındı.");
@@ -87,12 +99,35 @@ export function PayoutSection() {
       </div>
 
       <p className="mt-2 text-xs leading-relaxed text-slate-500 ">
-        Ders ücretlerin <strong>iyzico üzerinden doğrudan IBAN'ına</strong> yatar; platformda
-        para tutulmaz. Kimlik doğrulamasını iyzico yapar.
+        {IYZICO_ACIK ? (
+          <>
+            Ders ücretlerin <strong>iyzico üzerinden doğrudan IBAN'ına</strong> yatar;
+            platformda para tutulmaz. Kimlik doğrulamasını iyzico yapar.
+          </>
+        ) : (
+          <>
+            Ders hakedişlerin doğrulama sonrası <strong>kayıtlı IBAN'ına banka havalesiyle</strong>{" "}
+            aktarılır. IBAN ve kimlik bilgilerin yalnız ödeme işlemleri için güvenle saklanır.
+          </>
+        )}
       </p>
 
       {isLoading ? (
         <div className="mt-4 h-12 animate-pulse rounded-xl bg-slate-100 " />
+      ) : isError ? (
+        <div
+          role="alert"
+          className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-center"
+        >
+          <p className="text-sm text-slate-600">Ödeme bilgilerin yüklenemedi.</p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="mt-3 min-h-[44px] rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
+          >
+            Tekrar dene
+          </button>
+        </div>
       ) : (
         <div className="mt-4">
           {/* Özet (ACTIVE / PENDING) */}
@@ -126,47 +161,30 @@ export function PayoutSection() {
           {/* Form */}
           {showForm && (
             <form onSubmit={handleSubmit} className="space-y-3">
-              <Field label="IBAN" labelClassName={labelCls}>
-                {(id) => (
-                    <input
-                    id={id}
-                      value={iban}
-                      onChange={(e) => setIban(e.target.value)}
-                      className={`${inputCls} font-mono`}
-                      placeholder="TR00 0000 0000 0000 0000 0000 00"
-                      autoComplete="off"
-                    />
-                )}
-              </Field>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="T.C. Kimlik No" labelClassName={labelCls}>
-                  {(id) => (
-                      <input
-                    id={id}
-                        value={tckn}
-                        onChange={(e) => setTckn(e.target.value.replace(/\D/g, ""))}
-                        maxLength={11}
-                        inputMode="numeric"
-                        className={inputCls}
-                        placeholder="11 haneli"
-                        autoComplete="off"
-                      />
-                  )}
-                </Field>
-                <Field label="Telefon (opsiyonel)" labelClassName={labelCls}>
-                  {(id) => (
-                      <input
-                    id={id}
-                        value={gsm}
-                        onChange={(e) => setGsm(e.target.value)}
-                        maxLength={20}
-                        className={inputCls}
-                        placeholder="5xx xxx xx xx"
-                        autoComplete="off"
-                      />
-                  )}
-                </Field>
-              </div>
+              <OutlinedInput
+                label="IBAN"
+                value={iban}
+                onChange={(e) => setIban(e.target.value)}
+                className="font-mono"
+                placeholder="TR00 0000 0000 0000 0000 0000 00"
+                autoComplete="off"
+              />
+              <OutlinedInput
+                label="T.C. Kimlik No"
+                value={tckn}
+                onChange={(e) => setTckn(e.target.value.replace(/\D/g, ""))}
+                maxLength={11}
+                inputMode="numeric"
+                placeholder="11 haneli"
+                autoComplete="off"
+              />
+              <PhoneNumberField
+                label="Telefon (opsiyonel)"
+                dialCode={gsmDial}
+                onDialCodeChange={setGsmDial}
+                nationalNumber={gsmNational}
+                onNationalNumberChange={setGsmNational}
+              />
 
               <label className="flex items-start gap-2 text-xs leading-relaxed text-slate-500 ">
                 <input
@@ -176,9 +194,18 @@ export function PayoutSection() {
                   className="mt-0.5 h-4 w-4 rounded border-slate-300 text-marka-metin focus:ring-marka-focus accent-marka"
                 />
                 <span>
-                  IBAN ve TCKN bilgimin, ödeme aracılığı ve kimlik doğrulama amacıyla
-                  <strong> iyzico</strong>'ya aktarılmasını onaylıyorum. TCKN'm platformda
-                  saklanmaz; yalnız son 4 hanesi tutulur.
+                  {IYZICO_ACIK ? (
+                    <>
+                      IBAN ve TCKN bilgimin, ödeme aracılığı ve kimlik doğrulama amacıyla
+                      <strong> iyzico</strong>'ya aktarılmasını onaylıyorum. TCKN'm platformda
+                      saklanmaz; yalnız son 4 hanesi tutulur.
+                    </>
+                  ) : (
+                    <>
+                      IBAN ve TCKN bilgimin, ders hakedişlerimin banka havalesiyle aktarılması ve
+                      kimlik doğrulama amacıyla işlenmesini onaylıyorum.
+                    </>
+                  )}
                 </span>
               </label>
 

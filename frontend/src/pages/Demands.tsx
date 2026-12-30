@@ -1,6 +1,10 @@
 import { FormEvent, useState } from "react";
 import { SAYFA_BASLIGI } from "@/lib/tipografi";
-import { Field } from "@/components/ui/Field";
+import {
+  OutlinedInput,
+  OutlinedSelect,
+  OutlinedTextarea,
+} from "@/components/ui/FormFields";
 import { Link, useNavigate } from "react-router-dom";
 import { DashboardShell } from "@/components/DashboardShell";
 import { FullScreenSpinner } from "@/components/Spinner";
@@ -26,10 +30,6 @@ import { ADSIZ_UYE } from "@/lib/roles";
 // Ders listesi artık koda gömülü DEĞİL, katalogdan gelir. Talep formu
 // öğrenci yüzeyidir: vitrin kapsamı (arkasında eğitmen olan dersler).
 const subjectLabel = (q: string) => q;
-
-const inputCls =
-  "w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-marka-mid focus:ring-2 focus:ring-marka/20 ";
-const labelCls = "mb-1.5 block text-xs font-medium text-slate-500 ";
 
 function budgetText(d: DemandOut): string | null {
   const min = d.budget_min != null ? formatTRY(d.budget_min) : null;
@@ -97,15 +97,35 @@ function DemandForm() {
   const [level, setLevel] = useState("");
   const [budgetMin, setBudgetMin] = useState("");
   const [budgetMax, setBudgetMax] = useState("");
+  const [errors, setErrors] = useState<{
+    subject?: string;
+    title?: string;
+    budgetMax?: string;
+  }>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!subject) return toast.error("Bir alan seç.");
-    if (title.trim().length < 3) return toast.error("Başlık en az 3 karakter olmalı.");
+    setSubmitError(null);
+    const nextErrors: {
+      subject?: string;
+      title?: string;
+      budgetMax?: string;
+    } = {};
+    if (!subject) nextErrors.subject = "Bir alan seç.";
+    if (title.trim().length < 3) {
+      nextErrors.title = "Başlık en az 3 karakter olmalı.";
+    }
     const min = budgetMin ? Number(budgetMin) : null;
     const max = budgetMax ? Number(budgetMax) : null;
-    if (min != null && max != null && max < min)
-      return toast.error("Üst bütçe, alt bütçeden küçük olamaz.");
+    if (min != null && max != null && max < min) {
+      nextErrors.budgetMax = "Üst bütçe, alt bütçeden küçük olamaz.";
+    }
+    if (nextErrors.subject || nextErrors.title || nextErrors.budgetMax) {
+      setErrors(nextErrors);
+      return;
+    }
+    setErrors({});
     create.mutate(
       {
         subject,
@@ -124,8 +144,14 @@ function DemandForm() {
           setLevel("");
           setBudgetMin("");
           setBudgetMax("");
+          setErrors({});
+          setSubmitError(null);
         },
-        onError: (err) => toast.error(getErrorMessage(err, "Talep oluşturulamadı.")),
+        onError: (err) => {
+          const msg = getErrorMessage(err, "Talep oluşturulamadı.");
+          setSubmitError(msg);
+          toast.error(msg);
+        },
       }
     );
   };
@@ -133,88 +159,82 @@ function DemandForm() {
   return (
     <form
       onSubmit={submit}
+      noValidate
       className="space-y-4 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-100 "
     >
       <p className="text-sm font-bold text-slate-900 ">Yeni talep aç</p>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label="Alan" labelClassName={labelCls}>
-          {(id) => (
-              <select
-                    id={id}
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                className={inputCls}
-              >
-                <option value="">Alan seç…</option>
-                {(katalog ?? []).map((d) => (
-                  <option key={d.id} value={d.name}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-          )}
-        </Field>
-        <Field label="Seviye (opsiyonel)" labelClassName={labelCls}>
-          {(id) => (
-              <input
-                    id={id}
-                value={level}
-                onChange={(e) => setLevel(e.target.value)}
-                className={inputCls}
-                placeholder="ör. 11. sınıf, TYT"
-              />
-          )}
-        </Field>
+        <OutlinedSelect
+          label="Alan"
+          required
+          value={subject}
+          onChange={(e) => {
+            setSubject(e.target.value);
+            if (errors.subject) setErrors((prev) => ({ ...prev, subject: undefined }));
+          }}
+          error={errors.subject}
+          helper="Destek almak istediğin dersi seç."
+        >
+          <option value="">Alan seç…</option>
+          {(katalog ?? []).map((d) => (
+            <option key={d.id} value={d.name}>
+              {d.name}
+            </option>
+          ))}
+        </OutlinedSelect>
+        <OutlinedInput
+          label="Seviye"
+          value={level}
+          onChange={(e) => setLevel(e.target.value)}
+          helper="Opsiyonel — ör. 11. sınıf, TYT"
+        />
       </div>
-      <Field label="Başlık" labelClassName={labelCls}>
-        {(id) => (
-            <input
-                    id={id}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className={inputCls}
-              placeholder="ör. TYT Matematik için haftada 2 ders arıyorum"
-            />
-        )}
-      </Field>
-      <Field label="Açıklama (opsiyonel)" labelClassName={labelCls}>
-        {(id) => (
-            <textarea
-                    id={id}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={3}
-              className={inputCls}
-              placeholder="Hedefin, mevcut durumun, tercih ettiğin gün/saatler…"
-            />
-        )}
-      </Field>
-      <div className="grid grid-cols-2 gap-4">
-        <Field label="Bütçe alt (TL/saat)" labelClassName={labelCls}>
-          {(id) => (
-              <input
-                    id={id}
-                value={budgetMin}
-                onChange={(e) => setBudgetMin(e.target.value.replace(/[^\d]/g, ""))}
-                inputMode="numeric"
-                className={inputCls}
-                placeholder="ör. 200"
-              />
-          )}
-        </Field>
-        <Field label="Bütçe üst (TL/saat)" labelClassName={labelCls}>
-          {(id) => (
-              <input
-                    id={id}
-                value={budgetMax}
-                onChange={(e) => setBudgetMax(e.target.value.replace(/[^\d]/g, ""))}
-                inputMode="numeric"
-                className={inputCls}
-                placeholder="ör. 400"
-              />
-          )}
-        </Field>
+      <OutlinedInput
+        label="Başlık"
+        required
+        value={title}
+        onChange={(e) => {
+          setTitle(e.target.value);
+          if (errors.title) setErrors((prev) => ({ ...prev, title: undefined }));
+        }}
+        error={errors.title}
+        helper="Ne aradığını kısaca özetle — ör. TYT Matematik için haftada 2 ders arıyorum."
+      />
+      <OutlinedTextarea
+        label="Açıklama"
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+        rows={3}
+        helper="Opsiyonel — hedefin, mevcut durumun ve tercih ettiğin gün/saatleri yazabilirsin."
+      />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <OutlinedInput
+          label="Bütçe alt (TL/saat)"
+          value={budgetMin}
+          onChange={(e) => {
+            setBudgetMin(e.target.value.replace(/[^\d]/g, ""));
+            if (errors.budgetMax) setErrors((prev) => ({ ...prev, budgetMax: undefined }));
+          }}
+          inputMode="numeric"
+          helper="Opsiyonel — ör. 200"
+        />
+        <OutlinedInput
+          label="Bütçe üst (TL/saat)"
+          value={budgetMax}
+          onChange={(e) => {
+            setBudgetMax(e.target.value.replace(/[^\d]/g, ""));
+            if (errors.budgetMax) setErrors((prev) => ({ ...prev, budgetMax: undefined }));
+          }}
+          inputMode="numeric"
+          error={errors.budgetMax}
+          helper="Opsiyonel — ör. 400"
+        />
       </div>
+      {submitError && (
+        <p role="alert" className="text-xs font-medium text-rose-600">
+          {submitError}
+        </p>
+      )}
       <div className="flex justify-end">
         <button
           type="submit"
@@ -412,12 +432,17 @@ function TutorDemands() {
 function BrowseDemandCard({ demand }: { demand: DemandOut }) {
   const [composing, setComposing] = useState(false);
   const [body, setBody] = useState("");
+  const [bodyError, setBodyError] = useState<string | undefined>(undefined);
   const respond = useRespondDemand();
   const navigate = useNavigate();
   const budget = budgetText(demand);
 
   const send = () => {
-    if (body.trim().length < 2) return toast.error("Kısa bir mesaj yaz.");
+    if (body.trim().length < 2) {
+      setBodyError("En az 2 karakterlik kısa bir mesaj yaz.");
+      return;
+    }
+    setBodyError(undefined);
     respond.mutate(
       { demandId: demand.id, body: body.trim() },
       {
@@ -425,7 +450,11 @@ function BrowseDemandCard({ demand }: { demand: DemandOut }) {
           toast.success("Yanıtın gönderildi, sohbet açıldı.");
           navigate(ROUTES.messageWith(res.client_id, res.client_name));
         },
-        onError: (e) => toast.error(getErrorMessage(e, "Yanıt gönderilemedi.")),
+        onError: (e) => {
+          const msg = getErrorMessage(e, "Yanıt gönderilemedi.");
+          setBodyError(msg);
+          toast.error(msg);
+        },
       }
     );
   };
@@ -465,23 +494,33 @@ function BrowseDemandCard({ demand }: { demand: DemandOut }) {
             Sohbete git →
           </Link>
         ) : composing ? (
-          <div className="space-y-2">
-            <textarea
+          <div className="space-y-3">
+            <OutlinedTextarea
+              label="Yanıt mesajın"
+              required
               value={body}
-              onChange={(e) => setBody(e.target.value)}
+              onChange={(e) => {
+                setBody(e.target.value);
+                if (bodyError) setBodyError(undefined);
+              }}
               rows={3}
               autoFocus
-              className={inputCls}
-              placeholder="Kısaca kendini tanıt ve nasıl yardımcı olabileceğini yaz…"
+              error={bodyError}
+              helper="Kısaca kendini tanıt ve nasıl yardımcı olabileceğini yaz."
             />
             <div className="flex justify-end gap-2">
               <button
-                onClick={() => setComposing(false)}
+                type="button"
+                onClick={() => {
+                  setComposing(false);
+                  setBodyError(undefined);
+                }}
                 className="rounded-lg px-4 py-2 text-sm font-medium text-slate-500 transition hover:bg-slate-100 "
               >
                 Vazgeç
               </button>
               <button
+                type="button"
                 onClick={send}
                 disabled={respond.isPending}
                 className="rounded-lg bg-marka px-5 py-2 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover disabled:opacity-50"
@@ -492,6 +531,7 @@ function BrowseDemandCard({ demand }: { demand: DemandOut }) {
           </div>
         ) : (
           <button
+            type="button"
             onClick={() => setComposing(true)}
             className="rounded-lg bg-marka px-4 py-2 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover"
           >

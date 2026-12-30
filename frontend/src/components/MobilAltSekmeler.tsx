@@ -1,4 +1,4 @@
-import { Link, NavLink } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import { Icon, type IconName } from "@/components/AppIcon";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -58,10 +58,12 @@ type Sekme = {
   to: string;
   label: string;
   icon: IconName;
-  /** `NavLink` yalnız kendi `to`suna bakar; kök sekme tam eşleşme ister. */
+  /** Kök sekme yalnız tam eşleşme ile aktif sayılır (`altYollar` hariç). */
   end?: boolean;
   /** Okunmamış mesaj rozeti taşıyan sekme. */
   rozet?: boolean;
+  /** Bu sekmeyi aktif sayan alt rotalar (tam eşleşme veya `<alt>/` öneki). */
+  altYollar?: readonly string[];
 };
 
 const KESFET: Sekme = {
@@ -70,12 +72,20 @@ const KESFET: Sekme = {
   label: "Keşfet",
   icon: "search",
   end: true,
+  altYollar: [ROUTES.tutors, ROUTES.libraries],
 };
 const FAVORILER: Sekme = {
   key: "favoriler",
   to: ROUTES.favorites,
   label: "Favoriler",
   icon: "favorites",
+};
+const DERSLERIM: Sekme = {
+  key: "derslerim",
+  to: ROUTES.reservations,
+  label: "Derslerim",
+  icon: "bookings",
+  altYollar: ["/ders-talepleri", "/rezervasyon"],
 };
 const MESAJLAR: Sekme = {
   key: "mesajlar",
@@ -90,11 +100,12 @@ const HESABIM: Sekme = {
   to: ROUTES.settings,
   label: "Ayarlar",
   icon: "settings",
+  altYollar: [ROUTES.addresses, ROUTES.profileEdit],
 };
 
 /* `clipboard` (kullanıcı kararı, 16 Eyl 2026): `dashboard` bir ev çizimi ve
-   "Pano" için yanlış metafordu; ikon 8 Eyl'de bu amaçla çizilmişti ama alt
-   sekmeye bağlanmamıştı. */
+   "Genel Bakış" için yanlış metafordu; öğrenci ve eğitmende ortak dashboard
+   ikonu kullanılır. */
 const PANO: Sekme = {
   key: "pano",
   to: ROUTES.bookings,
@@ -103,30 +114,22 @@ const PANO: Sekme = {
   end: true,
 };
 
-/* Öğrencide "Rezervasyon" sekmesi Pano'ya döndü (Modül 4, 18 Eyl 2026):
-   `/pano` artık öğrencinin panosu, liste şeridin "Rezervasyonlar" sekmesinde. */
-const UYE_SEKMELERI: Sekme[] = [KESFET, FAVORILER, MESAJLAR, PANO, HESABIM];
+/* Öğrenci (CLIENT): Keşfet · Derslerim · Mesajlar · Genel Bakış · Ayarlar
+   (NN/g Parça 1, Karar A1 — Favoriler üst bar/menüde, dersler doğrudan erişilebilir). */
+const UYE_SEKMELERI: Sekme[] = [KESFET, DERSLERIM, MESAJLAR, PANO, HESABIM];
 
 /*
- * EĞİTMEN ÇUBUĞU ÜYEDEN AYRILDI (kullanıcı kararı, 19 Eyl 2026).
- *
- * Eskiden öğrenciyle birebir aynı beş sekmeyi taşıyordu (Keşfet · Favoriler ·
- * Mesajlar · Pano · Hesabım). Kullanıcı kararı: Keşfet ve Favoriler hamburger
- * menüsüne taşındı (`lib/nav.ts::TUTOR_NAV`), "Pano" "Ana sayfa" olarak
- * yeniden adlandırılıp ilk sıraya alındı, Takvim ve Analizler çubuğa girdi.
- * Yeni sıra masaüstü şeridiyle (`lib/nav.ts::TUTOR_PANO_SEKMELERI`) BİREBİR
- * aynı: Ana sayfa · Mesajlar · Takvim · Analizler. "Hesabım" çubuktan düştü;
- * hesap menüsünde zaten sabit bir satır olarak duruyor (`DashboardHeader`).
- *
- * `PANO`dan farklı ayrı bir sabit: `PANO` üye çubuğuyla PAYLAŞILIYOR, etiketi
- * değiştirmek üyeyi de etkilerdi.
+ * EĞİTMEN ÇUBUĞU (masaüstü `TUTOR_PANO_SEKMELERI` kanonik sırasıyla hizalı):
+ * Genel Bakış · Takvim · Mesajlar · Öğrenciler · Analizler.
+ * Keşfet ve Favoriler hamburger menüsünde (`lib/nav.ts::TUTOR_NAV`).
  */
-const ANA_SAYFA: Sekme = {
+const EGITMEN_PANO: Sekme = {
   key: "ana-sayfa",
   to: ROUTES.bookings,
   label: "Genel Bakış",
-  icon: "dashboard",
+  icon: "clipboard",
   end: true,
+  altYollar: ["/ders-talepleri", "/rezervasyon"],
 };
 const TAKVIM: Sekme = {
   key: "takvim",
@@ -149,32 +152,58 @@ const OGRENCILER: Sekme = {
   icon: "students",
 };
 
-const EGITMEN_SEKMELERI: Sekme[] = [ANA_SAYFA, MESAJLAR, TAKVIM, OGRENCILER, ANALIZLER];
+const EGITMEN_SEKMELERI: Sekme[] = [EGITMEN_PANO, TAKVIM, MESAJLAR, OGRENCILER, ANALIZLER];
 
 /** Anonim kullanıcıda son yuva bir bağlantı değil, giriş ekranını açar. */
 const ANONIM_SEKMELERI: Sekme[] = [KESFET, FAVORILER];
 
 /**
- * Panel rolleri (ADMIN · LIBRARY_OPERATOR · COURIER).
- *
- * Favoriler ve Mesajlar YOK: bu roller alıcı değildir, favori düğmesi onlara
- * gösterilmez ve sunucu 403 döner (ÜK-6 · `__guards__/favoriRolKapisi`).
- * Ölü bir sekme koymak, olmayan bir yüzey vaat etmek olurdu.
+ * Yönetici (ADMIN): Keşfet · Yönetim · Ayarlar.
+ * Favoriler ve Mesajlar YOK: alıcı yüzeyi değildir.
  */
 const PANEL_SEKMELERI: Sekme[] = [
   KESFET,
   { key: "panel", to: ROUTES.adminNew, label: "Yönetim", icon: "dashboard" },
-  { key: "ayarlar", to: ROUTES.settings, label: "Ayarlar", icon: "settings" },
+  HESABIM,
 ];
 
-const OPERATOR_KURYE_SEKMELERI: Sekme[] = [
-  KESFET,
-  // Operatör ve kuryenin paneli kökte (`/`) açılır — `roleHome` her rol için
-  // `/` döndürür ve kabuk rolüne göre farklı ekran çizer. Bu yüzden ayrı bir
-  // "panel" sekmesi Keşfet'in İKİZİ olurdu; onun yerine kendi işleri.
-  { key: "mesajlar", to: ROUTES.messages, label: "Mesajlar", icon: "messages", rozet: true },
-  { key: "ayarlar", to: ROUTES.settings, label: "Ayarlar", icon: "settings" },
+/**
+ * Kütüphane operatörü (LIBRARY_OPERATOR): gerçek iş akışları
+ * (yanıltıcı "Keşfet" yerine Panelim · Oturumlar · Kütüphanem · Mesajlar · Ayarlar).
+ */
+const OPERATOR_SEKMELERI: Sekme[] = [
+  { key: "panelim", to: ROUTES.home, label: "Panelim", icon: "clipboard", end: true },
+  { key: "oturumlar", to: ROUTES.operatorSessions, label: "Oturumlar", icon: "tickets" },
+  { key: "kutuphanem", to: ROUTES.operatorLibrary, label: "Kütüphanem", icon: "library" },
+  MESAJLAR,
+  HESABIM,
 ];
+
+/**
+ * Kurye (COURIER): kırık "Mesajlar" ve yanıltıcı "Keşfet" YOK —
+ * yalnızca Turlarım ve Ayarlar.
+ */
+const KURYE_SEKMELERI: Sekme[] = [
+  {
+    key: "turlarim",
+    to: ROUTES.home,
+    label: "Turlarım",
+    icon: "clipboard",
+    end: true,
+    altYollar: ["/dagitim"],
+  },
+  HESABIM,
+];
+
+function sekmeAktifMi(pathname: string, sekme: Sekme): boolean {
+  const anaEslesme = sekme.end
+    ? pathname === sekme.to
+    : pathname === sekme.to || pathname.startsWith(`${sekme.to}/`);
+  if (anaEslesme) return true;
+  return (sekme.altYollar ?? []).some(
+    (alt) => pathname === alt || pathname.startsWith(`${alt}/`)
+  );
+}
 
 /**
  * Çubuğun İÇERİK yüksekliği (sekmelerin `min-height`i).
@@ -206,7 +235,9 @@ export function MobilAltSekmeler() {
         ? UYE_SEKMELERI
         : user.role_id === ROLE_IDS.ADMIN
           ? PANEL_SEKMELERI
-          : OPERATOR_KURYE_SEKMELERI;
+          : user.role_id === ROLE_IDS.LIBRARY_OPERATOR
+            ? OPERATOR_SEKMELERI
+            : KURYE_SEKMELERI;
 
   return (
     <>
@@ -256,18 +287,18 @@ export function MobilAltSekmeler() {
 }
 
 function SekmeBaglantisi({ sekme }: { sekme: Sekme }) {
+  const { pathname } = useLocation();
   const { data: okunmamis } = useMessagesUnreadCount();
   const sayi = sekme.rozet ? (okunmamis?.inbox ?? 0) : 0;
+  const aktif = sekmeAktifMi(pathname, sekme);
 
   return (
-    <NavLink
+    <Link
       to={sekme.to}
-      end={sekme.end}
-      className={({ isActive }) =>
-        `flex h-full w-full flex-col items-center justify-center gap-1 px-1 py-2 transition active:scale-95 ${
-          isActive ? "text-marka-metin" : "text-slate-500"
-        }`
-      }
+      aria-current={aktif ? "page" : undefined}
+      className={`flex h-full w-full flex-col items-center justify-center gap-1 px-1 py-2 transition active:scale-95 ${
+        aktif ? "text-marka-metin" : "text-slate-500"
+      }`}
       style={{ minHeight: ALT_SEKME_YUKSEKLIGI }}
     >
       <span className="relative">
@@ -283,6 +314,6 @@ function SekmeBaglantisi({ sekme }: { sekme: Sekme }) {
         )}
       </span>
       <span className="text-[11px] font-medium leading-none">{sekme.label}</span>
-    </NavLink>
+    </Link>
   );
 }

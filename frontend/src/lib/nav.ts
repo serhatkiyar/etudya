@@ -118,8 +118,7 @@ export const UYE_PANO_SEKMELERI: NavItem[] = [
   {
     to: ROUTES.settings,
     label: "Ayarlar",
-    // Adresler, siparişler ve profil bilgileri hesap merkezinden açılır.
-    altYollar: [ROUTES.addresses, ROUTES.orders, ROUTES.profileEdit],
+    altYollar: [ROUTES.addresses, ROUTES.profileEdit],
   },
 ];
 
@@ -200,7 +199,11 @@ export const TUTOR_PANO_SEKMELERI: NavItem[] = [
   // menüsündeki "Ayarlar" satırıyla BİLİNÇLİ bir tekrar (kullanıcı açıkça
   // "şeride de ekle" dedi, menüden kaldırmadı); iki yüzey de aynı
   // `ROUTES.settings`e gider, aralarında çelişki yok.
-  { to: ROUTES.settings, label: "Ayarlar" },
+  {
+    to: ROUTES.settings,
+    label: "Ayarlar",
+    altYollar: [ROUTES.addresses, ROUTES.profileEdit],
+  },
 ];
 
 /**
@@ -223,7 +226,7 @@ export const TUTOR_PANO_SEKMELERI: NavItem[] = [
  * çıpalar, ikincisi o düğümü kırar. Masaüstünde zaten logo aynı işi görüyor.
  */
 export const TUTOR_NAV: NavItem[] = [
-  { to: ROUTES.home, label: "Keşfet", icon: "search", ustBarda: false },
+  { to: ROUTES.tutors, label: "Keşfet", icon: "search", ustBarda: false },
   // Üst barda kalp yok, yalnız hesap menüsünde (18 Eyl 2026).
   { to: ROUTES.favorites, label: "Favorilerim", icon: "favorites", ustBarda: false },
   // "Değerlendirmeler" menüden kalktı (18 Eyl 2026, kullanıcı kararı; Preply'da

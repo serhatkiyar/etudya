@@ -8,7 +8,7 @@ import { Toaster } from "@/components/Toaster";
 import { CerezBandi } from "@/components/CerezBandi";
 import { SupportChatWidget } from "@/components/SupportChatWidget";
 import { ErrorBoundary, RouteErrorBoundary } from "@/components/ErrorBoundary";
-import { FullScreenSpinner } from "@/components/Spinner";
+import { DelayedPageSkeleton, DelayedPanelSkeleton } from "@/components/Spinner";
 import { KesifKabugu } from "@/components/kesif/KesifKabugu";
 import { ALISVERIS_ROLLERI } from "@/lib/roles";
 import { ROLE_IDS } from "@/types";
@@ -79,7 +79,6 @@ const BlogListPage = lazy(() => import("@/pages/blog/BlogListPage"));
 const BlogPostPage = lazy(() => import("@/pages/blog/BlogPostPage"));
 const FaqPage = lazy(() => import("@/pages/FaqPage"));
 const ContactPage = lazy(() => import("@/pages/ContactPage"));
-const EtuPage = lazy(() => import("@/pages/EtuPage"));
 // Eğitmen ön başvurusu — sosyal medyada paylaşılan hesapsız lead sayfası.
 const OperatorHome = lazy(() => import("@/pages/dashboards/OperatorHome"));
 // Kurye açılış ekranı (rol 5) — menüsüz; aktif tura yönlendirir.
@@ -317,7 +316,6 @@ const SrsBrowser = lazy(() => import("@/pages/srs/SrsBrowser"));
 const SrsStats = lazy(() => import("@/pages/srs/SrsStats"));
 const Tasks = lazy(() => import("@/pages/Tasks"));
 const Profile = lazy(() => import("@/pages/Profile"));
-const MessageCenter = lazy(() => import("@/pages/MessageCenter"));
 const Settings = lazy(panelSayfaYukleyicileri.Settings);
 const Balance = lazy(() => import("@/pages/Balance"));
 const Demands = lazy(() => import("@/pages/Demands"));
@@ -415,21 +413,19 @@ function WsManager() {
 }
 
 // Kök (`/`) root dispatcher: anonim → public Landing (prerender/SEO hedefi),
-// oturumlu → role workspace (URL `/` kalır). EĞİTMEN siteye girdiğinde doğrudan
-// panosuna (`/genel-bakis`) gider (kullanıcı kararı, 22 Eyl 2026); öğrenci ve ADMIN
-// kökte Landing görür. Ders talepleri kökte DEĞİL, `/ders-talepleri`'ndedir.
+// oturumlu → role workspace (URL `/` kalır). Öğretmen giriş yaptığında
+// `roleHome` ile `/genel-bakis`a gider ama üst bardaki "Keşfet >" ile ana
+// sayfayı (`/`) açabilir; öğrenci ve ADMIN da kökte Landing görür. Ders
+// talepleri kökte DEĞİL, `/ders-talepleri`'ndedir.
 function RootDispatcher() {
   const token = useAuthStore((s) => s.token);
   const { data: user, isLoading } = useCurrentUser();
   if (!token) return <Landing />;
-  if (isLoading || !user) return <FullScreenSpinner />;
-  // Admin kökten panele ZORLA yönlendirilmez (29 Ağu): "Özel Ders Al" `/`e
-  // götürür ve admin de bu yüzeyi gezebilmelidir. Panele dönüş, hesap
-  // menüsündeki "Yönetim Paneli" bağlantısıyla.
+  if (isLoading || !user) return <DelayedPanelSkeleton />;
+  // Admin ve öğretmen kökten panele ZORLA yönlendirilmez: ana sayfayı
+  // gezebilmeli, panele dönüş üst bardaki logo / hesap menüsünden yapılır.
   if (user.role_id === ROLE_IDS.LIBRARY_OPERATOR) return <OperatorHome />;
   if (user.role_id === ROLE_IDS.COURIER) return <CourierHome />;
-  if (user.role_id === ROLE_IDS.TUTOR)
-    return <Navigate to={ROUTES.bookings} replace />;
   return <Landing />;
 }
 
@@ -448,7 +444,7 @@ function RootDispatcher() {
  */
 function AccountDispatcher() {
   const { data: user, isLoading } = useCurrentUser();
-  if (isLoading || !user) return <FullScreenSpinner />;
+  if (isLoading || !user) return <DelayedPageSkeleton />;
   // Öğrencinin hesap merkezi 22 Eyl 2026'da "Ayarlar" (`/ayarlar`) oldu.
   if (
     user.role_id === ROLE_IDS.CLIENT ||
@@ -466,7 +462,7 @@ function AccountDispatcher() {
 // `/takvim` taşıyor.
 function TakvimDispatcher() {
   const { data: user, isLoading } = useCurrentUser();
-  if (isLoading || !user) return <FullScreenSpinner />;
+  if (isLoading || !user) return <DelayedPageSkeleton />;
   if (user.role_id === ROLE_IDS.TUTOR) return <TutorCalendar />;
   return <Navigate to={`${ROUTES.reservations}?sekme=takvim`} replace />;
 }
@@ -477,7 +473,7 @@ function TakvimDispatcher() {
 //    `/rezervasyonlar`a taşındı (`ReservationsRoute`).
 function BookingsHome() {
   const { data: user, isLoading } = useCurrentUser();
-  if (isLoading || !user) return <FullScreenSpinner />;
+  if (isLoading || !user) return <DelayedPageSkeleton />;
   if (user.role_id === ROLE_IDS.TUTOR) return <TutorDashboard />;
   if (user.role_id === ROLE_IDS.CLIENT) return <OgrenciPano />;
   return <Navigate to={ROUTES.home} replace />;
@@ -487,7 +483,7 @@ function BookingsHome() {
 // Eğitmen derslerini panosunda ve takviminde görür; adres ona düşerse panoya.
 function ReservationsRoute() {
   const { data: user, isLoading } = useCurrentUser();
-  if (isLoading || !user) return <FullScreenSpinner />;
+  if (isLoading || !user) return <DelayedPageSkeleton />;
   if (user.role_id === ROLE_IDS.CLIENT) return <Reservations />;
   return <Navigate to={ROUTES.bookings} replace />;
 }
@@ -495,7 +491,7 @@ function ReservationsRoute() {
 // "Sorular" rol göre farklı içerik: öğrenci kendi sorularını, eğitmen gelenleri görür.
 function PanelQuestions() {
   const { data: user, isLoading } = useCurrentUser();
-  if (isLoading || !user) return <FullScreenSpinner />;
+  if (isLoading || !user) return <DelayedPageSkeleton />;
   if (user.role_id === ROLE_IDS.TUTOR) return <TutorQuestions />;
   if (user.role_id === ROLE_IDS.CLIENT) return <Questions />;
   return <Navigate to={ROUTES.home} replace />;
@@ -605,7 +601,7 @@ function App() {
             tam sayfa yenilemeye zorlanıyordu. İçteki sınır rota değişince
             sıfırlanır ve kullanıcı uygulamada kalır. */}
         <RouteErrorBoundary>
-        <Suspense fallback={<FullScreenSpinner />}>
+        <Suspense fallback={<DelayedPageSkeleton />}>
         <Routes>
           {/* ── KEŞİF KABUĞU ────────────────────────────────────────────
               `/` ve `/kutuphaneler` TEK ebeveyn altında: adres değişir, üst bar
@@ -670,6 +666,8 @@ function App() {
               <Route path={PATHS.srsStudy} element={<Yakinda />} />
               <Route path={PATHS.srsBrowser} element={<Yakinda />} />
               <Route path={PATHS.srsStats} element={<Yakinda />} />
+              <Route path={PATHS.tasks} element={<Yakinda />} />
+              <Route path={PATHS.questions} element={<Yakinda />} />
             </>
           )}
 
@@ -709,7 +707,6 @@ function App() {
           <Route path={PATHS.blogPost} element={<BlogPostPage />} />
 
           <Route path={PATHS.faq} element={<FaqPage />} />
-          <Route path="/etu" element={<EtuPage />} />
           <Route path={PATHS.contact} element={<ContactPage />} />
 
           {/* ── Geliştirme prototipleri ──
@@ -743,7 +740,10 @@ function App() {
           {/* ── Oturum-içi (DÜZ). Yalnızca kimlik gerektiren ortak uçlar ── */}
           <Route element={<ProtectedRoute />}>
             <Route path={PATHS.messages} element={<Messages />} />
-            <Route path={PATHS.messageCenter} element={<MessageCenter />} />
+            <Route
+              path={PATHS.messageCenter}
+              element={<Navigate to={ROUTES.messages} replace />}
+            />
             <Route path={PATHS.calendar} element={<TakvimDispatcher />} />
             {OGREN_ACIK && (
               <>
@@ -756,9 +756,10 @@ function App() {
                 <Route path={PATHS.srsStudy} element={<SrsStudy />} />
                 <Route path={PATHS.srsBrowser} element={<SrsBrowser />} />
                 <Route path={PATHS.srsStats} element={<SrsStats />} />
+                <Route path={PATHS.tasks} element={<Tasks />} />
+                <Route path={PATHS.questions} element={<PanelQuestions />} />
               </>
             )}
-            <Route path={PATHS.tasks} element={<Tasks />} />
             {/* Bakiyem — rol delegasyonu sayfa içinde (TUTOR + LIBRARY_OPERATOR) */}
             <Route path={PATHS.balance} element={<Balance />} />
             {/* Talepler — rol delegasyonu sayfa içinde (CLIENT açar, TUTOR yanıtlar) */}
@@ -773,7 +774,6 @@ function App() {
                 sitede açılmıyor; kodu tasarım referansı olarak duruyor. */}
             <Route path={PATHS.settings} element={<Settings />} />
             <Route path={PATHS.accountSettings} element={<Settings />} />
-            <Route path={PATHS.questions} element={<PanelQuestions />} />
             {/* Ders talepleri — CLIENT + TUTOR ortak (rol göre içerik) */}
             <Route path={PATHS.bookings} element={<BookingsHome />} />
             <Route path={PATHS.reservations} element={<ReservationsRoute />} />
@@ -810,9 +810,18 @@ function App() {
               Öğretmen kendi oturumuyla alışveriş yapar; sunucu tarafında bir
               `Client` yansımasına çevrilir (docs/egitmen-alici-sozlesme.md). */}
           <Route element={<ProtectedRoute allowedRoleIds={[...ALISVERIS_ROLLERI]} />}>
-            <Route path={PATHS.storeCheckout} element={<CheckoutPage />} />
-            <Route path={PATHS.orders} element={<OrdersPage />} />
-            <Route path={PATHS.orderDetail} element={<OrderDetailPage />} />
+            <Route
+              path={PATHS.storeCheckout}
+              element={MAGAZA_ACIK ? <CheckoutPage /> : <Yakinda />}
+            />
+            <Route
+              path={PATHS.orders}
+              element={MAGAZA_ACIK ? <OrdersPage /> : <Yakinda />}
+            />
+            <Route
+              path={PATHS.orderDetail}
+              element={MAGAZA_ACIK ? <OrderDetailPage /> : <Yakinda />}
+            />
             <Route path={PATHS.addresses} element={<AddressesPage />} />
           </Route>
 
@@ -829,7 +838,10 @@ function App() {
             <Route path={PATHS.tutorReviews} element={<TutorReviews />} />
             <Route path={PATHS.tutorAnalytics} element={<TutorAnalytics />} />
             <Route path={PATHS.tutorStudents} element={<TutorStudents />} />
-            <Route path={PATHS.sellerProducts} element={<SellerProducts />} />
+            <Route
+              path={PATHS.sellerProducts}
+              element={MAGAZA_ACIK ? <SellerProducts /> : <Yakinda />}
+            />
           </Route>
 
           {/* ── Yalnızca ADMIN: kanonik, deep-link destekli yönetim alanı ── */}
@@ -1068,7 +1080,7 @@ function App() {
           <AuthModal />
         </Suspense>
         <NiyetUygulayici />
-        <StoreFavoritesSync />
+        {MAGAZA_ACIK && <StoreFavoritesSync />}
         {/* Pomodoro kartı rota tablosunun DIŞINDA, her sayfada mount ediliyor.
             Öğren donmuşken bu da kapanmalı: aksi hâlde çalışan bir zamanlayıcısı
             olan kullanıcının yüzen kartı her sayfada çizilmeye devam eder ve
@@ -1085,7 +1097,7 @@ function App() {
         <GlobalMeeting />
       </Suspense>
       <Toaster />
-      <ReactQueryDevtools initialIsOpen={false} />
+      <ReactQueryDevtools initialIsOpen={false} buttonPosition="bottom-left" />
     </QueryClientProvider>
     </ErrorBoundary>
   );

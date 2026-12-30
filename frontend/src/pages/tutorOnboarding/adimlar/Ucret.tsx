@@ -1,4 +1,5 @@
-import { Metin, OnayKutusu } from "@/components/form/alanlar";
+import { OnayKutusu } from "@/components/form/alanlar";
+import { OutlinedInput } from "@/components/ui/FormFields";
 import { useTutorPriceHistogram } from "@/hooks/useTutorSearch";
 
 import { UCRET_EN_AZ, UCRET_EN_COK } from "../sozlesme";
@@ -24,7 +25,7 @@ function medyan(sayilar: number[]): number | null {
  */
 const YETERLI_ORNEK = 4;
 
-export function AdimUcret({ d, guncelle, odakla }: AdimProps) {
+export function AdimUcret({ d, guncelle, odakla, hata }: AdimProps) {
   const ders = d.subjects[0];
   const { data: fiyatlar } = useTutorPriceHistogram(
     { subject: ders ? [ders] : undefined },
@@ -36,23 +37,27 @@ export function AdimUcret({ d, guncelle, odakla }: AdimProps) {
 
   return (
     <div className="space-y-7">
-      <Metin
-        dolgu
-        ad="ucret"
-        etiket="Saatlik ücret (₺)"
-        ipucu={
+      <OutlinedInput
+        data-alan="ucret"
+        label="Saatlik ücret (₺)"
+        helper={
           ortanca != null
             ? `${ders} veren öğretmenlerin ortanca ücreti ${ortanca} ₺. ${UCRET_EN_AZ}–${UCRET_EN_COK} ₺ aralığında bir değer yaz.`
             : `${UCRET_EN_AZ}–${UCRET_EN_COK} ₺ aralığında bir değer yaz.`
         }
-        tip="text"
+        error={hata ?? undefined}
+        type="text"
         inputMode="decimal"
-        deger={d.hourlyRate}
-        onChange={(v) => guncelle({ hourlyRate: v.replace(/[^\d.,]/g, "") })}
+        value={d.hourlyRate}
+        onChange={(e) =>
+          guncelle({ hourlyRate: e.target.value.replace(/[^\d.,]/g, "") })
+        }
         maxLength={7}
-        odakla={odakla}
+        autoFocus={odakla}
         placeholder="400"
-        duzeltmeKapali
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
       />
 
       <div className="border-t border-slate-200 pt-6">

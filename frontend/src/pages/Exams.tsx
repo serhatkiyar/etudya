@@ -1,5 +1,9 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Field } from "@/components/ui/Field";
+import { FormEvent, useEffect, useId, useMemo, useState } from "react";
+import {
+  OutlinedInput,
+  OutlinedSelect,
+  SearchField,
+} from "@/components/ui/FormFields";
 import { DashboardShell } from "@/components/DashboardShell";
 import { UYE_NAV } from "@/lib/nav";
 import { useCreateExam, useExams } from "@/hooks/useExams";
@@ -172,26 +176,45 @@ export default function Exams() {
   const { data: exams, isLoading } = useExams();
   const createExam = useCreateExam();
 
+  const uid = useId();
   const [templateKey, setTemplateKey] = useState(EXAM_TEMPLATES[0].key);
   const [examDate, setExamDate] = useState(toDateStr(new Date()));
   const [title, setTitle] = useState("");
   const [rows, setRows] = useState<Row[]>(() => templateRows(EXAM_TEMPLATES[0].key));
+  const [titleError, setTitleError] = useState<string | undefined>(undefined);
+  const [rowErrors, setRowErrors] = useState<Record<number, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [historyQuery, setHistoryQuery] = useState("");
 
   // Şablon değişince satırları ve varsayılan başlığı yenile.
   useEffect(() => {
     const t = EXAM_TEMPLATES.find((x) => x.key === templateKey);
     setRows(templateRows(templateKey));
     setTitle(t && t.examType ? `${t.examType} Denemesi` : "Deneme");
+    setTitleError(undefined);
+    setRowErrors({});
+    setFormError(null);
   }, [templateKey]);
 
-  const setRow = (i: number, patch: Partial<Row>) =>
+  const setRow = (i: number, patch: Partial<Row>) => {
     setRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
+    setRowErrors((prev) => {
+      if (!(i in prev)) return prev;
+      const next = { ...prev };
+      delete next[i];
+      return next;
+    });
+    if (formError) setFormError(null);
+  };
 
   const addRow = () =>
     setRows((prev) => [...prev, { subject: "", correct: "", wrong: "", blank: "", max: 0 }]);
 
-  const removeRow = (i: number) =>
+  const removeRow = (i: number) => {
     setRows((prev) => (prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev));
+    setRowErrors({});
+    if (formError) setFormError(null);
+  };
 
   const totals = useMemo(() => {
     let c = 0;
@@ -208,37 +231,68 @@ export default function Exams() {
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
 
-    const subjects: ExamSubjectCreate[] = rows
-      .filter((r) => r.subject.trim())
-      .map((r) => ({
-        subject: r.subject.trim(),
-        correct_count: toNum(r.correct),
-        wrong_count: toNum(r.wrong),
-        blank_count: toNum(r.blank),
-      }));
+    const nextRowErrors: Record<number, string> = {};
+    let nextTitleError: string | undefined;
+    let nextFormError: string | null = null;
+    let firstFocusId: string | null = null;
 
-    if (subjects.length === 0) {
-      toast.error("En az bir ders adı gir.");
+    if (!title.trim()) {
+      nextTitleError = "Deneme başlığı boş olamaz.";
+      firstFocusId = `${uid}-title`;
+    }
+
+    const namedRows = rows
+      .map((r, idx) => ({ r, idx }))
+      .filter(({ r }) => r.subject.trim().length > 0);
+
+    if (namedRows.length === 0) {
+      nextRowErrors[0] = "En az bir ders adı girin.";
+      firstFocusId ??= `${uid}-subject-0`;
+    }
+
+    rows.forEach((r, idx) => {
+      const c = toNum(r.correct);
+      const w = toNum(r.wrong);
+      const b = toNum(r.blank);
+      if (c < 0 || w < 0 || b < 0) {
+        nextRowErrors[idx] = "Doğru, yanlış ve boş sayıları negatif olamaz.";
+        firstFocusId ??= `${uid}-correct-${idx}`;
+        return;
+      }
+      if (r.max > 0 && c + w + b > r.max) {
+        nextRowErrors[idx] = `${r.subject || "Ders"}: soru sayısı ${r.max}'i aşamaz.`;
+        firstFocusId ??= `${uid}-correct-${idx}`;
+      }
+    });
+
+    if (
+      namedRows.length > 0 &&
+      totals.correct + totals.wrong + totals.blank === 0
+    ) {
+      nextFormError = "En az bir ders için doğru, yanlış veya boş sayısı girin.";
+      firstFocusId ??= `${uid}-correct-${namedRows[0].idx}`;
+    }
+
+    setTitleError(nextTitleError);
+    setRowErrors(nextRowErrors);
+    setFormError(nextFormError);
+
+    if (nextTitleError || Object.keys(nextRowErrors).length > 0 || nextFormError) {
+      if (firstFocusId) document.getElementById(firstFocusId)?.focus();
       return;
     }
-    if (totals.correct + totals.wrong + totals.blank === 0) {
-      toast.error("En az bir ders için sonuç gir.");
-      return;
-    }
-    const overflow = rows.find(
-      (r) =>
-        r.max > 0 &&
-        toNum(r.correct) + toNum(r.wrong) + toNum(r.blank) > r.max
-    );
-    if (overflow) {
-      toast.error(`${overflow.subject}: soru sayısı ${overflow.max}'i aşamaz.`);
-      return;
-    }
+
+    const subjects: ExamSubjectCreate[] = namedRows.map(({ r }) => ({
+      subject: r.subject.trim(),
+      correct_count: toNum(r.correct),
+      wrong_count: toNum(r.wrong),
+      blank_count: toNum(r.blank),
+    }));
 
     const t = EXAM_TEMPLATES.find((x) => x.key === templateKey);
     createExam.mutate(
       {
-        title: title.trim() || "Deneme",
+        title: title.trim(),
         exam_type: t && t.examType ? t.examType : null,
         exam_date: examDate || null,
         subjects,
@@ -247,6 +301,9 @@ export default function Exams() {
         onSuccess: () => {
           toast.success("Deneme kaydedildi.");
           setRows(templateRows(templateKey));
+          setTitleError(undefined);
+          setRowErrors({});
+          setFormError(null);
         },
         onError: (err) => toast.error(getErrorMessage(err, "Deneme kaydedilemedi.")),
       }
@@ -271,8 +328,17 @@ export default function Exams() {
   const trendMax = trend.length ? Math.max(...trend, 1) : 1;
   const examCountdown = upcomingExams();
 
-  const inputCls =
-    "w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-center text-sm text-slate-900 outline-none transition focus:border-marka-mid focus:ring-2 focus:ring-marka/20 ";
+  const filteredExams = useMemo(() => {
+    if (!exams) return [];
+    const q = historyQuery.trim().toLocaleLowerCase("tr-TR");
+    if (!q) return exams;
+    return exams.filter(
+      (ex) =>
+        ex.title.toLocaleLowerCase("tr-TR").includes(q) ||
+        (ex.exam_type ?? "").toLocaleLowerCase("tr-TR").includes(q) ||
+        ex.subjects.some((s) => s.subject.toLocaleLowerCase("tr-TR").includes(q))
+    );
+  }, [exams, historyQuery]);
 
   return (
     <DashboardShell title="Denemelerim" navItems={UYE_NAV}>
@@ -330,162 +396,160 @@ export default function Exams() {
         {/* ── Yeni deneme formu ── */}
         <form
           onSubmit={handleSubmit}
-          className="space-y-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-100 "
+          noValidate
+          className="space-y-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-100"
         >
-          <h2 className="text-base font-semibold text-slate-900 ">
+          <h2 className="text-base font-semibold text-slate-900">
             Yeni Deneme Ekle
           </h2>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Field label="Sınav türü" labelClassName="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400 ">
-              {(id) => (
-                  <select
-                    id={id}
-                    value={templateKey}
-                    onChange={(e) => setTemplateKey(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-marka-mid focus:ring-2 focus:ring-marka/20 "
-                  >
-                    {EXAM_TEMPLATES.map((t) => (
-                      <option key={t.key} value={t.key}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </select>
-              )}
-            </Field>
-            <Field label="Başlık" labelClassName="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400 ">
-              {(id) => (
-                  <input
-                    id={id}
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="ör. TYT Denemesi 3"
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-marka-mid focus:ring-2 focus:ring-marka/20 "
-                  />
-              )}
-            </Field>
-            <Field label="Tarih" labelClassName="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400 ">
-              {(id) => (
-                  <input
-                    id={id}
-                    type="date"
-                    value={examDate}
-                    max={toDateStr(new Date())}
-                    onChange={(e) => setExamDate(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-marka-mid focus:ring-2 focus:ring-marka/20 "
-                  />
-              )}
-            </Field>
+            <OutlinedSelect
+              id={`${uid}-template`}
+              label="Sınav türü"
+              value={templateKey}
+              onChange={(e) => setTemplateKey(e.target.value)}
+            >
+              {EXAM_TEMPLATES.map((t) => (
+                <option key={t.key} value={t.key}>
+                  {t.label}
+                </option>
+              ))}
+            </OutlinedSelect>
+            <OutlinedInput
+              id={`${uid}-title`}
+              label="Başlık"
+              required
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (titleError) setTitleError(undefined);
+              }}
+              placeholder="Örn. TYT Denemesi 3"
+              error={titleError}
+            />
+            <OutlinedInput
+              id={`${uid}-date`}
+              label="Tarih"
+              type="date"
+              value={examDate}
+              max={toDateStr(new Date())}
+              onChange={(e) => setExamDate(e.target.value)}
+            />
           </div>
 
           {/* Konu satırları */}
-          <div className="overflow-x-auto">
-            <table className="w-full border-separate border-spacing-y-1.5">
-              <thead>
-                <tr className="text-xs text-slate-400 ">
-                  <th className="px-1 text-left font-medium">Ders</th>
-                  <th className="px-1 font-medium">Doğru</th>
-                  <th className="px-1 font-medium">Yanlış</th>
-                  <th className="px-1 font-medium">Boş</th>
-                  <th className="px-1 text-right font-medium">Net</th>
-                  <th className="w-8" />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r, i) => {
-                  const rowNet = netOf(toNum(r.correct), toNum(r.wrong));
-                  const sum = toNum(r.correct) + toNum(r.wrong) + toNum(r.blank);
-                  const over = r.max > 0 && sum > r.max;
-                  return (
-                    <tr key={i}>
-                      <td className="pr-2">
-                        <input
-                          value={r.subject}
-                          onChange={(e) => setRow(i, { subject: e.target.value })}
-                          placeholder="Ders"
-                          className="w-full min-w-[7rem] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 outline-none transition focus:border-marka-mid focus:ring-2 focus:ring-marka/20 "
-                        />
-                        {r.max > 0 && (
-                          <span
-                            className={`ml-1 text-[10px] ${
-                              over ? "text-rose-500" : "text-slate-400"
-                            }`}
-                          >
-                            {sum}/{r.max}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-1">
-                        <input
-                          type="number"
-                          min={0}
-                          inputMode="numeric"
-                          value={r.correct}
-                          onChange={(e) => setRow(i, { correct: e.target.value })}
-                          className={`${inputCls} w-16`}
-                        />
-                      </td>
-                      <td className="px-1">
-                        <input
-                          type="number"
-                          min={0}
-                          inputMode="numeric"
-                          value={r.wrong}
-                          onChange={(e) => setRow(i, { wrong: e.target.value })}
-                          className={`${inputCls} w-16`}
-                        />
-                      </td>
-                      <td className="px-1">
-                        <input
-                          type="number"
-                          min={0}
-                          inputMode="numeric"
-                          value={r.blank}
-                          onChange={(e) => setRow(i, { blank: e.target.value })}
-                          className={`${inputCls} w-16`}
-                        />
-                      </td>
-                      <td className="px-1 text-right text-sm font-semibold text-slate-700 ">
+          <div className="space-y-3">
+            {rows.map((r, i) => {
+              const rowNet = netOf(toNum(r.correct), toNum(r.wrong));
+              const sum = toNum(r.correct) + toNum(r.wrong) + toNum(r.blank);
+              const over = r.max > 0 && sum > r.max;
+              const liveError =
+                rowErrors[i] ??
+                (over ? `${r.subject || "Ders"}: soru sayısı ${r.max}'i aşamaz.` : undefined);
+
+              return (
+                <div
+                  key={i}
+                  className="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-100 bg-slate-50/50 p-2.5 sm:grid-cols-[minmax(0,1fr)_5.75rem_5.75rem_5.75rem_4.5rem_2.25rem] sm:items-start sm:border-0 sm:bg-transparent sm:p-0"
+                >
+                  <OutlinedInput
+                    id={`${uid}-subject-${i}`}
+                    label="Ders"
+                    value={r.subject}
+                    onChange={(e) => setRow(i, { subject: e.target.value })}
+                    placeholder="Örn. Matematik"
+                    helper={r.max > 0 ? `${sum}/${r.max} soru` : undefined}
+                    error={liveError}
+                  />
+                  <div className="grid grid-cols-3 gap-2 sm:contents">
+                    <OutlinedInput
+                      id={`${uid}-correct-${i}`}
+                      label="Doğru"
+                      type="number"
+                      min={0}
+                      inputMode="numeric"
+                      placeholder="0"
+                      value={r.correct}
+                      onChange={(e) => setRow(i, { correct: e.target.value })}
+                      className="tabular-nums"
+                    />
+                    <OutlinedInput
+                      id={`${uid}-wrong-${i}`}
+                      label="Yanlış"
+                      type="number"
+                      min={0}
+                      inputMode="numeric"
+                      placeholder="0"
+                      value={r.wrong}
+                      onChange={(e) => setRow(i, { wrong: e.target.value })}
+                      className="tabular-nums"
+                    />
+                    <OutlinedInput
+                      id={`${uid}-blank-${i}`}
+                      label="Boş"
+                      type="number"
+                      min={0}
+                      inputMode="numeric"
+                      placeholder="0"
+                      value={r.blank}
+                      onChange={(e) => setRow(i, { blank: e.target.value })}
+                      className="tabular-nums"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between px-1 sm:contents">
+                    <div className="flex flex-col sm:h-[58px] sm:items-end sm:justify-center">
+                      <span className="text-[11px] text-slate-400">Net</span>
+                      <span className="text-sm font-semibold tabular-nums text-slate-800">
                         {fmtNet(rowNet)}
-                      </td>
-                      <td className="text-center">
-                        <button
-                          type="button"
-                          onClick={() => removeRow(i)}
-                          aria-label="Satırı sil"
-                          className="rounded-lg p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-500 "
-                        >
-                          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-                          </svg>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      </span>
+                    </div>
+                    <div className="flex sm:h-[58px] sm:items-center sm:justify-center">
+                      <button
+                        type="button"
+                        onClick={() => removeRow(i)}
+                        aria-label={`${r.subject || `${i + 1}. ders`} satırını sil`}
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-marka/30"
+                      >
+                        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
+
+          {formError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+            >
+              {formError}
+            </p>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
               onClick={addRow}
-              className="rounded-lg px-3 py-1.5 text-sm font-medium text-marka-soft-fg transition hover:bg-marka-soft "
+              className="rounded-lg px-3 py-1.5 text-sm font-medium text-marka-soft-fg transition hover:bg-marka-soft"
             >
               + Ders ekle
             </button>
-            <div className="text-sm text-slate-500 ">
+            <div className="text-sm text-slate-500">
               Toplam:{" "}
-              <span className="font-semibold text-emerald-600 ">
+              <span className="font-semibold text-emerald-600">
                 {totals.correct} D
               </span>{" "}
-              <span className="font-semibold text-rose-600 ">
+              <span className="font-semibold text-rose-600">
                 {totals.wrong} Y
               </span>{" "}
               <span className="text-slate-400">{totals.blank} B</span>
               {", "}
-              <span className="font-bold text-slate-900 ">
+              <span className="font-bold text-slate-900">
                 {fmtNet(totals.net)} net
               </span>
             </div>
@@ -502,9 +566,21 @@ export default function Exams() {
 
         {/* ── Geçmiş ── */}
         <div>
-          <h2 className="mb-3 text-base font-semibold text-slate-900 ">
-            Geçmiş Denemeler
-          </h2>
+          <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className="text-base font-semibold text-slate-900">
+              Geçmiş Denemeler
+            </h2>
+            {exams && exams.length > 0 && (
+              <SearchField
+                value={historyQuery}
+                onChange={(e) => setHistoryQuery(e.target.value)}
+                onClear={() => setHistoryQuery("")}
+                placeholder="Deneme veya ders ara…"
+                aria-label="Geçmiş denemelerde ara"
+                wrapperClassName="w-full sm:w-64"
+              />
+            )}
+          </div>
           {isLoading ? (
             <div className="space-y-3">
               {Array.from({ length: 3 }).map((_, i) => (
@@ -526,9 +602,22 @@ export default function Exams() {
                 Yukarıdan ilk denemeni ekle, netlerini takip etmeye başla.
               </p>
             </div>
+          ) : filteredExams.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 py-10 text-center">
+              <p className="text-sm font-medium text-slate-700">
+                Aramanla eşleşen deneme bulunamadı.
+              </p>
+              <button
+                type="button"
+                onClick={() => setHistoryQuery("")}
+                className="mt-2 text-xs font-semibold text-marka-metin hover:underline"
+              >
+                Aramayı temizle
+              </button>
+            </div>
           ) : (
             <div className="space-y-3">
-              {exams.map((exam) => (
+              {filteredExams.map((exam) => (
                 <HistoryItem key={exam.id} exam={exam} />
               ))}
             </div>

@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import { Field } from "@/components/ui/Field";
+import { OutlinedSelect, OutlinedTextarea } from "@/components/ui/FormFields";
 import { Modal } from "@/components/ui/Modal";
 import { useCreateReport } from "@/hooks/useReports";
 import { ReportReason } from "@/types";
@@ -15,9 +15,6 @@ export const REPORT_REASON_LABEL: Record<ReportReason, string> = {
   [ReportReason.SCAM]: "Dolandırıcılık",
   [ReportReason.OTHER]: "Diğer",
 };
-
-const inputCls =
-  "mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-marka-mid focus:ring-2 focus:ring-marka/20 ";
 
 export function ReportModal({
   targetType,
@@ -37,10 +34,12 @@ export function ReportModal({
     varsayilanNeden ?? ReportReason.INAPPROPRIATE
   );
   const [description, setDescription] = useState("");
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const mutation = useCreateReport();
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
     mutation.mutate(
       {
         target_type: targetType,
@@ -55,49 +54,55 @@ export function ReportModal({
         },
         // 409 (zaten açık şikâyet) sunucu metniyle gösterilir; genel "çakışma"
         // metni kullanıcıya şikâyetin zaten incelendiğini söylemez.
-        onError: (err) =>
-          toast.error(
+        onError: (err) => {
+          const msg =
             err instanceof AxiosError && err.response?.status === 409
               ? getErrorDetail(err, "Şikayet gönderilemedi.")
-              : getErrorMessage(err, "Şikayet gönderilemedi.")
-          ),
+              : getErrorMessage(err, "Şikayet gönderilemedi.");
+          setSubmitError(msg);
+          toast.error(msg);
+        },
       }
     );
   };
 
   return (
     <Modal open onClose={onClose} title="Şikayet et" description={targetLabel}>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <Field label="Neden">
-            {(id) => (
-              <select
-                id={id}
-                value={reason}
-                onChange={(e) => setReason(e.target.value as ReportReason)}
-                className={inputCls}
-              >
-                {Object.values(ReportReason).map((r) => (
-                  <option key={r} value={r}>
-                    {REPORT_REASON_LABEL[r]}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <OutlinedSelect
+            label="Neden"
+            required
+            value={reason}
+            onChange={(e) => {
+              setReason(e.target.value as ReportReason);
+              if (submitError) setSubmitError(null);
+            }}
+            helper="Ekibimizin doğru incelemesi için en uygun kategoriyi seç."
+          >
+            {Object.values(ReportReason).map((r) => (
+              <option key={r} value={r}>
+                {REPORT_REASON_LABEL[r]}
+              </option>
+            ))}
+          </OutlinedSelect>
 
-          <Field label="Açıklama (opsiyonel)">
-            {(id) => (
-              <textarea
-                id={id}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                rows={3}
-                maxLength={2000}
-                placeholder="Ne olduğunu kısaca anlat…"
-                className={inputCls}
-              />
-            )}
-          </Field>
+          <OutlinedTextarea
+            label="Açıklama"
+            value={description}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              if (submitError) setSubmitError(null);
+            }}
+            rows={3}
+            maxLength={2000}
+            helper="Opsiyonel — ne olduğunu kısaca anlatabilirsin."
+          />
+
+          {submitError && (
+            <p role="alert" className="text-xs font-medium text-rose-600">
+              {submitError}
+            </p>
+          )}
 
           <div className="flex justify-end gap-2 pt-1">
             <button

@@ -386,6 +386,7 @@ const KAPI_KAPSAMI = [
   "src/components/mesaj/EmojiSecici.tsx",
   "src/components/mesaj/MesajlarPaneli.tsx",
   "src/components/mesaj/SablonPaneli.tsx",
+  "src/components/ui/FormFields.tsx",
   "src/components/ui/Modal.tsx",
   "src/components/admin/AccessState.tsx",
   "src/components/admin/CourierManager.tsx",
@@ -910,6 +911,9 @@ const ZORUNLU_PROPLAR: Record<string, Record<string, unknown>> = {
   // Rota parametresi: `/yonetim/ilanlar` → `section="listings"`. Üç bölümün
   // hepsi aynı bileşendir; kapı ilkini render eder, üçünün dalları
   // `adminTutorApproval.acceptance`te açılır (DERIN_KAPI).
+  // Figma + NN/g form alanı: ilk export (`OutlinedInput`) zorunlu `label`
+  // prop'u olmadan boş `<label>` üretir — gerçek etiketle ölçülür.
+  "src/components/ui/FormFields.tsx": { label: "E-posta" },
   "src/pages/admin/AdminSectionPage.tsx": { section: "listings" },
   "src/pages/dashboards/AdminHome.tsx": { section: "listings" },
   // ── İP-B1 · komut penceresi: KAPALI hâli `null` render eder ──

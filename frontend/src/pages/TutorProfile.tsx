@@ -9,6 +9,7 @@ import { DersPuani, ReviewsSection } from "@/components/ReviewsSection";
 import { kriterOrtalamalari, reviewOutToItem } from "@/lib/reviewStats";
 import { BookmarkButton } from "@/components/BookmarkButton";
 import { MesajDugmesi } from "@/components/egitmen/MesajDugmesi";
+import { OzgecmisBolumu } from "@/components/egitmen/OzgecmisBolumu";
 import { ShareButton } from "@/components/ShareButton";
 import {
   DocumentedBadge,
@@ -25,11 +26,13 @@ import {
 } from "@/hooks/useReviews";
 import { useBookings } from "@/hooks/useBookings";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { WEEKDAYS_SHORT, weeklySchedule } from "@/lib/availability";
 import { formatRateSymbol, parseMoney } from "@/lib/money";
+import { detayDurumu } from "@/lib/seo";
 import { BookingStatus, ROLE_IDS, TeachingMode } from "@/types";
 import type { TutorSearchOut } from "@/types";
 import { BookingModal } from "@/components/BookingModal";
-import { ROUTES, parseTutorId } from "@/lib/routes";
+import { ROUTES, ilanYolu, parseTutorId } from "@/lib/routes";
 import type { IlanSayfasiVerisi } from "@/api/seo";
 import { Seo } from "@/components/Seo";
 import { JsonLd } from "@/components/JsonLd";
@@ -75,7 +78,7 @@ export default function TutorProfile({
         ? UYE_NAV
         : undefined;
 
-  const { data: tutor, isLoading, isError } = useTutorDetail(tutorId);
+  const { data: tutor, isLoading, isError, error, refetch } = useTutorDetail(tutorId);
   useCanonicalTutorSlug(tutor);
   // "Son görüntülenen ilanlar" için bu eğitmeni kaydet.
   useEffect(() => {
@@ -83,7 +86,11 @@ export default function TutorProfile({
   }, [tutor]);
   const { data: reviews } = useReviewsByTutor(tutorId);
   const { data: ratingDist } = useTutorRatingDistribution(tutorId);
-  const { data: myBookings } = useBookings({ limit: 100 });
+  const isClient = currentUser?.role_id === ROLE_IDS.CLIENT;
+  const { data: myBookings } = useBookings(
+    { limit: 100 },
+    { enabled: isClient }
+  );
 
   const [showBookingModal, setShowBookingModal] = useState(false);
 
@@ -95,22 +102,23 @@ export default function TutorProfile({
     currentUser?.role_id === ROLE_IDS.TUTOR && currentUser.id === tutorId;
   // Modül 5: giriş yapmış öğrenci ders ayırtmadan da yazabilir; ders öncesi
   // sohbetin sınırları ve korumaları sunucuda uygulanır.
-  const mesajGonderebilir =
-    !isOwnerTutor && currentUser?.role_id === ROLE_IDS.CLIENT;
-  /*
-   * Anonimken "Ders Talep Et"e basan ziyaretçi giriş yapınca pencere
-   * KENDİLİĞİNDEN açılır (ÜK-10). `TutorProfilePage` token'a göre bu bileşenle
-   * `PublicTutorProfile` arasında takas yaptığı için burası girişten hemen
-   * sonra sıfırdan mount olur.
-   *
-   * `esler` şart: kullanıcı 42 numaralı eğitmende kapıyı açıp başka sekmeden
-   * 99'a geçtiyse, 99'un sayfası niyeti ne uygular ne de YER.
-   */
+  const mesajGonderebilir = !isOwnerTutor && isClient;
+  const dersTalepEdebilir = !isOwnerTutor && (!currentUser || isClient);
+
   useBekleyenNiyet({
     tip: "dersTalebi",
-    hazir: !!tutor && !isOwnerTutor,
+    hazir: !!tutor && dersTalepEdebilir,
     esler: (n) => n.egitmenId === tutorId,
     uygula: () => setShowBookingModal(true),
+  });
+
+  useBekleyenNiyet({
+    tip: "mesaj",
+    hazir: !!tutor && mesajGonderebilir,
+    esler: (n) => n.egitmenId === tutorId,
+    uygula: () => {
+      if (tutor) navigate(ROUTES.messageWith(tutor.id, tutor.display_name));
+    },
   });
 
   const [showReport, setShowReport] = useState(false);
@@ -119,17 +127,34 @@ export default function TutorProfile({
   if (isLoading) return <FullScreenSpinner />;
 
   if (isError || !tutor) {
+    const durum = detayDurumu({ isLoading, data: tutor, error });
+    const bulunamadi = durum === "not_found";
     return (
       <DashboardShell title="Öğretmen" navItems={navItems} sekmeler={null}>
+        {bulunamadi && <Seo title="Öğretmen bulunamadı" noindex />}
         <div className="mx-auto max-w-2xl">
           <button
-            onClick={() => navigate(-1)}
-            className="text-sm font-medium text-marka-metin hover:text-marka-metin-hover"
+            type="button"
+            onClick={geriDon}
+            className="inline-flex min-h-[44px] items-center text-sm font-medium text-marka-metin hover:text-marka-metin-hover"
           >
             ← Geri dön
           </button>
-          <div className="mt-6 flex flex-col items-center rounded-2xl border border-dashed border-slate-300 py-16 text-center ">
-            <p className="text-sm text-slate-500">Öğretmen bulunamadı.</p>
+          <div className="mt-6 flex flex-col items-center rounded-2xl border border-dashed border-slate-300 px-6 py-16 text-center ">
+            <p className="text-sm text-slate-600">
+              {bulunamadi
+                ? "Öğretmen bulunamadı."
+                : "Öğretmen bilgileri şu an yüklenemedi."}
+            </p>
+            {!bulunamadi && (
+              <button
+                type="button"
+                onClick={() => void refetch()}
+                className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-marka px-5 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover"
+              >
+                Tekrar dene
+              </button>
+            )}
           </div>
         </div>
       </DashboardShell>
@@ -157,14 +182,14 @@ export default function TutorProfile({
 
   return (
     <DashboardShell
-      title="Öğretmen Detayı"
+      title={tutor.display_name}
       navItems={navItems}
       sekmeler={null}
       center={center}
       bottom={bottom}
       mobilDetayEkrani
     >
-      {ilanSeo && (
+      {ilanSeo ? (
         <Seo
           title={ilanSeo.baslik}
           tamBaslik
@@ -175,6 +200,18 @@ export default function TutorProfile({
         >
           <JsonLd data={ilanSeo.json_ld} />
         </Seo>
+      ) : (
+        <Seo
+          title={tutor.display_name}
+          description={
+            tutor.bio ||
+            tutor.headline ||
+            `${tutor.display_name} ile özel ders.`
+          }
+          canonicalPath={ilanYolu(tutor)}
+          type="profile"
+          image={tutor.avatar_url ?? undefined}
+        />
       )}
       {/* Geniş arama açıkken sayfayı hafifçe karart; tıklayınca kapat. */}
       {searchOpen && (
@@ -203,7 +240,11 @@ export default function TutorProfile({
             <EgitmenMobilUst
               tutor={tutor}
               ucret={rate !== null ? formatRateSymbol(tutor.hourly_rate) : null}
-              rozet={hasVerifiedEducation(tutor.educations) ? <DocumentedBadge /> : undefined}
+              rozet={
+                hasVerifiedEducation(tutor.educations) ? (
+                  <DocumentedBadge href="#egitim" />
+                ) : undefined
+              }
               favoriGizli={isOwnerTutor}
               ilkDersMetni={
                 tutor.first_lesson_free !== false
@@ -259,12 +300,15 @@ export default function TutorProfile({
                   size="xl"
                   shape="square"
                 />
-                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
                   {/* Ad `p`: H1 ilan başlığıdır (Modül 6). Görünüm aynı. */}
                   <p className="text-2xl font-bold text-slate-900 ">
                     {tutor.display_name}
                   </p>
                   {tutor.is_pro && <ProBadge size="xs" />}
+                  {hasVerifiedEducation(tutor.educations) && (
+                    <DocumentedBadge href="#egitim" />
+                  )}
                 </div>
                 {tutor.is_pro && hasAnyExternalLink(tutor.external_links) && (
                   <ExternalLinksBar links={tutor.external_links} compact />
@@ -316,8 +360,9 @@ export default function TutorProfile({
                 tutor={tutor}
                 ucret={rate !== null ? formatRateSymbol(tutor.hourly_rate) : null}
               />
-              {!isOwnerTutor && (
+              {dersTalepEdebilir && (
                 <button
+                  type="button"
                   onClick={() => setShowBookingModal(true)}
                   className="mx-auto mt-4 flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-marka px-10 text-center text-base font-bold text-marka-fg shadow-sm transition hover:bg-marka-hover active:scale-95"
                 >
@@ -329,7 +374,7 @@ export default function TutorProfile({
                 </button>
               )}
               {tutor.first_lesson_free !== false && (
-                <p className="mt-2 text-center text-sm font-semibold text-emerald-600 ">
+                <p className="mt-2 text-center text-sm font-semibold text-emerald-700 ">
                   {canRequestFreeLesson ? "İlk dersin ücretsiz" : "İlk ders ücretsiz"}
                 </p>
               )}
@@ -341,19 +386,11 @@ export default function TutorProfile({
                 <button
                   type="button"
                   onClick={() => setShowReport(true)}
-                  className="text-xs font-medium text-slate-400 transition hover:text-rose-600 "
+                  className="inline-flex min-h-[44px] items-center px-3 text-xs font-medium text-slate-500 transition hover:text-rose-600 "
                 >
                   ⚐ Şikayet et
                 </button>
               </div>
-            )}
-            {showReport && (
-              <ReportModal
-                targetType="TUTOR"
-                targetId={tutorId}
-                targetLabel={tutor.display_name}
-                onClose={() => setShowReport(false)}
-              />
             )}
           </aside>
           )}
@@ -397,12 +434,10 @@ export default function TutorProfile({
               </section>
             )}
 
-            {/* Headline / İlan Başlığı */}
-            {(tutor.headline || isOwnerTutor) && (
-              <h1 className="text-3xl font-extrabold leading-tight text-slate-900 ">
-                {tutor.headline || "Öğretmen"}
-              </h1>
-            )}
+            {/* Headline / İlan Başlığı (boşsa erişilebilir tek H1 için ad düşer) */}
+            <h1 className="text-3xl font-extrabold leading-tight text-slate-900 ">
+              {tutor.headline || tutor.display_name}
+            </h1>
 
             {/* Bio */}
             {tutor.bio && (
@@ -440,6 +475,39 @@ export default function TutorProfile({
               </section>
             )}
 
+            {/* Eğitim & e-Devlet doğrulama özeti (DocumentedBadge hedefi #egitim) */}
+            {tutor.educations && tutor.educations.length > 0 && (
+              <div className="border-t border-slate-200 pt-6">
+                <OzgecmisBolumu educations={tutor.educations} />
+              </div>
+            )}
+
+            {/* Müsait Saatler — anonim kabukla (PublicTutorProfile) birebir eşlik */}
+            {tutor.availability && tutor.availability.length > 0 && (
+              <section className="border-t border-slate-200 pt-6 ">
+                <h2 className="mb-3 text-xl font-bold text-slate-900 ">
+                  Müsait Saatler
+                </h2>
+                <div className="max-w-md overflow-hidden rounded-xl ring-1 ring-slate-100 ">
+                  {weeklySchedule(tutor.availability).map(({ weekday, ranges }, i) => (
+                    <div
+                      key={weekday}
+                      className={`flex items-baseline gap-4 px-4 py-2.5 text-sm ${
+                        i % 2 ? "bg-slate-50/60 " : ""
+                      }`}
+                    >
+                      <span className="w-10 shrink-0 font-semibold text-slate-700 ">
+                        {WEEKDAYS_SHORT[weekday]}
+                      </span>
+                      <span className={ranges ? "text-slate-600 " : "text-slate-500 "}>
+                        {ranges ?? "Müsait değil"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {/* Ders puanı (alt kriter kutucukları) + değerlendirmeler — Preply
                 öğretmen profili düzeni. Dağılım çubukları "tümünü göster"
                 penceresinde (ReviewListModal). */}
@@ -461,15 +529,35 @@ export default function TutorProfile({
                 onShowAll={() => setShowReviews(true)}
               />
             </section>
+
+            {/* Mobilde de ikincil şikayet bağlantısı erişilebilir */}
+            {mobil && currentUser && !isOwnerTutor && (
+              <div className="border-t border-slate-200 pt-4 text-center">
+                <button
+                  type="button"
+                  onClick={() => setShowReport(true)}
+                  className="inline-flex min-h-[44px] items-center px-3 text-xs font-medium text-slate-500 transition hover:text-rose-600"
+                >
+                  ⚐ Profili şikayet et
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Telefonda sayfanın TEK eylemi. Öğretmen KENDİ profiline bakıyorsa
-          şerit hiç basılmaz — karttaki düğmenin `!isOwnerTutor` kapısı burada
-          da geçerli. */}
-      {mobil && !isOwnerTutor && (
+      {/* Telefonda sayfanın TEK eylemi. */}
+      {mobil && dersTalepEdebilir && (
         <DersTalepSeridi onTalep={() => setShowBookingModal(true)} />
+      )}
+
+      {showReport && (
+        <ReportModal
+          targetType="TUTOR"
+          targetId={tutorId}
+          targetLabel={tutor.display_name}
+          onClose={() => setShowReport(false)}
+        />
       )}
 
       {showBookingModal && tutor && (

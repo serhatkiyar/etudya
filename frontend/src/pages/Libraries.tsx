@@ -545,6 +545,35 @@ export default function Libraries() {
           </div>
         )}
       </div>
+
+      {/* Arz tarafı daveti: /kutuphaneler sayfasını gezen çalışma alanı ve
+          kütüphane işletmecileri için sakin, bağlamsal kayıt girişi. */}
+      <aside
+        aria-label="Kütüphane işletmecileri için"
+        className={
+          filtreli
+            ? "mx-auto mt-8 max-w-[1100px]"
+            : "mx-auto mt-10 max-w-[1216px] px-4 sm:px-6"
+        }
+      >
+        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-5">
+          <div>
+            <p className="text-sm font-semibold text-slate-900">
+              Çalışma alanın veya kütüphanen mi var?
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+              Mekânını Etudya’da listele, öğrencilerin çalışma saatleri ve olanaklarla seni kolayca bulmasını sağla.
+            </p>
+          </div>
+          <Link
+            to={ROUTES.libraryRegister}
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-marka-metin transition hover:border-marka-line hover:bg-marka-soft hover:text-marka-metin-hover"
+          >
+            Kütüphaneni listele
+            <span aria-hidden="true">→</span>
+          </Link>
+        </div>
+      </aside>
     </>
   );
 

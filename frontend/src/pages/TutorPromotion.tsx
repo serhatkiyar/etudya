@@ -54,13 +54,27 @@ function kuyrukta(p: Promotion): boolean {
 }
 
 export default function TutorPromotion() {
-  const { data: profile } = useMyTutorProfile();
+  const {
+    data: profile,
+    isLoading: profileYukleniyor,
+    isError: profileHata,
+    refetch: profileYenile,
+  } = useMyTutorProfile();
   const [seciliGun, setSeciliGun] = useState<number | null>(null);
   const [onay, setOnay] = useState(false);
   const [hata, setHata] = useState<string | null>(null);
 
-  const { data: paketler, isLoading: paketYukleniyor } = usePromotionPackages();
-  const { data: kayitlar } = useMyPromotions();
+  const {
+    data: paketler,
+    isLoading: paketYukleniyor,
+    isError: paketHata,
+    refetch: paketYenile,
+  } = usePromotionPackages();
+  const {
+    data: kayitlar,
+    isError: kayitHata,
+    refetch: kayitYenile,
+  } = useMyPromotions();
   const satinAl = useBuyPromotion();
 
   const aktif = (kayitlar ?? []).find(yururlukte);
@@ -101,7 +115,27 @@ export default function TutorPromotion() {
           </div>
         )}
 
-        {!onayli && (
+        {profileYukleniyor ? (
+          <div className="mt-8 space-y-3 border-t border-slate-200 pt-6" aria-busy="true">
+            <div className="h-6 w-48 animate-pulse rounded bg-slate-100" />
+            <div className="h-14 animate-pulse rounded-lg bg-slate-100" />
+            <div className="h-14 animate-pulse rounded-lg bg-slate-100" />
+          </div>
+        ) : profileHata ? (
+          <div
+            role="alert"
+            className="mt-8 border-t border-slate-200 pt-6 text-sm text-slate-600"
+          >
+            <p>Profil durumun yüklenemedi.</p>
+            <button
+              type="button"
+              onClick={() => void profileYenile()}
+              className="mt-3 min-h-[44px] rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
+            >
+              Tekrar dene
+            </button>
+          </div>
+        ) : !onayli && (
           <div className="mt-8 border-t border-slate-200 pt-6">
             <p className={ACIKLAMA}>
               Öne çıkarma yalnız onaylanmış ilanlar için satın alınabilir.
@@ -117,7 +151,7 @@ export default function TutorPromotion() {
         )}
 
         {/* ── Paketler ── */}
-        {onayli && (
+        {!profileYukleniyor && onayli && (
           <div className="mt-8 border-t border-slate-200 pt-6">
             <h2 className={BOLUM_BASLIGI}>
               {aktif ? "Süreni uzat" : "Paket seç"}
@@ -134,6 +168,20 @@ export default function TutorPromotion() {
                 {[0, 1, 2].map((i) => (
                   <div key={i} className="h-14 animate-pulse rounded-lg bg-slate-100" />
                 ))}
+              </div>
+            ) : paketHata ? (
+              <div
+                role="alert"
+                className="mt-5 rounded-lg border border-slate-200 bg-slate-50 px-4 py-5 text-center"
+              >
+                <p className={ACIKLAMA}>Öne çıkarma paketleri yüklenemedi.</p>
+                <button
+                  type="button"
+                  onClick={() => void paketYenile()}
+                  className="mt-3 min-h-[44px] rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
+                >
+                  Tekrar dene
+                </button>
               </div>
             ) : (
               <ul className="mt-5 divide-y divide-slate-200">
@@ -204,7 +252,21 @@ export default function TutorPromotion() {
         )}
 
         {/* ── Geçmiş ── */}
-        {kayitlar && (
+        {kayitHata ? (
+          <div
+            role="alert"
+            className="mt-12 border-t border-slate-200 pt-6 text-sm text-slate-600"
+          >
+            <p>Satın alma geçmişin yüklenemedi.</p>
+            <button
+              type="button"
+              onClick={() => void kayitYenile()}
+              className="mt-3 min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition hover:bg-slate-50"
+            >
+              Tekrar dene
+            </button>
+          </div>
+        ) : kayitlar && (
           <div className="mt-12 border-t border-slate-200 pt-6">
             <h2 className={BOLUM_BASLIGI}>Satın alma geçmişi</h2>
             {kayitlar.length === 0 ? (

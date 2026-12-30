@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { Avatar } from "@/components/Avatar";
@@ -49,6 +49,11 @@ export function OgrenciPaneli({
   const panelRef = useRef<HTMLDivElement>(null);
   const [sekme, setSekme] = useState<Sekme>("dersler");
   useModalA11y({ open: !!ogrenci, onClose, panelRef, lockScroll: false });
+
+  // Başka bir kişi açıldığında önceki sekmede kalmasın.
+  useEffect(() => {
+    setSekme("dersler");
+  }, [ogrenci?.client_id]);
 
   const dersler = useBookings(
     { client_id: ogrenci?.client_id, limit: 100 },
@@ -134,7 +139,12 @@ export function OgrenciPaneli({
 
         <div className="flex-1 px-5 py-5">
           {sekme === "dersler" ? (
-            <DerslerSekmesi dersler={dersler.data} yukleniyor={dersler.isLoading} />
+            <DerslerSekmesi
+              dersler={dersler.data}
+              yukleniyor={dersler.isLoading}
+              hata={dersler.isError}
+              onTekrar={() => void dersler.refetch()}
+            />
           ) : (
             <GenelSekmesi ogrenci={ogrenci} dersler={dersler.data} />
           )}
@@ -148,9 +158,13 @@ export function OgrenciPaneli({
 function DerslerSekmesi({
   dersler,
   yukleniyor,
+  hata,
+  onTekrar,
 }: {
   dersler: BookingOut[] | undefined;
   yukleniyor: boolean;
+  hata: boolean;
+  onTekrar: () => void;
 }) {
   const simdi = Date.now();
   const { yaklasan, gecmis } = useMemo(() => {
@@ -174,6 +188,22 @@ function DerslerSekmesi({
         {Array.from({ length: 3 }).map((_, i) => (
           <div key={i} className="h-16 animate-pulse rounded-lg bg-slate-100" />
         ))}
+      </div>
+    );
+  }
+
+  if (hata) {
+    return (
+      <div role="alert" className="py-12 text-center">
+        <p className={ETIKET}>Dersler yüklenemedi</p>
+        <p className={`mt-2 ${ACIKLAMA}`}>Bağlantını kontrol edip tekrar dene.</p>
+        <button
+          type="button"
+          onClick={onTekrar}
+          className="mt-4 min-h-[44px] rounded-lg bg-marka px-4 py-2 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover"
+        >
+          Tekrar dene
+        </button>
       </div>
     );
   }

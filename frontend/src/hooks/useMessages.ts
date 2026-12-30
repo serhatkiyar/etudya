@@ -54,10 +54,15 @@ export function useMessages(conversationId: number | null) {
 
 export function useMessagesUnreadCount() {
   const token = useAuthStore((s) => s.token);
+  const roleId = useAuthStore((s) => s.user?.role_id);
+  const canMessageRole =
+    roleId === ROLE_IDS.CLIENT ||
+    roleId === ROLE_IDS.TUTOR ||
+    roleId === ROLE_IDS.LIBRARY_OPERATOR;
   return useQuery({
     queryKey: ["messages", "unread"],
     queryFn: unreadCount,
-    enabled: !!token,
+    enabled: Boolean(token && canMessageRole),
   });
 }
 

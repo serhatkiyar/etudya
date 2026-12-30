@@ -46,6 +46,13 @@ function Trend({ trend }: { trend: MetricTrend }) {
 function KazancGrafigi({ points, periyot }: { points: AnalyticsSeriesPoint[]; periyot: AnalyticsPeriod }) {
   if (points.length === 0) return null;
   const enBuyuk = Math.max(0, ...points.map((p) => p.earnings));
+  if (enBuyuk === 0) {
+    return (
+      <p className={`mt-6 rounded-lg bg-slate-50 px-4 py-5 text-center ${KUCUK_ACIKLAMA}`}>
+        Bu dönemde henüz tamamlanan ücretli ders kazancı yok.
+      </p>
+    );
+  }
   const genislik = points.length;
   const ortaEtiket =
     points.length > 2 ? points[Math.floor((points.length - 1) / 2)] : null;
@@ -80,8 +87,10 @@ function KazancGrafigi({ points, periyot }: { points: AnalyticsSeriesPoint[]; pe
               y={100 - yukseklik}
               width={0.7}
               height={yukseklik}
-              className="fill-marka"
-            />
+              className="fill-marka transition-opacity hover:opacity-80"
+            >
+              <title>{`${p.label}: ${formatTRY(p.earnings, "0 TL")}`}</title>
+            </rect>
           );
         })}
       </svg>
@@ -203,7 +212,19 @@ export default function TutorAnalytics() {
                   </p>
 
                   {seri.isError && !seri.data ? (
-                    <p className={`mt-6 ${KUCUK_ACIKLAMA}`}>Kazanç grafiği yüklenemedi.</p>
+                    <div
+                      role="alert"
+                      className="mt-6 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-4 py-3"
+                    >
+                      <p className={KUCUK_ACIKLAMA}>Kazanç grafiği yüklenemedi.</p>
+                      <button
+                        type="button"
+                        onClick={() => void seri.refetch()}
+                        className="text-sm font-semibold text-marka-metin underline underline-offset-2"
+                      >
+                        Tekrar dene
+                      </button>
+                    </div>
                   ) : !seri.data ? (
                     <div className="mt-6 h-24 animate-pulse rounded-lg bg-slate-100 sm:h-28" />
                   ) : (

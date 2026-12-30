@@ -160,7 +160,7 @@ const SAYFALAR: Sayfa[] = [
         : url.includes("distribution")
           ? null
           : undefined,
-    hataIsareti: /Öğretmen bulunamadı/,
+    hataIsareti: /Öğretmen (bulunamadı|bilgileri şu an yüklenemedi)/,
     basariIsareti: /Seyhan LGS matematik dersleri/,
   },
   {

@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation, useSearchParams } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
-import { register } from "@/api/auth";
+import { fetchMe, login, register } from "@/api/auth";
+import { ROUTES } from "@/lib/routes";
+import { ROLE_IDS } from "@/types";
 
 import { KayitAkisi } from "./KayitAkisi";
 
@@ -31,27 +33,45 @@ vi.mock("@/api/auth", async () => {
   };
 });
 
-function kur(rol: "client" | "tutor" = "client") {
+function AdresGozcusu() {
+  const konum = useLocation();
+  return <div data-testid="adres">{konum.pathname + konum.search}</div>;
+}
+
+function kur(
+  rol: "client" | "tutor" = "client",
+  secenekler?: {
+    initialEntries?: string[];
+    onSuccess?: () => void;
+    onGirisYap?: (email: string) => void;
+  }
+) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>
-        <KayitAkisi baslangicRolu={rol} girisBaglantisi={<span>giris</span>} />
+      <MemoryRouter initialEntries={secenekler?.initialEntries}>
+        <AdresGozcusu />
+        <KayitAkisi
+          baslangicRolu={rol}
+          onSuccess={secenekler?.onSuccess}
+          onGirisYap={secenekler?.onGirisYap}
+          girisBaglantisi={<span>giris</span>}
+        />
       </MemoryRouter>
     </QueryClientProvider>
   );
 }
 
 describe("KayitAkisi — ilk ekran", () => {
-  it("YALNIZ e-posta sorar; ad, soyad ve parola GÖRÜNMEZ", async () => {
+  it("YALNIZ e-posta sorar; ad, soyad ve şifre GÖRÜNMEZ", async () => {
     kur();
     expect(screen.getByLabelText(/E-posta/i)).toBeTruthy();
     // Asıl iddia bu: ilk ekranda başka alan YOK.
     expect(screen.queryByLabelText(/^Adınız/i)).toBeNull();
     expect(screen.queryByLabelText(/^Soyadınız/i)).toBeNull();
-    expect(screen.queryByLabelText(/Parola/i)).toBeNull();
+    expect(screen.queryByLabelText(/Şifre/i)).toBeNull();
   });
 
   it("onay KUTUSU yok, cümle var", async () => {
@@ -107,9 +127,35 @@ describe("KayitAkisi — ilk ekran", () => {
     expect(screen.getByRole("button", { name: /Öğretmen misin\?/ })).toBeTruthy();
   });
 
-  it("öğretmen kaydında 'Öğretmen misin?' satırı yoktur", async () => {
-    kur("tutor");
+  it("öğretmen kaydında 'Öğretmen misin?' satırı yoktur ama 'Üye kaydına geç' vardır", async () => {
+    const kullanici = userEvent.setup();
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    function DinamikKabuk() {
+      const [sp] = useSearchParams();
+      const rol = sp.get("role") === "tutor" ? "tutor" : "client";
+      return (
+        <>
+          <AdresGozcusu />
+          <KayitAkisi baslangicRolu={rol} girisBaglantisi={<span>giris</span>} />
+        </>
+      );
+    }
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/kayit?role=tutor"]}>
+          <DinamikKabuk />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
     expect(screen.queryByRole("button", { name: /Öğretmen misin\?/ })).toBeNull();
+    const gecDugmesi = screen.getByRole("button", { name: /Üye kaydına geç/i });
+    await kullanici.click(gecDugmesi);
+
+    expect(await screen.findByRole("heading", { name: "Üye kaydı" })).toBeTruthy();
+    expect(screen.getByTestId("adres").textContent).toBe("/kayit");
   });
 
   it("ilk adımın düğmesi ne yapacağını söyler", async () => {
@@ -130,7 +176,7 @@ describe("KayitAkisi — ilk ekran", () => {
 });
 
 describe("KayitAkisi — adımlar arası geçiş", () => {
-  it("e-posta → ad/soyad → parola sırasıyla ilerler", async () => {
+  it("e-posta → ad/soyad → şifre sırasıyla ilerler", async () => {
     const kullanici = userEvent.setup();
     kur();
 
@@ -149,7 +195,9 @@ describe("KayitAkisi — adımlar arası geçiş", () => {
     await kullanici.click(screen.getByRole("button", { name: "Devam et" }));
 
     // 3. adim
-    expect(await screen.findByLabelText(/Parola/i)).toBeTruthy();
+    expect(
+      await screen.findByLabelText(/^Şifre/i, { selector: "input" })
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Kayıt Ol" })).toBeTruthy();
   });
 
@@ -188,31 +236,79 @@ describe("KayitAkisi — adımlar arası geçiş", () => {
   });
 });
 
-describe("KayitAkisi — hata", () => {
-  it("409 hatası duyurulur ve düzeltilip ilerleyince sonraki adımda KALMAZ", async () => {
-    // Regresyon: hata kutusu role="alert" değildi (ekran okuyucu duymuyordu)
-    // ve e-posta düzeltilip ilerlenince ad/parola adımlarında da duruyordu.
-    vi.mocked(register).mockRejectedValueOnce({
-      isAxiosError: true,
-      response: { status: 409, data: { detail: "Email already registered" } },
-    });
+describe("KayitAkisi — modal bağlam koruma (S4)", () => {
+  it("modal içi üye kaydı sayfayı KORUR, ana sayfaya yönlendirmez", async () => {
+    vi.mocked(register).mockResolvedValueOnce({} as never);
+    vi.mocked(login).mockResolvedValueOnce({ access_token: "tok" } as never);
+    vi.mocked(fetchMe).mockResolvedValueOnce({
+      id: 7,
+      role_id: ROLE_IDS.CLIENT,
+      email: "ada@ornek.com",
+    } as never);
+
+    const onSuccess = vi.fn();
     const kullanici = userEvent.setup();
-    kur();
+    kur("client", {
+      initialEntries: ["/egitmenler/ali-42?ders=Matematik"],
+      onSuccess,
+    });
 
     await kullanici.type(screen.getByLabelText(/E-posta/i), "ada@ornek.com");
     await kullanici.click(screen.getByRole("button", { name: "E-posta ile kaydol" }));
     await kullanici.type(await screen.findByLabelText(/^Adınız/i), "Ada");
     await kullanici.type(screen.getByLabelText(/^Soyadınız/i), "Deneme");
     await kullanici.click(screen.getByRole("button", { name: "Devam et" }));
-    await kullanici.type(await screen.findByLabelText(/Parola/i), "GucluParola123!");
+    await kullanici.type(
+      await screen.findByLabelText(/^Şifre/i, { selector: "input" }),
+      "GucluSifre123!"
+    );
     await kullanici.click(screen.getByRole("button", { name: "Kayıt Ol" }));
 
-    // 409 → e-posta adımına dönülür, hata duyurulur.
+    await vi.waitFor(() => {
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByTestId("adres").textContent).toBe(
+      "/egitmenler/ali-42?ders=Matematik"
+    );
+  });
+});
+
+describe("KayitAkisi — hata", () => {
+  it("409 hatası duyurulur, kurtarma bağlantıları görünür ve düzeltilip ilerleyince KALMAZ", async () => {
+    // Regresyon: hata kutusu role="alert" değildi (ekran okuyucu duymuyordu)
+    // ve e-posta düzeltilip ilerlenince ad/şifre adımlarında da duruyordu.
+    vi.mocked(register).mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 409, data: { detail: "Email already registered" } },
+    });
+    const onGirisYap = vi.fn();
+    const kullanici = userEvent.setup();
+    kur("client", { onGirisYap });
+
+    await kullanici.type(screen.getByLabelText(/E-posta/i), "ada@ornek.com");
+    await kullanici.click(screen.getByRole("button", { name: "E-posta ile kaydol" }));
+    await kullanici.type(await screen.findByLabelText(/^Adınız/i), "Ada");
+    await kullanici.type(screen.getByLabelText(/^Soyadınız/i), "Deneme");
+    await kullanici.click(screen.getByRole("button", { name: "Devam et" }));
+    await kullanici.type(
+      await screen.findByLabelText(/^Şifre/i, { selector: "input" }),
+      "GucluSifre123!"
+    );
+    await kullanici.click(screen.getByRole("button", { name: "Kayıt Ol" }));
+
+    // 409 → e-posta adımına dönülür, hata duyurulur ve kurtarma eylemleri çıkar.
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByLabelText(/E-posta/i)).toBeTruthy();
+    const girisBtn = screen.getByRole("button", { name: "Bu e-posta ile giriş yap" });
+    const sifreUnuttumLink = screen.getByRole("link", { name: "Şifremi unuttum" });
+    expect(sifreUnuttumLink.getAttribute("href")).toBe(ROUTES.forgotPassword);
+
+    await kullanici.click(girisBtn);
+    expect(onGirisYap).toHaveBeenCalledWith("ada@ornek.com");
 
     await kullanici.click(screen.getByRole("button", { name: "E-posta ile kaydol" }));
     expect(await screen.findByLabelText(/^Adınız/i)).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bu e-posta ile giriş yap" })).toBeNull();
   });
 });

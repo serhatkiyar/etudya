@@ -1,5 +1,12 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Field } from "@/components/ui/Field";
+import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Modal } from "@/components/ui/Modal";
+import {
+  CheckboxField,
+  OutlinedInput,
+  OutlinedSelect,
+  OutlinedTextarea,
+  SearchField,
+} from "@/components/ui/FormFields";
 import { DashboardShell } from "@/components/DashboardShell";
 import { navForRole, UYE_NAV } from "@/lib/nav";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -112,8 +119,19 @@ const DUE_CLS: Record<DueGroup, string> = {
   none: "",
 };
 
-const inputCls =
-  "w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 outline-none transition focus:border-marka-mid focus:ring-2 focus:ring-marka/20 ";
+/** Kısa geçişlerde (< 250 ms) iskelet flaşını önler (NN/g tepki süreleri). */
+function useDelayedTrue(active: boolean, delayMs = 250): boolean {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      setShown(false);
+      return;
+    }
+    const id = window.setTimeout(() => setShown(true), delayMs);
+    return () => window.clearTimeout(id);
+  }, [active, delayMs]);
+  return shown;
+}
 
 const hhmm = new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" });
 const shortDate = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short" });
@@ -180,7 +198,9 @@ function DueChip({ iso, recurrence }: { iso?: string | null; recurrence?: string
 
 // ── Liste (proje) oluştur / düzenle ──
 function ListModal({ list, onClose, onCreated }: { list?: TaskList | null; onClose: () => void; onCreated?: (l: TaskList) => void }) {
+  const nameId = useId();
   const [name, setName] = useState(list?.name ?? "");
+  const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [color, setColor] = useState<string | null>(list?.color ?? COLORS[5]);
   const create = useCreateTaskList();
   const update = useUpdateTaskList();
@@ -191,7 +211,8 @@ function ListModal({ list, onClose, onCreated }: { list?: TaskList | null; onClo
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
-      toast.error("Proje adı boş olamaz.");
+      setNameError("Proje adı boş olamaz.");
+      document.getElementById(nameId)?.focus();
       return;
     }
     const onError = (err: unknown) => toast.error(getErrorMessage(err, "İşlem başarısız."));
@@ -209,38 +230,55 @@ function ListModal({ list, onClose, onCreated }: { list?: TaskList | null; onClo
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-slate-100 animate-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-slate-900 ">{isEdit ? "Projeyi Düzenle" : "Yeni Proje"}</h2>
-        <form onSubmit={submit} className="mt-4 space-y-4">
-          <input autoFocus maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Örn. Matematik" className={inputCls} />
-          <div className="flex flex-wrap gap-2">
+    <Modal open onClose={onClose} title={isEdit ? "Projeyi Düzenle" : "Yeni Proje"} maxWidth="max-w-sm">
+      <form onSubmit={submit} noValidate className="space-y-4">
+        <OutlinedInput
+          id={nameId}
+          label="Proje adı"
+          required
+          autoFocus
+          maxLength={120}
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            if (nameError) setNameError(undefined);
+          }}
+          placeholder="Örn. Matematik"
+          error={nameError}
+        />
+        <div>
+          <span className="mb-1.5 block text-xs font-medium text-slate-500">Renk</span>
+          <div role="radiogroup" aria-label="Proje rengi" className="flex flex-wrap gap-2">
             {COLORS.map((c) => (
               <button
                 key={c}
                 type="button"
+                role="radio"
+                aria-checked={color === c}
                 onClick={() => setColor(c)}
                 aria-label={`Renk ${c}`}
-                className={`h-7 w-7 rounded-full transition ${color === c ? "ring-2 ring-offset-2 ring-slate-400 " : ""}`}
+                className={`h-7 w-7 rounded-full transition focus:outline-none focus-visible:ring-2 focus-visible:ring-marka-focus focus-visible:ring-offset-2 ${color === c ? "ring-2 ring-offset-2 ring-slate-400" : ""}`}
                 style={{ backgroundColor: c }}
               />
             ))}
           </div>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="rounded-xl px-4 py-2 text-sm font-medium text-slate-500 transition hover:bg-slate-100 ">İptal</button>
-            <button type="submit" disabled={pending} className="rounded-xl bg-marka px-5 py-2 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover disabled:opacity-60">
-              {pending ? "Kaydediliyor…" : isEdit ? "Kaydet" : "Oluştur"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        </div>
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="rounded-xl px-4 py-2 text-sm font-medium text-slate-500 transition hover:bg-slate-100">İptal</button>
+          <button type="submit" disabled={pending} className="rounded-xl bg-marka px-5 py-2 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover disabled:opacity-60">
+            {pending ? "Kaydediliyor…" : isEdit ? "Kaydet" : "Oluştur"}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
 // ── Etiket oluştur / düzenle ──
 function LabelModal({ label, onClose }: { label?: TaskLabel | null; onClose: () => void }) {
+  const nameId = useId();
   const [name, setName] = useState(label?.name ?? "");
+  const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [color, setColor] = useState<string | null>(label?.color ?? COLORS[8]);
   const create = useCreateLabel();
   const update = useUpdateLabel();
@@ -251,7 +289,8 @@ function LabelModal({ label, onClose }: { label?: TaskLabel | null; onClose: () 
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
-      toast.error("Etiket adı boş olamaz.");
+      setNameError("Etiket adı boş olamaz.");
+      document.getElementById(nameId)?.focus();
       return;
     }
     const onError = (err: unknown) => toast.error(getErrorMessage(err, "İşlem başarısız."));
@@ -269,23 +308,45 @@ function LabelModal({ label, onClose }: { label?: TaskLabel | null; onClose: () 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-slate-100 " onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold text-slate-900 ">{isEdit ? "Etiketi Düzenle" : "Yeni Etiket"}</h2>
-        <form onSubmit={submit} className="mt-4 space-y-4">
-          <input autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Örn. acil" className={inputCls} />
-          <div className="flex flex-wrap gap-2">
+    <Modal open onClose={onClose} title={isEdit ? "Etiketi Düzenle" : "Yeni Etiket"} maxWidth="max-w-sm">
+      <form onSubmit={submit} noValidate className="space-y-4">
+        <OutlinedInput
+          id={nameId}
+          label="Etiket adı"
+          required
+          autoFocus
+          maxLength={60}
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            if (nameError) setNameError(undefined);
+          }}
+          placeholder="Örn. acil"
+          error={nameError}
+        />
+        <div>
+          <span className="mb-1.5 block text-xs font-medium text-slate-500">Renk</span>
+          <div role="radiogroup" aria-label="Etiket rengi" className="flex flex-wrap gap-2">
             {COLORS.map((c) => (
-              <button key={c} type="button" onClick={() => setColor(c)} className={`h-7 w-7 rounded-full transition ${color === c ? "ring-2 ring-offset-2 ring-slate-400 " : ""}`} style={{ backgroundColor: c }} />
+              <button
+                key={c}
+                type="button"
+                role="radio"
+                aria-checked={color === c}
+                aria-label={`Renk ${c}`}
+                onClick={() => setColor(c)}
+                className={`h-7 w-7 rounded-full transition focus:outline-none focus-visible:ring-2 focus-visible:ring-marka-focus focus-visible:ring-offset-2 ${color === c ? "ring-2 ring-offset-2 ring-slate-400" : ""}`}
+                style={{ backgroundColor: c }}
+              />
             ))}
           </div>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="rounded-xl px-4 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100 ">İptal</button>
-            <button type="submit" disabled={pending} className="rounded-xl bg-marka px-5 py-2 text-sm font-semibold text-marka-fg hover:bg-marka-hover disabled:opacity-60">{pending ? "Kaydediliyor…" : isEdit ? "Kaydet" : "Oluştur"}</button>
-          </div>
-        </form>
-      </div>
-    </div>
+        </div>
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="rounded-xl px-4 py-2 text-sm font-medium text-slate-500 transition hover:bg-slate-100">İptal</button>
+          <button type="submit" disabled={pending} className="rounded-xl bg-marka px-5 py-2 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover disabled:opacity-60">{pending ? "Kaydediliyor…" : isEdit ? "Kaydet" : "Oluştur"}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -301,7 +362,9 @@ function TaskDetailModal({ task, lists, allLabels, onClose }: { task: Task; list
   const createLabel = useCreateLabel();
   const { data: bookings } = useBookings({});
 
+  const titleId = useId();
   const [title, setTitle] = useState(task.title);
+  const [titleError, setTitleError] = useState<string | undefined>(undefined);
   const [description, setDescription] = useState(task.description ?? "");
   const [priority, setPriority] = useState<TaskPriority>(task.priority);
   const [due, setDue] = useState(isoToLocalInput(task.due_at));
@@ -330,9 +393,21 @@ function TaskDetailModal({ task, lists, allLabels, onClose }: { task: Task; list
     }
   };
 
-  const save = () => {
+  const addSubtask = () => {
+    const t = newSub.trim();
+    if (!t) return;
+    createSub.mutate(
+      { taskId: task.id, title: t },
+      { onError: (err) => toast.error(getErrorMessage(err, "Eklenemedi.")) }
+    );
+    setNewSub("");
+  };
+
+  const save = (e: FormEvent) => {
+    e.preventDefault();
     if (!title.trim()) {
-      toast.error("Görev başlığı boş olamaz.");
+      setTitleError("Görev başlığı boş olamaz.");
+      document.getElementById(titleId)?.focus();
       return;
     }
     update.mutate(
@@ -363,160 +438,183 @@ function TaskDetailModal({ task, lists, allLabels, onClose }: { task: Task; list
   const subtasks = task.subtasks ?? [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-slate-100 animate-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start justify-between">
-          <h2 className="text-lg font-bold text-slate-900 ">Görev Detayı</h2>
-          <button onClick={onClose} aria-label="Kapat" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 ">
-            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-          </button>
-        </div>
+    <Modal open onClose={onClose} title="Görev Detayı" maxWidth="max-w-lg">
+      <form onSubmit={save} noValidate className="space-y-4">
+        <OutlinedInput
+          id={titleId}
+          label="Başlık"
+          required
+          maxLength={200}
+          value={title}
+          onChange={(e) => {
+            setTitle(e.target.value);
+            if (titleError) setTitleError(undefined);
+          }}
+          error={titleError}
+        />
 
-        <div className="mt-4 space-y-4">
-          <Field label="Başlık" required labelClassName="mb-1.5 block text-xs font-medium text-slate-500 ">
-            {(id) => (
-                <input
-                    id={id} maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} className={inputCls} />
-            )}
-          </Field>
-          <Field label="Açıklama" labelClassName="mb-1.5 block text-xs font-medium text-slate-500 ">
-            {(id) => (
-                <textarea
-                    id={id} rows={3} maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} className={inputCls} />
-            )}
-          </Field>
+        <OutlinedTextarea
+          label="Açıklama"
+          rows={3}
+          maxLength={4000}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Görev notları (opsiyonel)"
+        />
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <span className="mb-1.5 block text-xs font-medium text-slate-500 ">Öncelik</span>
-              <div role="group" aria-label="Öncelik" className="flex gap-1.5">
-                {([1, 2, 3, 4] as TaskPriority[]).map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setPriority(p)}
-                    className={`flex flex-1 items-center justify-center gap-1 rounded-lg border py-2 text-xs font-semibold transition ${
-                      priority === p ? "border-marka-mid bg-marka-soft " : "border-slate-200 "
-                    }`}
-                  >
-                    <PriorityFlag p={p} className="h-3.5 w-3.5" />
-                    {PRIO[p].label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <Field label="Son tarih" labelClassName="mb-1.5 block text-xs font-medium text-slate-500 ">
-              {(id) => (
-                  <input
-                    id={id} type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} className={inputCls} />
-              )}
-            </Field>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Tekrar" labelClassName="mb-1.5 block text-xs font-medium text-slate-500 ">
-              {(id) => (
-                  <select
-                    id={id} value={recurrence} onChange={(e) => setRecurrence(e.target.value)} className={inputCls}>
-                    <option value="">Tekrar yok</option>
-                    <option value="daily">Her gün</option>
-                    <option value="weekdays">Hafta içi</option>
-                    <option value="weekly">Her hafta</option>
-                    <option value="monthly">Her ay</option>
-                    <option value="yearly">Her yıl</option>
-                  </select>
-              )}
-            </Field>
-            <Field label="Proje" labelClassName="mb-1.5 block text-xs font-medium text-slate-500 ">
-              {(id) => (
-                  <select
-                    id={id} value={listId} onChange={(e) => setListId(Number(e.target.value))} className={inputCls}>
-                    {lists.map((l) => (<option key={l.id} value={l.id}>{l.name}</option>))}
-                  </select>
-              )}
-            </Field>
-          </div>
-
-          {/* Hatırlatıcılar */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            {/* Alt bileşen kendi kontrollerini çizer; <label> hiçbir kontrole
-                bağlanamaz, grup adı olarak duyurulur. */}
-            <span className="mb-1.5 block text-xs font-medium text-slate-500 ">Hatırlatıcılar</span>
-            <div role="group" aria-label="Hatırlatıcılar">
-              <ReminderEditor reminders={reminders} due={due ? localInputToIso(due) : null} onChange={setReminders} />
-            </div>
-          </div>
-
-          <Field label="Ders (opsiyonel)" labelClassName="mb-1.5 block text-xs font-medium text-slate-500 ">
-            {(id) => (
-                <select
-                    id={id} value={bookingId} onChange={(e) => setBookingId(e.target.value === "" ? "" : Number(e.target.value))} className={inputCls}>
-                  <option value="">— Yok —</option>
-                  {(bookings ?? []).map((b) => (
-                    <option key={b.id} value={b.id}>{(isClient ? b.tutor_name : b.client_name) || `Ders #${b.id}`}</option>
-                  ))}
-                </select>
-            )}
-          </Field>
-
-          {/* Etiketler */}
-          <div>
-            <span className="mb-1.5 block text-xs font-medium text-slate-500 ">Etiketler</span>
-            <div role="group" aria-label="Etiketler" className="flex flex-wrap gap-1.5">
-              {allLabels.map((l) => {
-                const on = labelIds.includes(l.id);
-                return (
-                  <button
-                    key={l.id}
-                    type="button"
-                    onClick={() => toggleLabel(l.id)}
-                    className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${on ? "ring-2 ring-offset-1 " : "opacity-60"}`}
-                    style={{ backgroundColor: (l.color || "#64748b") + "22", color: l.color || "#64748b" }}
-                  >
-                    @{l.name}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-2 flex gap-2">
-              <input value={newLabel} maxLength={60} onChange={(e) => setNewLabel(e.target.value)} placeholder="Yeni etiket…" className={inputCls}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addNewLabel(); } }} />
-              <button type="button" onClick={addNewLabel} className="rounded-xl bg-slate-100 px-3 text-sm font-semibold text-slate-600 hover:bg-slate-200 ">Ekle</button>
-            </div>
-          </div>
-
-          {/* Alt görevler */}
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-500 ">
-              Alt görevler ({subtasks.filter((s) => s.is_done).length}/{subtasks.length})
-            </label>
-            <div className="space-y-1.5">
-              {subtasks.map((s) => (
-                <div key={s.id} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5 ">
-                  <input type="checkbox" checked={s.is_done} onChange={() => updateSub.mutate({ id: s.id, payload: { is_done: !s.is_done } })} className="h-4 w-4 rounded border-slate-300 text-marka-metin focus:ring-marka-focus accent-marka" />
-                  <span className={`flex-1 text-sm ${s.is_done ? "text-slate-400 line-through" : "text-slate-700 "}`}>{s.title}</span>
-                  <button onClick={() => deleteSub.mutate(s.id)} aria-label="Sil" className="rounded p-1 text-slate-400 hover:text-red-500">
-                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-                  </button>
-                </div>
+            <span className="mb-1.5 block text-xs font-medium text-slate-500">Öncelik</span>
+            <div role="radiogroup" aria-label="Öncelik" className="flex gap-1.5">
+              {([1, 2, 3, 4] as TaskPriority[]).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  role="radio"
+                  aria-checked={priority === p}
+                  onClick={() => setPriority(p)}
+                  className={`flex h-[42px] flex-1 items-center justify-center gap-1 rounded-xl border text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-marka/30 ${
+                    priority === p
+                      ? "border-marka-mid bg-marka-soft text-marka-metin"
+                      : "border-slate-200 text-slate-700 hover:border-slate-300"
+                  }`}
+                >
+                  <PriorityFlag p={p} className="h-3.5 w-3.5" />
+                  {PRIO[p].label}
+                </button>
               ))}
             </div>
-            <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); const t = newSub.trim(); if (!t) return; createSub.mutate({ taskId: task.id, title: t }, { onError: (err) => toast.error(getErrorMessage(err, "Eklenemedi.")) }); setNewSub(""); }}>
-              <input value={newSub} maxLength={200} onChange={(e) => setNewSub(e.target.value)} placeholder="Alt görev ekle…" className={inputCls} />
-              <button type="submit" className="rounded-xl bg-slate-100 px-3 text-sm font-semibold text-slate-600 hover:bg-slate-200 ">Ekle</button>
-            </form>
+          </div>
+          <OutlinedInput
+            label="Son tarih"
+            type="datetime-local"
+            value={due}
+            onChange={(e) => setDue(e.target.value)}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <OutlinedSelect
+            label="Tekrar"
+            value={recurrence}
+            onChange={(e) => setRecurrence(e.target.value)}
+          >
+            <option value="">Tekrar yok</option>
+            <option value="daily">Her gün</option>
+            <option value="weekdays">Hafta içi</option>
+            <option value="weekly">Her hafta</option>
+            <option value="monthly">Her ay</option>
+            <option value="yearly">Her yıl</option>
+          </OutlinedSelect>
+          <OutlinedSelect
+            label="Proje"
+            value={listId}
+            onChange={(e) => setListId(Number(e.target.value))}
+          >
+            {lists.map((l) => (<option key={l.id} value={l.id}>{l.name}</option>))}
+          </OutlinedSelect>
+        </div>
+
+        {/* Hatırlatıcılar */}
+        <div>
+          <span className="mb-1.5 block text-xs font-medium text-slate-500">Hatırlatıcılar</span>
+          <div role="group" aria-label="Hatırlatıcılar">
+            <ReminderEditor reminders={reminders} due={due ? localInputToIso(due) : null} onChange={setReminders} />
           </div>
         </div>
 
-        <div className="mt-6 flex items-center justify-between">
-          <button onClick={() => del.mutate(task.id, { onSuccess: () => { toast.success("Görev silindi."); onClose(); }, onError: (err) => toast.error(getErrorMessage(err, "Silinemedi.")) })} disabled={del.isPending} className="rounded-xl px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50 ">Sil</button>
-          <div className="flex gap-2">
-            <button onClick={onClose} className="rounded-xl px-4 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100 ">Kapat</button>
-            <button onClick={save} disabled={update.isPending} className="rounded-xl bg-marka px-5 py-2 text-sm font-semibold text-marka-fg hover:bg-marka-hover disabled:opacity-60">{update.isPending ? "Kaydediliyor…" : "Kaydet"}</button>
+        <OutlinedSelect
+          label="Ders (opsiyonel)"
+          value={bookingId}
+          onChange={(e) => setBookingId(e.target.value === "" ? "" : Number(e.target.value))}
+        >
+          <option value="">— Yok —</option>
+          {(bookings ?? []).map((b) => (
+            <option key={b.id} value={b.id}>{(isClient ? b.tutor_name : b.client_name) || `Ders #${b.id}`}</option>
+          ))}
+        </OutlinedSelect>
+
+        {/* Etiketler */}
+        <div>
+          <span className="mb-1.5 block text-xs font-medium text-slate-500">Etiketler</span>
+          <div role="group" aria-label="Etiketler" className="flex flex-wrap gap-1.5">
+            {allLabels.map((l) => {
+              const on = labelIds.includes(l.id);
+              return (
+                <button
+                  key={l.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggleLabel(l.id)}
+                  className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${on ? "ring-2 ring-offset-1" : "opacity-60"}`}
+                  style={{ backgroundColor: (l.color || "#64748b") + "22", color: l.color || "#64748b" }}
+                >
+                  @{l.name}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-2.5 flex items-stretch gap-2">
+            <OutlinedInput
+              label="Yeni etiket"
+              maxLength={60}
+              value={newLabel}
+              onChange={(e) => setNewLabel(e.target.value)}
+              placeholder="Örn. fizik"
+              wrapperClassName="min-w-0 flex-1"
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addNewLabel(); } }}
+            />
+            <button type="button" onClick={addNewLabel} className="rounded-xl bg-slate-100 px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-200">Ekle</button>
           </div>
         </div>
-      </div>
-    </div>
+
+        {/* Alt görevler */}
+        <div>
+          <span className="mb-1.5 block text-xs font-medium text-slate-500">
+            Alt görevler ({subtasks.filter((s) => s.is_done).length}/{subtasks.length})
+          </span>
+          <div className="space-y-1.5">
+            {subtasks.map((s) => (
+              <div key={s.id} className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2">
+                <CheckboxField
+                  checked={s.is_done}
+                  onChange={() => updateSub.mutate({ id: s.id, payload: { is_done: !s.is_done } })}
+                  label={
+                    <span className={s.is_done ? "text-slate-400 line-through" : "text-slate-700"}>
+                      {s.title}
+                    </span>
+                  }
+                  wrapperClassName="min-w-0 flex-1"
+                />
+                <button type="button" onClick={() => deleteSub.mutate(s.id)} aria-label="Alt görevi sil" className="rounded p-1 text-slate-400 transition hover:text-red-500">
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2.5 flex items-stretch gap-2">
+            <OutlinedInput
+              label="Alt görev ekle"
+              maxLength={200}
+              value={newSub}
+              onChange={(e) => setNewSub(e.target.value)}
+              placeholder="Örn. Soru 1-10 çöz"
+              wrapperClassName="min-w-0 flex-1"
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addSubtask(); } }}
+            />
+            <button type="button" onClick={addSubtask} className="rounded-xl bg-slate-100 px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-200">Ekle</button>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between pt-2">
+          <button type="button" onClick={() => del.mutate(task.id, { onSuccess: () => { toast.success("Görev silindi."); onClose(); }, onError: (err) => toast.error(getErrorMessage(err, "Silinemedi.")) })} disabled={del.isPending} className="rounded-xl px-4 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50">Sil</button>
+          <div className="flex gap-2">
+            <button type="button" onClick={onClose} className="rounded-xl px-4 py-2 text-sm font-medium text-slate-500 transition hover:bg-slate-100">Kapat</button>
+            <button type="submit" disabled={update.isPending} className="rounded-xl bg-marka px-5 py-2 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover disabled:opacity-60">{update.isPending ? "Kaydediliyor…" : "Kaydet"}</button>
+          </div>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -561,8 +659,8 @@ function TaskRow({
       {/* Kardeş bırakma çizgisi (layout shift yok) */}
       {dropMode === "sibling" && <span className="pointer-events-none absolute -top-1 left-0 right-0 h-0.5 rounded bg-marka-mid" />}
 
-      {/* Tutma tutamacı — rezerve gutter, hover'da görünür */}
-      <span className={`flex w-4 flex-none justify-center text-slate-300 ${draggable ? "cursor-grab opacity-0 group-hover:opacity-100" : "opacity-0"}`} aria-hidden>
+      {/* Tutma tutamacı — rezerve gutter, dokunmatikte / hover / klavye odağında görünür */}
+      <span className={`flex w-4 flex-none justify-center text-slate-300 ${draggable ? "cursor-grab opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100" : "opacity-0"}`} aria-hidden>
         {draggable && (
           <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.5" /><circle cx="15" cy="6" r="1.5" /><circle cx="9" cy="12" r="1.5" /><circle cx="15" cy="12" r="1.5" /><circle cx="9" cy="18" r="1.5" /><circle cx="15" cy="18" r="1.5" /></svg>
         )}
@@ -607,8 +705,8 @@ function TaskRow({
         </div>
       </button>
 
-      {/* Düzenleme ikonları — hover'da, layout shift yok */}
-      <div className="flex flex-none items-center gap-0.5 text-slate-400 opacity-0 transition group-hover:opacity-100">
+      {/* Düzenleme ikonları — dokunmatikte görünür, masaüstünde hover + klavye odağında açılır */}
+      <div className="flex flex-none items-center gap-0.5 text-slate-400 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
         <button onClick={onOpen} aria-label="Düzenle" className="rounded-lg p-1.5 hover:bg-slate-100 hover:text-marka-metin ">
           <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z" /></svg>
         </button>
@@ -746,7 +844,9 @@ function FilterBuilderModal({ mode, filter, initialCriteria, labels, tasks, proj
   onClose: () => void;
 }) {
   const isEdit = mode === "edit";
+  const nameId = useId();
   const [name, setName] = useState(filter?.name ?? "");
+  const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [color, setColor] = useState<string | null>(filter?.color ?? COLORS[8]);
   const [isFavorite, setIsFavorite] = useState(filter?.is_favorite ?? false);
   const [criteria, setCriteria] = useState<TaskCriteria>(
@@ -773,7 +873,10 @@ function FilterBuilderModal({ mode, filter, initialCriteria, labels, tasks, proj
       due: g && g !== "none" ? [g as DueGroupKey] : [],
       sort: criteria.sort,
     });
-    if (!name.trim()) setName(text.length > 40 ? text.slice(0, 40) : text);
+    if (!name.trim()) {
+      setName(text.length > 40 ? text.slice(0, 40) : text);
+      if (nameError) setNameError(undefined);
+    }
   };
 
   const preview = applyTaskFilter(tasks, criteria);
@@ -781,143 +884,161 @@ function FilterBuilderModal({ mode, filter, initialCriteria, labels, tasks, proj
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = name.trim();
-    if (!trimmed) { toast.error("Filtre adı boş olamaz."); return; }
+    if (!trimmed) {
+      setNameError("Filtre adı boş olamaz.");
+      document.getElementById(nameId)?.focus();
+      return;
+    }
     onSubmit({ name: trimmed, color, is_favorite: isFavorite, criteria });
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 p-4 pt-[8vh] backdrop-blur-sm" onClick={onClose}>
-      <div className="max-h-[84vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-slate-100 animate-in zoom-in-95 duration-150" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-slate-900 ">{isEdit ? "Filtreyi Düzenle" : "Filtre Ekle"}</h2>
-          <button onClick={onClose} aria-label="Kapat" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 ">
-            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-          </button>
+    <Modal open onClose={onClose} title={isEdit ? "Filtreyi Düzenle" : "Filtre Ekle"} maxWidth="max-w-lg">
+      <form onSubmit={submit} noValidate className="space-y-4">
+        {/* Filtre Yardımcısı (doğal dil → kriter) */}
+        <div className="rounded-2xl border border-marka-line bg-marka-soft/60 p-3">
+          <div className="flex items-center gap-2">
+            <span className="text-base" aria-hidden>✨</span>
+            <span className="text-sm font-semibold text-slate-800">Filtre Yardımcısı</span>
+          </div>
+          <p className="mt-1 text-xs text-slate-500">İstediğin filtreyi yaz; kriterleri senin için çıkaralım. Örn: “bugün !1 @acil”.</p>
+          <div className="mt-2.5 flex items-stretch gap-2">
+            <OutlinedInput
+              label="Filtreyi tarif et"
+              value={assist}
+              onChange={(e) => setAssist(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); runAssist(); } }}
+              placeholder="Örn. bugün !1 @acil"
+              wrapperClassName="min-w-0 flex-1"
+            />
+            <button type="button" onClick={runAssist} className="flex-none rounded-xl bg-marka px-4 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover">Dene</button>
+          </div>
         </div>
 
-        <form onSubmit={submit} className="mt-4 space-y-4">
-          {/* Filtre Yardımcısı (doğal dil → kriter) */}
-          <div className="rounded-2xl border border-marka-line bg-marka-soft/60 p-3 ">
-            <div className="flex items-center gap-2">
-              <span className="text-base">✨</span>
-              <span className="text-sm font-semibold text-slate-800 ">Filtre Yardımcısı</span>
-            </div>
-            <p className="mt-1 text-xs text-slate-500 ">İstediğin filtreyi yaz; kriterleri senin için çıkaralım. Örn: “bugün !1 @acil”.</p>
-            <div className="mt-2 flex gap-2">
-              <input value={assist} onChange={(e) => setAssist(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); runAssist(); } }}
-                placeholder="Filtreyi tarif et…" className={inputCls} />
-              <button type="button" onClick={runAssist} className="flex-none rounded-xl bg-marka px-4 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover">Dene</button>
-            </div>
-          </div>
+        {/* Ad */}
+        <OutlinedInput
+          id={nameId}
+          label="Filtre adı"
+          required
+          autoFocus
+          maxLength={120}
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            if (nameError) setNameError(undefined);
+          }}
+          placeholder="Örn. Acil & bugün"
+          error={nameError}
+        />
 
-          {/* Ad */}
-          <Field label="Ad" labelClassName="mb-1.5 block text-xs font-medium text-slate-500 ">
-            {(id) => (
-                <input
-                    id={id} autoFocus maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Örn. Acil & bugün" className={inputCls} />
-            )}
-          </Field>
-
-          {/* Renk + favori */}
-          <div className="flex items-end justify-between gap-4">
-            <div>
-              <span className="mb-1.5 block text-xs font-medium text-slate-500 ">Renk</span>
-              <div role="group" aria-label="Renk" className="flex flex-wrap gap-2">
-                {COLORS.map((c) => (
-                  <button key={c} type="button" onClick={() => setColor(c)} aria-label={`Renk ${c}`}
-                    className={`h-7 w-7 rounded-full transition ${color === c ? "ring-2 ring-offset-2 ring-slate-400 " : ""}`} style={{ backgroundColor: c }} />
-                ))}
-              </div>
-            </div>
-            <button type="button" onClick={() => setIsFavorite((v) => !v)} className="flex items-center gap-2 pb-1">
-              <span className={`relative h-5 w-9 flex-none rounded-full transition ${isFavorite ? "bg-marka" : "bg-slate-300 "}`}>
-                <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition ${isFavorite ? "left-[18px]" : "left-0.5"}`} />
-              </span>
-              <span className="text-sm font-medium text-slate-600 ">Favorilere ekle</span>
-            </button>
-          </div>
-
-          {/* Kriterler */}
-          <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-3 ">
-            <Field label="Metin içerir" labelClassName="mb-1.5 block text-xs font-medium text-slate-500 ">
-              {(id) => (
-                  <input
-                    id={id} value={criteria.q} onChange={(e) => setCriteria((c) => ({ ...c, q: e.target.value }))} placeholder="Görev başlığı/açıklamasında ara…" className={inputCls} />
-              )}
-            </Field>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="w-16 flex-none text-xs font-semibold text-slate-400">Öncelik</span>
-              {([1, 2, 3, 4] as TaskPriority[]).map((p) => {
-                const on = criteria.priorities.includes(p);
-                return (
-                  <button key={p} type="button" onClick={() => togglePriority(p)}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${on ? "border-marka-mid bg-marka-soft text-marka-metin-hover " : "border-slate-200 text-slate-500 "}`}>
-                    <PriorityFlag p={p} className="h-3.5 w-3.5" />{PRIO[p].label}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="w-16 flex-none text-xs font-semibold text-slate-400">Tarih</span>
-              {DUE_FILTERS.map((d) => {
-                const on = criteria.due.includes(d.key);
-                return (
-                  <button key={d.key} type="button" onClick={() => toggleDue(d.key)}
-                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${on ? "border-marka-mid bg-marka-soft text-marka-metin-hover " : "border-slate-200 text-slate-500 "}`}>{d.label}</button>
-                );
-              })}
-            </div>
-            {labels.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="w-16 flex-none text-xs font-semibold text-slate-400">Etiket</span>
-                {labels.map((l) => {
-                  const on = criteria.labelIds.includes(l.id);
-                  return (
-                    <button key={l.id} type="button" onClick={() => toggleLabel(l.id)}
-                      className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${on ? "ring-2 ring-offset-1 " : "opacity-60 hover:opacity-100"}`}
-                      style={{ backgroundColor: (l.color || "#64748b") + "22", color: l.color || "#64748b" }}>@{l.name}</button>
-                  );
-                })}
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 ">
-              <span className="w-16 flex-none text-xs font-semibold text-slate-400">Sırala</span>
-              <select value={criteria.sort} onChange={(e) => setCriteria((c) => ({ ...c, sort: e.target.value as TaskSort }))}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 outline-none focus:border-marka-mid ">
-                {SORT_OPTS.map((s) => (<option key={s.value} value={s.value}>{s.label}</option>))}
-              </select>
-            </div>
-          </div>
-
-          {/* Önizleme */}
+        {/* Renk + favori (NN/g: Kaydet düğmeli formda ikili seçim CheckboxField ile yapılır) */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500 ">Önizleme</span>
-              <span className="text-xs font-semibold text-marka-metin ">{preview.length} görev</span>
-            </div>
-            <div className="space-y-1 rounded-xl border border-slate-200 bg-white p-2 ">
-              {preview.length === 0 ? (
-                <p className="px-1 py-2 text-xs text-slate-400">Eşleşen görev yok.</p>
-              ) : (
-                preview.slice(0, 5).map((t) => (
-                  <div key={t.id} className="flex items-center gap-2 px-1 py-1 text-sm text-slate-600 ">
-                    {t.priority !== 4 && <PriorityFlag p={t.priority} className="h-3.5 w-3.5 flex-none" />}
-                    <span className="truncate">{t.title}</span>
-                  </div>
-                ))
-              )}
-              {preview.length > 5 && <p className="px-1 pt-1 text-[11px] text-slate-400">+{preview.length - 5} görev daha</p>}
+            <span className="mb-1.5 block text-xs font-medium text-slate-500">Renk</span>
+            <div role="radiogroup" aria-label="Renk" className="flex flex-wrap gap-2">
+              {COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  role="radio"
+                  aria-checked={color === c}
+                  onClick={() => setColor(c)}
+                  aria-label={`Renk ${c}`}
+                  className={`h-7 w-7 rounded-full transition focus:outline-none focus-visible:ring-2 focus-visible:ring-marka-focus focus-visible:ring-offset-2 ${color === c ? "ring-2 ring-offset-2 ring-slate-400" : ""}`}
+                  style={{ backgroundColor: c }}
+                />
+              ))}
             </div>
           </div>
+          <CheckboxField
+            label="Favorilere ekle"
+            checked={isFavorite}
+            onChange={(e) => setIsFavorite(e.target.checked)}
+          />
+        </div>
 
-          <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={onClose} className="rounded-xl px-4 py-2 text-sm font-medium text-slate-500 transition hover:bg-slate-100 ">İptal</button>
-            <button type="submit" disabled={pending} className="rounded-xl bg-marka px-5 py-2 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover disabled:opacity-60">{pending ? "Kaydediliyor…" : isEdit ? "Kaydet" : "Ekle"}</button>
+        {/* Kriterler */}
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
+          <SearchField
+            label="Metin içerir"
+            value={criteria.q}
+            onChange={(e) => setCriteria((c) => ({ ...c, q: e.target.value }))}
+            onClear={() => setCriteria((c) => ({ ...c, q: "" }))}
+            placeholder="Görev başlığı/açıklamasında ara…"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-16 flex-none text-xs font-semibold text-slate-400">Öncelik</span>
+            {([1, 2, 3, 4] as TaskPriority[]).map((p) => {
+              const on = criteria.priorities.includes(p);
+              return (
+                <button key={p} type="button" aria-pressed={on} onClick={() => togglePriority(p)}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${on ? "border-marka-mid bg-marka-soft text-marka-metin-hover" : "border-slate-200 text-slate-500"}`}>
+                  <PriorityFlag p={p} className="h-3.5 w-3.5" />{PRIO[p].label}
+                </button>
+              );
+            })}
           </div>
-        </form>
-      </div>
-    </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-16 flex-none text-xs font-semibold text-slate-400">Tarih</span>
+            {DUE_FILTERS.map((d) => {
+              const on = criteria.due.includes(d.key);
+              return (
+                <button key={d.key} type="button" aria-pressed={on} onClick={() => toggleDue(d.key)}
+                  className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${on ? "border-marka-mid bg-marka-soft text-marka-metin-hover" : "border-slate-200 text-slate-500"}`}>{d.label}</button>
+              );
+            })}
+          </div>
+          {labels.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="w-16 flex-none text-xs font-semibold text-slate-400">Etiket</span>
+              {labels.map((l) => {
+                const on = criteria.labelIds.includes(l.id);
+                return (
+                  <button key={l.id} type="button" aria-pressed={on} onClick={() => toggleLabel(l.id)}
+                    className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${on ? "ring-2 ring-offset-1" : "opacity-60 hover:opacity-100"}`}
+                    style={{ backgroundColor: (l.color || "#64748b") + "22", color: l.color || "#64748b" }}>@{l.name}</button>
+                );
+              })}
+            </div>
+          )}
+          <div className="border-t border-slate-200 pt-3">
+            <OutlinedSelect
+              label="Sırala"
+              value={criteria.sort}
+              onChange={(e) => setCriteria((c) => ({ ...c, sort: e.target.value as TaskSort }))}
+            >
+              {SORT_OPTS.map((s) => (<option key={s.value} value={s.value}>{s.label}</option>))}
+            </OutlinedSelect>
+          </div>
+        </div>
+
+        {/* Önizleme */}
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Önizleme</span>
+            <span className="text-xs font-semibold text-marka-metin">{preview.length} görev</span>
+          </div>
+          <div className="space-y-1 rounded-xl border border-slate-200 bg-white p-2">
+            {preview.length === 0 ? (
+              <p className="px-1 py-2 text-xs text-slate-400">Eşleşen görev yok.</p>
+            ) : (
+              preview.slice(0, 5).map((t) => (
+                <div key={t.id} className="flex items-center gap-2 px-1 py-1 text-sm text-slate-600">
+                  {t.priority !== 4 && <PriorityFlag p={t.priority} className="h-3.5 w-3.5 flex-none" />}
+                  <span className="truncate">{t.title}</span>
+                </div>
+              ))
+            )}
+            {preview.length > 5 && <p className="px-1 pt-1 text-[11px] text-slate-400">+{preview.length - 5} görev daha</p>}
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="rounded-xl px-4 py-2 text-sm font-medium text-slate-500 transition hover:bg-slate-100">İptal</button>
+          <button type="submit" disabled={pending} className="rounded-xl bg-marka px-5 py-2 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover disabled:opacity-60">{pending ? "Kaydediliyor…" : isEdit ? "Kaydet" : "Ekle"}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -991,12 +1112,15 @@ function FilterBar({ criteria, setCriteria, labels, dirty, activeFilterId, saveP
       )}
 
       {/* Sıralama + aksiyonlar */}
-      <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 ">
-        <span className="w-16 flex-none text-xs font-semibold text-slate-400">Sırala</span>
-        <select value={criteria.sort} onChange={(e) => setCriteria({ ...criteria, sort: e.target.value as TaskSort })}
-          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 outline-none focus:border-marka-mid ">
+      <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3">
+        <OutlinedSelect
+          label="Sırala"
+          value={criteria.sort}
+          onChange={(e) => setCriteria({ ...criteria, sort: e.target.value as TaskSort })}
+          wrapperClassName="w-48"
+        >
           {SORT_OPTS.map((s) => (<option key={s.value} value={s.value}>{s.label}</option>))}
-        </select>
+        </OutlinedSelect>
 
         <div className="ml-auto flex items-center gap-2">
           {facets > 0 && (
@@ -1072,7 +1196,7 @@ function FiltersAndLabelsPanel({
                   <svg className="h-5 w-5 flex-none" viewBox="0 0 24 24" fill="none" stroke={f.color || "#64748b"} strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M3 4.5h18l-7 8v6l-4 2v-8l-7-8Z" /></svg>
                   <span className="truncate text-sm font-medium text-slate-700 ">{f.name}</span>
                 </button>
-                <div className="flex flex-none items-center gap-0.5 text-slate-400 opacity-0 transition group-hover:opacity-100">
+                <div className="flex flex-none items-center gap-0.5 text-slate-400 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                   <FavStar on={f.is_favorite} onClick={() => onToggleFilterFav(f)} />
                   <button onClick={() => onEditFilter(f)} aria-label="Düzenle" className="rounded p-1 hover:text-marka-metin"><Pencil /></button>
                   <button onClick={() => onDeleteFilter(f)} aria-label="Sil" className="rounded p-1 hover:text-red-500"><Trash /></button>
@@ -1103,8 +1227,8 @@ function FiltersAndLabelsPanel({
                     <svg className="h-5 w-5 flex-none" viewBox="0 0 24 24" fill="none" stroke={l.color || "#94a3b8"} strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M9.568 3H5.25A2.25 2.25 0 0 0 3 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581a2.25 2.25 0 0 0 3.182 0l4.318-4.318a2.25 2.25 0 0 0 0-3.182L11.16 3.66A2.25 2.25 0 0 0 9.568 3Z" /><path strokeLinecap="round" strokeLinejoin="round" d="M6 6h.008v.008H6V6Z" /></svg>
                     <span className="truncate text-sm font-medium text-slate-700 ">{l.name}</span>
                   </button>
-                  {count > 0 && <span className="flex-none text-xs font-semibold text-slate-400 group-hover:hidden">{count}</span>}
-                  <div className="flex flex-none items-center gap-0.5 text-slate-400 opacity-0 transition group-hover:opacity-100">
+                  {count > 0 && <span className="flex-none text-xs font-semibold text-slate-400 sm:group-hover:hidden sm:group-focus-within:hidden">{count}</span>}
+                  <div className="flex flex-none items-center gap-0.5 text-slate-400 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                     <FavStar on={l.is_favorite} onClick={() => onToggleLabelFav(l)} />
                     <button onClick={() => onEditLabel(l)} aria-label="Düzenle" className="rounded p-1 hover:text-marka-metin"><Pencil /></button>
                     <button onClick={() => onDeleteLabel(l)} aria-label="Sil" className="rounded p-1 hover:text-red-500"><Trash /></button>
@@ -1238,6 +1362,15 @@ export default function Tasks() {
     }
     return source;
   }, [source, selection]);
+
+  // Görünüm/filtre geçişlerinde <250ms iskelet flaşını engelle; önceki görevleri soluk göster.
+  const showListSkeleton = useDelayedTrue(loading, 250);
+  const showFilterSkeleton = useDelayedTrue(allActive.isLoading, 250);
+  const showListsSkeleton = useDelayedTrue(listsLoading, 250);
+  const [settledTasks, setSettledTasks] = useState<Task[]>([]);
+  useEffect(() => {
+    if (!loading) setSettledTasks(visibleTasks);
+  }, [loading, visibleTasks]);
 
   const inboxId = lists?.find((l) => l.is_inbox)?.id ?? lists?.[0]?.id;
 
@@ -1428,7 +1561,7 @@ export default function Tasks() {
                           <span className={`truncate font-medium ${active ? "text-slate-900 " : "text-slate-600 "}`}>{l.name}</span>
                           {l.active_count > 0 && <span className="ml-auto flex-none text-[11px] font-semibold text-slate-400">{l.active_count}</span>}
                         </button>
-                        <span className="flex-none opacity-0 transition group-hover:opacity-100"><FavStar on onClick={() => toggleListFav(l)} /></span>
+                        <span className="flex-none opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"><FavStar on onClick={() => toggleListFav(l)} /></span>
                       </div>
                     );
                   })}
@@ -1440,7 +1573,7 @@ export default function Tasks() {
                           <svg className="h-3.5 w-3.5 flex-none" viewBox="0 0 24 24" fill="none" stroke={f.color || "#64748b"} strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M3 4.5h18l-7 8v6l-4 2v-8l-7-8Z" /></svg>
                           <span className={`truncate font-medium ${active ? "text-slate-900 " : "text-slate-600 "}`}>{f.name}</span>
                         </button>
-                        <span className="flex-none opacity-0 transition group-hover:opacity-100"><FavStar on onClick={() => toggleFilterFav(f)} /></span>
+                        <span className="flex-none opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"><FavStar on onClick={() => toggleFilterFav(f)} /></span>
                       </div>
                     );
                   })}
@@ -1452,7 +1585,7 @@ export default function Tasks() {
                           <span className="flex-none text-sm font-bold leading-none" style={{ color: l.color || "#64748b" }}>@</span>
                           <span className={`truncate font-medium ${active ? "text-slate-900 " : "text-slate-600 "}`}>{l.name}</span>
                         </button>
-                        <span className="flex-none opacity-0 transition group-hover:opacity-100"><FavStar on onClick={() => toggleLabelFav(l)} /></span>
+                        <span className="flex-none opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"><FavStar on onClick={() => toggleLabelFav(l)} /></span>
                       </div>
                     );
                   })}
@@ -1473,7 +1606,9 @@ export default function Tasks() {
               </button>
             </div>
             {projOpen && (listsLoading ? (
-              <div className="space-y-1.5 px-3">{Array.from({ length: 3 }).map((_, i) => (<div key={i} className="h-8 animate-pulse rounded-lg bg-slate-100 " />))}</div>
+              showListsSkeleton ? (
+                <div className="space-y-1.5 px-3">{Array.from({ length: 3 }).map((_, i) => (<div key={i} className="h-8 animate-pulse rounded-lg bg-slate-100 " />))}</div>
+              ) : null
             ) : (
               <nav className="space-y-1">
                 {projectsOnly.map((l) => {
@@ -1494,7 +1629,7 @@ export default function Tasks() {
                           <span className="ml-auto flex-none text-[11px] font-semibold text-slate-400">{l.active_count}</span>
                         ) : null}
                       </button>
-                      <div className="flex flex-none items-center opacity-0 transition group-hover:opacity-100">
+                      <div className="flex flex-none items-center opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                         <FavStar on={l.is_favorite} onClick={() => toggleListFav(l)} />
                         <button onClick={() => setEditingList(l)} aria-label="Düzenle" className="rounded p-1 text-slate-400 hover:text-marka-metin">
                           <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z" /></svg>
@@ -1561,7 +1696,9 @@ export default function Tasks() {
               />
             ) : filterMode ? (
               allActive.isLoading ? (
-                <div className="space-y-2.5">{Array.from({ length: 4 }).map((_, i) => (<div key={i} className="h-16 animate-pulse rounded-2xl bg-slate-100 " />))}</div>
+                showFilterSkeleton ? (
+                  <div className="space-y-2.5" aria-busy="true">{Array.from({ length: 4 }).map((_, i) => (<div key={i} className="h-16 animate-pulse rounded-2xl bg-slate-100 " />))}</div>
+                ) : null
               ) : filteredTasks.length === 0 ? (
                 <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 py-16 text-center ">
                   <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-2xl ">🔍</div>
@@ -1576,7 +1713,15 @@ export default function Tasks() {
                 </div>
               )
             ) : loading ? (
-              <div className="space-y-2.5">{Array.from({ length: 4 }).map((_, i) => (<div key={i} className="h-16 animate-pulse rounded-2xl bg-slate-100 " />))}</div>
+              settledTasks.length > 0 && !showListSkeleton ? (
+                <div className="pointer-events-none space-y-1.5 opacity-55 transition-opacity" aria-busy="true">
+                  {settledTasks.map((t) => (
+                    <TaskRow key={t.id} task={t} onOpen={() => setOpenTaskId(t.id)} />
+                  ))}
+                </div>
+              ) : showListSkeleton ? (
+                <div className="space-y-2.5" aria-busy="true">{Array.from({ length: 4 }).map((_, i) => (<div key={i} className="h-16 animate-pulse rounded-2xl bg-slate-100 " />))}</div>
+              ) : null
             ) : visibleTasks.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 py-16 text-center ">
                 <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-marka-soft text-2xl ">✓</div>
@@ -1620,36 +1765,38 @@ export default function Tasks() {
         </main>
       </div>
 
-      {composerOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-[12vh] backdrop-blur-sm" onClick={() => setComposerOpen(false)}>
-          <div className="w-full max-w-xl animate-in zoom-in-95 duration-150" onClick={(e) => e.stopPropagation()}>
-            <TaskComposer
-              lists={lists ?? []}
-              labels={labels ?? []}
-              defaultListId={selection.kind === "list" ? selection.id : inboxId}
-              projects={projects}
-              labelRefs={labelRefs}
-              pending={createTask.isPending}
-              onCancel={() => setComposerOpen(false)}
-              onSubmit={(payload) => createTask.mutate(
-                {
-                  listId: payload.list_id,
-                  payload: {
-                    title: payload.title,
-                    description: payload.description,
-                    priority: payload.priority,
-                    due_at: payload.due_at,
-                    recurrence: payload.recurrence,
-                    label_ids: payload.label_ids.length ? payload.label_ids : undefined,
-                    reminders: payload.reminders,
-                  },
-                },
-                { onError: (err) => toast.error(getErrorMessage(err, "Eklenemedi.")) }
-              )}
-            />
-          </div>
-        </div>
-      )}
+      <Modal
+        open={composerOpen}
+        onClose={() => setComposerOpen(false)}
+        ariaLabel="Yeni görev ekle"
+        hideCloseButton
+        panelClassName="w-full max-w-xl"
+      >
+        <TaskComposer
+          lists={lists ?? []}
+          labels={labels ?? []}
+          defaultListId={selection.kind === "list" ? selection.id : inboxId}
+          projects={projects}
+          labelRefs={labelRefs}
+          pending={createTask.isPending}
+          onCancel={() => setComposerOpen(false)}
+          onSubmit={(payload) => createTask.mutate(
+            {
+              listId: payload.list_id,
+              payload: {
+                title: payload.title,
+                description: payload.description,
+                priority: payload.priority,
+                due_at: payload.due_at,
+                recurrence: payload.recurrence,
+                label_ids: payload.label_ids.length ? payload.label_ids : undefined,
+                reminders: payload.reminders,
+              },
+            },
+            { onError: (err) => toast.error(getErrorMessage(err, "Eklenemedi.")) }
+          )}
+        />
+      </Modal>
       {creatingList && <ListModal onCreated={(l) => selectNav({ kind: "list", id: l.id })} onClose={() => setCreatingList(false)} />}
       {editingList && <ListModal list={editingList} onClose={() => setEditingList(null)} />}
       {editingLabel && <LabelModal label={editingLabel} onClose={() => setEditingLabel(null)} />}

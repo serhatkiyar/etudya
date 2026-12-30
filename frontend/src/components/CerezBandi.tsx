@@ -58,7 +58,7 @@ export function CerezBandi() {
     <div
       role="region"
       aria-label="Çerez tercihi"
-      className={`fixed inset-x-3 z-[60] mx-auto max-w-[560px] rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-[0_8px_24px_rgba(15,23,42,0.12)] transition-all duration-200 ease-out motion-reduce:transition-opacity sm:flex sm:items-center sm:gap-4 ${
+      className={`fixed inset-x-3 z-[60] mx-auto max-w-[560px] rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-[0_8px_24px_rgba(15,23,42,0.12)] transition-all duration-200 ease-out motion-reduce:transition-opacity sm:flex sm:items-center sm:gap-4 lg:left-5 lg:right-auto lg:mx-0 ${
         gorunur ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-3 opacity-0 motion-reduce:translate-y-0"
       }`}
       style={{ bottom: "calc(var(--alt-serit, 0px) + var(--sabit-serit, 0px) + 12px)" }}

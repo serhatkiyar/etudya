@@ -6,7 +6,6 @@ import {
   downloadMyData,
   listMyNameChangeRequests,
   requestPhoneOtp,
-  type OtpKanali,
   updateMe,
   verifyPhoneOtp,
 } from "@/api/users";
@@ -64,8 +63,13 @@ export function useChangePassword() {
 // Telefon: numara kaydet + OTP iste (önce WhatsApp, olmazsa SMS).
 export function useRequestPhoneOtp() {
   return useMutation({
-    mutationFn: ({ phone, channel }: { phone: string; channel?: OtpKanali }) =>
-      requestPhoneOtp(phone, channel),
+    mutationFn: ({
+      phone,
+      channel,
+    }: {
+      phone: string;
+      channel?: "whatsapp" | "sms";
+    }) => requestPhoneOtp(phone, channel),
   });
 }
 

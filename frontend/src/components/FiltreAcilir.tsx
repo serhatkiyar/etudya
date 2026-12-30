@@ -48,7 +48,13 @@ export function FiltreAcilir({
     }
     const olc = () => {
       const r = kok.current?.getBoundingClientRect();
-      if (r) setYer({ sol: r.left, ust: r.bottom + 8 });
+      if (!r) return;
+      const tahminiGenislik =
+        pencere.current?.offsetWidth ||
+        (genislik.includes("460") ? 460 : genislik.includes("280") ? 280 : 400);
+      const kenarPay = 16;
+      const maksSol = Math.max(kenarPay, window.innerWidth - tahminiGenislik - kenarPay);
+      setYer({ sol: Math.max(kenarPay, Math.min(r.left, maksSol)), ust: r.bottom + 8 });
     };
     olc();
     window.addEventListener("resize", olc);

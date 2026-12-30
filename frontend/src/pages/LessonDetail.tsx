@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
 import { DashboardShell } from "@/components/DashboardShell";
 import { UYE_NAV, TUTOR_NAV } from "@/lib/nav";
 import { Avatar } from "@/components/Avatar";
@@ -9,6 +9,8 @@ import { RescheduleModal } from "@/components/RescheduleModal";
 import { ReviewModal } from "@/components/ReviewModal";
 import { DersOnayKarti } from "@/components/booking/DersOnayKarti";
 import { OgretmenErtelemeModal } from "@/components/booking/OgretmenErtelemeModal";
+import { PaymentConsentNote } from "@/components/LegalConsent";
+import { PaymentBranchNotice } from "@/components/PaymentBranchNotice";
 import { Modal } from "@/components/ui/Modal";
 import {
   ACIKLAMA,
@@ -28,16 +30,20 @@ import {
   useDeclineTutorReschedule,
   useRemindConfirm,
 } from "@/hooks/useBookings";
+import { usePayBooking } from "@/hooks/usePayments";
+import { usePaymentAvailability } from "@/hooks/useFeatureFlags";
 import { useReviewByBooking } from "@/hooks/useReviews";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { formatDateTime, formatRange } from "@/lib/datetime";
+import { useGeriDonus } from "@/hooks/useGeriDonus";
+import { formatIstanbulDateTime, formatIstanbulRange } from "@/lib/datetime";
 import { formatTRY, parseMoney } from "@/lib/money";
 import { isLessonJoinable, mapsUrl } from "@/lib/lesson";
+import { isBranchOpen } from "@/lib/paymentAvailability";
 import { useDerseKatil } from "@/hooks/useDerseKatil";
 import { getErrorDetail, getErrorMessage } from "@/lib/errors";
 import { toast } from "@/store/toastStore";
 import { BOOKING_STATUS_LABEL, BOOKING_STATUS_STYLE } from "@/lib/bookingStatus";
-import { BookingStatus, ROLE_IDS, type BookingOut } from "@/types";
+import { BookingStatus, PaymentStatus, ROLE_IDS, type BookingOut } from "@/types";
 import { ADSIZ_UYE } from "@/lib/roles";
 import { ROUTES } from "@/lib/routes";
 
@@ -67,7 +73,6 @@ function sureEtiketi(startIso: string, endIso: string): string {
 export default function LessonDetail() {
   const { id } = useParams();
   const bookingId = Number(id);
-  const navigate = useNavigate();
 
   const { data: user } = useCurrentUser();
   const role =
@@ -77,9 +82,12 @@ export default function LessonDetail() {
         ? "CLIENT"
         : null;
   const navItems = role === "TUTOR" ? TUTOR_NAV : UYE_NAV;
+  const geriDon = useGeriDonus(role === "TUTOR" ? ROUTES.bookings : ROUTES.reservations);
 
-  const { data: booking, isLoading, isError } = useBooking(bookingId);
+  const { data: booking, isLoading, isError, refetch } = useBooking(bookingId);
   const { data: review } = useReviewByBooking(bookingId);
+  const { data: availability } = usePaymentAvailability();
+  const payMutation = usePayBooking();
   const derseKatil = useDerseKatil();
 
   const accept = useBookingAction("accept");
@@ -98,6 +106,13 @@ export default function LessonDetail() {
   const yeniSaatiReddet = useDeclineTutorReschedule();
   const hatirlat = useRemindConfirm();
 
+  // Canlı ders penceresi ve ders başlangıç/bitiş durumları yenilemeden güncellensin.
+  const [simdi, setSimdi] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setSimdi(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   // Haftalık seri: rozet yok; "Seriyi bitir" seriyi durdurmanın tek yolu.
   const seri = useSeri(booking?.series_id);
   const seriBitir = useSeriBitir();
@@ -109,11 +124,25 @@ export default function LessonDetail() {
   if (isError || !booking) {
     return (
       <DashboardShell title="Ders" navItems={navItems ?? undefined} genislik="dar">
-        <button onClick={() => navigate(-1)} className={METIN_BAGLANTI}>
+        <button type="button" onClick={geriDon} className={METIN_BAGLANTI}>
           ← Geri dön
         </button>
-        <div className="mt-6 flex flex-col items-center rounded-lg border border-dashed border-slate-300 py-16 text-center">
-          <p className={ACIKLAMA}>Ders bulunamadı.</p>
+        <div
+          role={isError ? "alert" : undefined}
+          className="mt-6 flex flex-col items-center rounded-lg border border-dashed border-slate-300 px-6 py-16 text-center"
+        >
+          <p className={ACIKLAMA}>
+            {isError ? "Ders bilgileri yüklenemedi." : "Ders bulunamadı."}
+          </p>
+          {isError && (
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className={`mt-4 ${DUGME_BIRINCIL}`}
+            >
+              Tekrar dene
+            </button>
+          )}
         </div>
       </DashboardShell>
     );
@@ -143,12 +172,29 @@ export default function LessonDetail() {
     isPending &&
     ((role === "TUTOR" && !booking.offered_by_tutor) || (isClient && !!booking.offered_by_tutor));
   const tamamlandi = booking.status === BookingStatus.COMPLETED;
-  const simdi = Date.now();
   const basladi = new Date(booking.start_at).getTime() <= simdi;
   const bitti = new Date(booking.end_at).getTime() < simdi;
   // Öğretmen dersi başka saate aldı, öğrencinin yanıtı bekleniyor.
   const saatDegisikligi = isAccepted && !!booking.tutor_rescheduled_from && !basladi;
   const odeme = booking.payment ?? null;
+  const isPaymentFailed = odeme?.status === PaymentStatus.FAILED;
+  const needsPayment =
+    isClient &&
+    isAccepted &&
+    booking.payment_channel !== "DIRECT" &&
+    (odeme?.status === PaymentStatus.PENDING || isPaymentFailed);
+  const payOpen = isBranchOpen(availability, "tutor_marketplace");
+  const escrowOdendi =
+    booking.payment_channel === "ESCROW" && odeme?.status === PaymentStatus.HELD;
+
+  const odemeyiBaslat = () => {
+    payMutation.mutate(booking.id, {
+      onSuccess: (p) => {
+        if (!p.redirect_url) toast.success("Ödeme alındı, ders kesinleşti.");
+      },
+      onError: (err) => toast.error(getErrorMessage(err, "Ödeme yapılamadı.")),
+    });
+  };
 
   const yeniSaatUygun = () =>
     yeniSaatiKabul.mutate(bookingId, {
@@ -159,7 +205,11 @@ export default function LessonDetail() {
     yeniSaatiReddet.mutate(bookingId, {
       onSuccess: () => {
         setRedOnayi(false);
-        toast.success("Ders iptal edildi; ücretin iade edilecek.");
+        toast.success(
+          escrowOdendi
+            ? "Ders iptal edildi; ücretin iade edilecek."
+            : "Ders iptal edildi."
+        );
       },
       onError: (err) => toast.error(getErrorDetail(err, "İptal edilemedi.")),
     });
@@ -209,7 +259,7 @@ export default function LessonDetail() {
   return (
     <DashboardShell title="Ders ayrıntıları" navItems={navItems ?? undefined} genislik="dar">
       <div className="pb-12">
-        <button onClick={() => navigate(-1)} className={`${METIN_BAGLANTI} mb-6 inline-block`}>
+        <button type="button" onClick={geriDon} className={`${METIN_BAGLANTI} mb-6 inline-block`}>
           ← Geri dön
         </button>
         <h1 className={`${SAYFA_BASLIGI} mb-6`}>Ders ayrıntıları</h1>
@@ -237,7 +287,10 @@ export default function LessonDetail() {
           <dl className="mt-6 space-y-3 border-t border-slate-200 pt-5">
             <div className="flex justify-between gap-4">
               <dt className={ACIKLAMA}>Tarih</dt>
-              <dd className={`text-right ${ETIKET}`}>{formatRange(booking.start_at, booking.end_at)}</dd>
+              <dd className={`text-right ${ETIKET}`}>
+                {formatIstanbulRange(booking.start_at, booking.end_at)}{" "}
+                <span className="font-normal text-slate-500">(TSİ)</span>
+              </dd>
             </div>
             <div className="flex justify-between gap-4">
               <dt className={ACIKLAMA}>Süre</dt>
@@ -294,11 +347,40 @@ export default function LessonDetail() {
               <DersOnayKarti booking={booking} />
             </div>
           )}
+          {/* Öğrenci: onaylanmış ama ödemesi bekleyen / başarısız ders */}
+          {needsPayment && (
+            <div className="mt-5 space-y-3">
+              <div
+                role="status"
+                className={`rounded-lg border px-4 py-3 text-base leading-6 ${
+                  isPaymentFailed
+                    ? "border-rose-200 bg-rose-50 text-rose-800"
+                    : "border-amber-200 bg-amber-50 text-amber-800"
+                }`}
+              >
+                <p className="font-semibold">
+                  {isPaymentFailed ? "Ödeme tamamlanamadı" : "Ödeme bekleniyor"}
+                </p>
+                <p className="mt-1 text-sm leading-5">
+                  {isPaymentFailed
+                    ? "Dersin kesinleşmesi ve canlı ders odasının açılması için ödemeyi tekrar deneyebilirsin."
+                    : "Dersin kesinleşmesi ve canlı ders odasının açılması için ödemeyi tamamla."}
+                </p>
+              </div>
+              {!payOpen && (
+                <PaymentBranchNotice
+                  branch="tutor_marketplace"
+                  id="lesson-detail-pay-closed"
+                />
+              )}
+            </div>
+          )}
+
           {/* Öğretmen: saati değiştirdiğin ders öğrencinin yanıtını bekliyor. */}
           {role === "TUTOR" && saatDegisikligi && (
             <p className="mt-5 rounded-lg bg-amber-50 px-4 py-3 text-base leading-6 text-amber-800">
-              Dersi {formatDateTime(booking.tutor_rescheduled_from!)} yerine bu saate aldın;
-              öğrencinin yanıtı bekleniyor.
+              Dersi {formatIstanbulDateTime(booking.tutor_rescheduled_from!)} (TSİ) yerine bu
+              saate aldın; öğrencinin yanıtı bekleniyor.
             </p>
           )}
 
@@ -307,8 +389,11 @@ export default function LessonDetail() {
             <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-4">
               <p className={ETIKET}>Öğretmenin dersi başka bir saate aldı</p>
               <p className={`mt-1 ${ACIKLAMA}`}>
-                Eski saat: {formatDateTime(booking.tutor_rescheduled_from!)}. Yeni saat sana
-                uygun değilse dersi iptal edebilirsin; ücretin tamamı iade edilir.
+                Eski saat: {formatIstanbulDateTime(booking.tutor_rescheduled_from!)} (TSİ). Yeni
+                saat sana uygun değilse{" "}
+                {escrowOdendi
+                  ? "dersi iptal edebilirsin; ücretin tamamı iade edilir."
+                  : "dersi ücretsiz iptal edebilirsin."}
               </p>
               {redOnayi ? (
                 <div className="mt-4 flex flex-col gap-2 sm:flex-row">
@@ -379,19 +464,38 @@ export default function LessonDetail() {
 
           {/* ── Düğmeler: alt alta, tam genişlik ── */}
           <div className="mt-6 flex flex-col gap-2">
-            {katilabilir ? (
+            {needsPayment && payOpen && (
+              <>
+                <button
+                  type="button"
+                  onClick={odemeyiBaslat}
+                  disabled={payMutation.isPending}
+                  className={`${DUGME_BIRINCIL} ${TAM}`}
+                >
+                  {payMutation.isPending
+                    ? "İşleniyor…"
+                    : isPaymentFailed
+                      ? `Ödemeyi tekrar dene · ${formatTRY(odeme?.amount)}`
+                      : `Öde · ${formatTRY(odeme?.amount)}`}
+                </button>
+                <PaymentConsentNote className="pb-1 text-center" />
+              </>
+            )}
+
+            {katilabilir && (
               <button
+                type="button"
                 onClick={() => derseKatil(booking)}
                 className={`${DUGME_BIRINCIL} ${TAM}`}
               >
                 Derse katıl
               </button>
-            ) : (
-              acik && (
-                <Link to={mesajYolu} className={`${DUGME_IKINCIL} ${TAM}`}>
-                  Mesaj gönder
-                </Link>
-              )
+            )}
+
+            {acik && (
+              <Link to={mesajYolu} className={`${DUGME_IKINCIL} ${TAM}`}>
+                Mesaj gönder
+              </Link>
             )}
 
             {/* Bekleyen dersin yanıtını KİM verir: öğrencinin isteğinde
@@ -558,7 +662,13 @@ export default function LessonDetail() {
         <OgretmenErtelemeModal booking={booking} onClose={() => setShowTutorReschedule(false)} />
       )}
       {showReschedule && (
-        <RescheduleModal bookingId={bookingId} onClose={() => setShowReschedule(false)} />
+        <RescheduleModal
+          bookingId={bookingId}
+          tutorId={booking.tutor_id}
+          currentStartAt={booking.start_at}
+          currentEndAt={booking.end_at}
+          onClose={() => setShowReschedule(false)}
+        />
       )}
       {showReview && (
         <ReviewModal

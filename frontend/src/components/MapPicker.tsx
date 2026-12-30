@@ -15,6 +15,7 @@ import {
   type GeocodeSuggestion,
 } from "@/api/geocode";
 import { useMapGate, MapGestureController, MapGateHint } from "@/components/map/MapGate";
+import { useAuthStore } from "@/store/authStore";
 import "./MapPicker.css";
 import { TILE_SOURCES } from "@/lib/mapTiles";
 
@@ -207,13 +208,15 @@ export function MapPicker({
   // ilk `flyTo`sundan gelen `moveend` aynı konumu iki kez soruyordu.
   const cozumRef = useRef<{ anahtar: string; istek: Promise<string | null> } | null>(null);
   const adresCoz = useCallback((lat: number, lng: number): Promise<string | null> => {
+    // Oturumsuz sayfalarda (ör. /kutuphane-kayit) reverse geocode 401 fırlatmasın.
+    if (!useAuthStore.getState().token) return Promise.resolve(null);
     const anahtar = `${lat.toFixed(5)},${lng.toFixed(5)}`;
     if (cozumRef.current?.anahtar === anahtar) return cozumRef.current.istek;
-    const istek = geocodeReverse(lat, lng);
-    cozumRef.current = { anahtar, istek };
-    istek.catch(() => {
+    const istek = geocodeReverse(lat, lng).catch(() => {
       if (cozumRef.current?.istek === istek) cozumRef.current = null;
+      return null;
     });
+    cozumRef.current = { anahtar, istek };
     return istek;
   }, []);
 
@@ -515,27 +518,29 @@ export function MapPicker({
             </button>
           </div>
 
-          {/* Bottom Helper */}
-          <div className="map-picker-helper">
-            <span className="map-picker-helper-badge">
-              {position ? (
-                <>
-                  <svg className="map-picker-helper-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-                  </svg>
-                  Konum seçildi, değiştirmek için haritaya tıklayın
-                </>
-              ) : (
-                <>
-                  <svg className="map-picker-helper-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z" />
-                  </svg>
-                  Haritaya tıklayarak konumu işaretleyin
-                </>
-              )}
-            </span>
-          </div>
+          {/* Bottom Helper — harita kilitliyken MapGateHint ile çakışmasın diye yalnızca aktifken göster */}
+          {gate.active && (
+            <div className="map-picker-helper">
+              <span className="map-picker-helper-badge">
+                {position ? (
+                  <>
+                    <svg className="map-picker-helper-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+                    </svg>
+                    Konum seçildi, değiştirmek için haritaya tıklayın
+                  </>
+                ) : (
+                  <>
+                    <svg className="map-picker-helper-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z" />
+                    </svg>
+                    Haritaya tıklayarak konumu işaretleyin
+                  </>
+                )}
+              </span>
+            </div>
+          )}
         </>
       )}
 

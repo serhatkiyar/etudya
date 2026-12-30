@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import { Field } from "@/components/ui/Field";
+import { OutlinedInput, OutlinedTextarea } from "@/components/ui/FormFields";
 import { Modal } from "@/components/ui/Modal";
 import { AxiosError } from "axios";
 import { useAskQuestion } from "@/hooks/useQa";
@@ -21,17 +21,18 @@ export function QuestionModal({
 }: QuestionModalProps) {
   const [subject, setSubject] = useState("");
   const [question, setQuestion] = useState("");
+  const [questionError, setQuestionError] = useState<string | undefined>(undefined);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const ask = useAskQuestion();
-
-  const inputCls =
-    "w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-marka-mid focus:ring-2 focus:ring-marka/20 ";
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
     if (!question.trim()) {
-      toast.error("Lütfen sorunu yaz.");
+      setQuestionError("Lütfen sorunu yaz.");
       return;
     }
+    setQuestionError(undefined);
     ask.mutate(
       {
         booking_id: bookingId,
@@ -49,7 +50,9 @@ export function QuestionModal({
             onClose();
             return;
           }
-          toast.error(getErrorMessage(err, "Soru gönderilemedi."));
+          const msg = getErrorMessage(err, "Soru gönderilemedi.");
+          setSubmitError(msg);
+          toast.error(msg);
         },
       }
     );
@@ -76,33 +79,32 @@ export function QuestionModal({
           )}
         </p>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          <Field label="Konu (opsiyonel)" labelClassName="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-400 ">
-            {(id) => (
-                <input
-                    id={id}
-                  type="text"
-                  maxLength={150}
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  className={inputCls}
-                  placeholder="Örn. Türev konusu"
-                />
-            )}
-          </Field>
-          <Field label="Sorun" labelClassName="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-400 ">
-            {(id) => (
-                <textarea
-                    id={id}
-                  required
-                  rows={4}
-                  value={question}
-                  onChange={(e) => setQuestion(e.target.value)}
-                  className={inputCls}
-                  placeholder="Sorunu buraya yaz…"
-                />
-            )}
-          </Field>
+        <form onSubmit={handleSubmit} noValidate className="mt-4 space-y-4">
+          <OutlinedInput
+            label="Konu"
+            type="text"
+            maxLength={150}
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            helper="Opsiyonel — ör. Türev konusu"
+          />
+          <OutlinedTextarea
+            label="Sorun"
+            required
+            rows={4}
+            value={question}
+            onChange={(e) => {
+              setQuestion(e.target.value);
+              if (questionError) setQuestionError(undefined);
+            }}
+            error={questionError}
+            helper="Anlamadığın noktayı veya takıldığın soruyu açıkça yaz."
+          />
+          {submitError && (
+            <p role="alert" className="text-xs font-medium text-rose-600">
+              {submitError}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
             <button
               type="button"

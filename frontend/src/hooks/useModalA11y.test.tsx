@@ -117,6 +117,25 @@ describe("useModalA11y · odak sıfırlaması (TB-A3c-1)", () => {
     fireEvent.keyDown(document, { key: "Tab" });
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "İlk düğme" }));
   });
+
+  it("içeride autoFocus almış alan varsa odağı Kapat düğmesine çalmaz (açılışta blur tetiklenmez)", () => {
+    const onBlur = vi.fn();
+    function AutoFocusPencere() {
+      const panelRef = useRef<HTMLDivElement>(null);
+      useModalA11y({ open: true, onClose: () => {}, panelRef });
+      return (
+        <div ref={panelRef} role="dialog" aria-modal="true">
+          <button type="button">Kapat</button>
+          <input aria-label="Adres Başlığı" autoFocus onBlur={onBlur} />
+        </div>
+      );
+    }
+
+    render(<AutoFocusPencere />);
+
+    expect(document.activeElement).toBe(screen.getByLabelText("Adres Başlığı"));
+    expect(onBlur).not.toHaveBeenCalled();
+  });
 });
 
 describe("odak taşıma sayfayı KAYDIRMAZ", () => {

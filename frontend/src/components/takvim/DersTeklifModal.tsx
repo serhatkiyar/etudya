@@ -7,6 +7,11 @@ import {
   ETIKET,
   KUCUK_ACIKLAMA,
 } from "@/components/pano/stil";
+import {
+  OutlinedInput,
+  OutlinedSelect,
+  OutlinedTextarea,
+} from "@/components/ui/FormFields";
 import { Modal } from "@/components/ui/Modal";
 import {
   useMyStudents,
@@ -17,13 +22,14 @@ import {
 import { formatIstanbulTime, formatRange } from "@/lib/datetime";
 import { getErrorDetail } from "@/lib/errors";
 import { formatTRY } from "@/lib/money";
-import { ADSIZ_UYE } from "@/lib/roles";
+import { ADSIZ_UYE, ROL_ETIKETI } from "@/lib/roles";
 import { toast } from "@/store/toastStore";
-import type {
-  LessonSeriesCreate,
-  LessonSeriesPreview,
-  SeriesConflictReason,
-  SeriesDuration,
+import {
+  ROLE_IDS,
+  type LessonSeriesCreate,
+  type LessonSeriesPreview,
+  type SeriesConflictReason,
+  type SeriesDuration,
 } from "@/types";
 
 export interface TeklifAraligi {
@@ -50,8 +56,6 @@ const istanbulGunAdi = new Intl.DateTimeFormat("tr-TR", {
   timeZone: "Europe/Istanbul",
   weekday: "long",
 });
-
-const SECIM = "h-12 w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900";
 
 /**
  * Ders teklifi penceresi (Modül 8).
@@ -81,6 +85,8 @@ export function DersTeklifModal({
   const [ucret, setUcret] = useState("");
   const [not, setNot] = useState("");
   const [hata, setHata] = useState<string | null>(null);
+  const [ogrenciHatasi, setOgrenciHatasi] = useState<string | null>(null);
+  const [ucretHatasi, setUcretHatasi] = useState<string | null>(null);
   const [tip, setTip] = useState<DersTipi>("tek");
 
   const dakika = useMemo(
@@ -116,6 +122,8 @@ export function DersTeklifModal({
       ayarla(v);
       setOnizleme(null);
       setHata(null);
+      setOgrenciHatasi(null);
+      setUcretHatasi(null);
     };
   }
 
@@ -159,10 +167,21 @@ export function DersTeklifModal({
   const gonder = (e: FormEvent) => {
     e.preventDefault();
     setHata(null);
+    setOgrenciHatasi(null);
+    setUcretHatasi(null);
+    let gecersiz = false;
     if (ogrenciId === "") {
-      setHata("Önce öğrenci seç.");
-      return;
+      setOgrenciHatasi("Lütfen bir öğrenci seçin.");
+      gecersiz = true;
     }
+    if (ucret.trim() !== "") {
+      const sayisal = Number(ucret);
+      if (!Number.isFinite(sayisal) || sayisal < 0) {
+        setUcretHatasi("Geçerli bir ücret tutarı girin.");
+        gecersiz = true;
+      }
+    }
+    if (gecersiz) return;
     if (tip === "haftalik") {
       seriGonder();
       return;
@@ -207,10 +226,10 @@ export function DersTeklifModal({
       type="button"
       role="radio"
       aria-checked={tip === deger}
-      className={`h-10 flex-1 rounded-lg border-2 bg-white px-4 text-base font-semibold transition ${
+      className={`h-11 flex-1 rounded-xl border-2 px-4 text-sm font-semibold transition ${
         tip === deger
-          ? "border-slate-900 text-slate-900"
-          : "border-slate-200 text-slate-600 hover:border-slate-400"
+          ? "border-marka bg-marka-soft text-marka-metin"
+          : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
       }`}
       onClick={() => degisti(setTip)(deger)}
     >
@@ -218,25 +237,44 @@ export function DersTeklifModal({
     </button>
   );
 
+  const ucretYardim = `Boş bırakırsan ilanındaki saatlik ücret uygulanır. İndirim yapabilirsin; ilan ücretinin üstüne çıkamazsın.${
+    ucret.trim() && tip === "tek" && Number.isFinite(Number(ucret)) && Number(ucret) >= 0
+      ? ` Öğrenci ${formatTRY(ucret)} ödeyecek.`
+      : ""
+  }`;
+
   return (
     <Modal open onClose={onClose} title="Ders planla" description={aciklama}>
-      <form className="space-y-5" onSubmit={gonder}>
-        <div className="space-y-2">
-          <label className={ETIKET} htmlFor={`${kimlik}-ogrenci`}>
-            Öğrenci
-          </label>
+      <form className="space-y-5" onSubmit={gonder} noValidate>
+        <div>
           {ogrenciler.isLoading ? (
-            <div className="h-12 animate-pulse rounded-lg bg-slate-100" />
+            <div className="h-[58px] animate-pulse rounded-xl bg-slate-100" />
+          ) : ogrenciler.isError ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700"
+            >
+              <p>Liste yüklenemedi.</p>
+              <button
+                type="button"
+                onClick={() => void ogrenciler.refetch()}
+                className="mt-2 font-semibold text-marka-metin underline underline-offset-2"
+              >
+                Tekrar dene
+              </button>
+            </div>
           ) : liste.length === 0 ? (
             <p className={ACIKLAMA}>
               Henüz ders ilişkin olan bir öğrenci yok. Teklif yalnız daha önce dersi olan
               öğrenciye gönderilebilir.
             </p>
           ) : (
-            <select
+            <OutlinedSelect
               id={`${kimlik}-ogrenci`}
-              className={SECIM}
+              label={ROL_ETIKETI[ROLE_IDS.CLIENT]}
+              required
               value={ogrenciId}
+              error={ogrenciHatasi ?? undefined}
               onChange={(e) =>
                 degisti(setOgrenciId)(e.target.value === "" ? "" : Number(e.target.value))
               }
@@ -247,7 +285,7 @@ export function DersTeklifModal({
                   {o.full_name || ADSIZ_UYE} · {o.lesson_count} ders
                 </option>
               ))}
-            </select>
+            </OutlinedSelect>
           )}
         </div>
 
@@ -264,40 +302,30 @@ export function DersTeklifModal({
         {tip === "haftalik" && (
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <label className={ETIKET} htmlFor={`${kimlik}-sure`}>
-                  Süre
-                </label>
-                <select
-                  id={`${kimlik}-sure`}
-                  className={SECIM}
-                  value={sure}
-                  onChange={(e) => degisti(setSure)(Number(e.target.value) as SeriesDuration)}
-                >
-                  {SURELER.map((s) => (
-                    <option key={s} value={s}>
-                      {s} dk
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-2">
-                <label className={ETIKET} htmlFor={`${kimlik}-hafta`}>
-                  Hafta sayısı
-                </label>
-                <select
-                  id={`${kimlik}-hafta`}
-                  className={SECIM}
-                  value={hafta}
-                  onChange={(e) => degisti(setHafta)(Number(e.target.value))}
-                >
-                  {HAFTALAR.map((h) => (
-                    <option key={h} value={h}>
-                      {h} hafta
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <OutlinedSelect
+                id={`${kimlik}-sure`}
+                label="Süre"
+                value={sure}
+                onChange={(e) => degisti(setSure)(Number(e.target.value) as SeriesDuration)}
+              >
+                {SURELER.map((s) => (
+                  <option key={s} value={s}>
+                    {s} dk
+                  </option>
+                ))}
+              </OutlinedSelect>
+              <OutlinedSelect
+                id={`${kimlik}-hafta`}
+                label="Hafta sayısı"
+                value={hafta}
+                onChange={(e) => degisti(setHafta)(Number(e.target.value))}
+              >
+                {HAFTALAR.map((h) => (
+                  <option key={h} value={h}>
+                    {h} hafta
+                  </option>
+                ))}
+              </OutlinedSelect>
             </div>
             <p className={ACIKLAMA}>
               Her {gunAdiBuyuk} {formatIstanbulTime(baslangicIso)} · {hafta} hafta
@@ -305,41 +333,29 @@ export function DersTeklifModal({
           </div>
         )}
 
-        <div className="space-y-2">
-          <label className={ETIKET} htmlFor={`${kimlik}-ucret`}>
-            {tip === "haftalik" ? "Ders başı ücret (isteğe bağlı)" : "Ücret (isteğe bağlı)"}
-          </label>
-          <input
-            id={`${kimlik}-ucret`}
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step="0.01"
-            placeholder="İlanındaki ücret"
-            className={SECIM}
-            value={ucret}
-            onChange={(e) => degisti(setUcret)(e.target.value)}
-          />
-          <p className={KUCUK_ACIKLAMA}>
-            Boş bırakırsan ilanındaki saatlik ücret uygulanır. İndirim yapabilirsin; ilan
-            ücretinin üstüne çıkamazsın.
-            {ucret.trim() && tip === "tek" ? ` Öğrenci ${formatTRY(ucret)} ödeyecek.` : ""}
-          </p>
-        </div>
+        <OutlinedInput
+          id={`${kimlik}-ucret`}
+          label={tip === "haftalik" ? "Ders başı ücret (isteğe bağlı)" : "Ücret (isteğe bağlı)"}
+          type="number"
+          inputMode="decimal"
+          min={0}
+          step="0.01"
+          placeholder="İlanındaki ücret"
+          value={ucret}
+          error={ucretHatasi ?? undefined}
+          helper={ucretYardim}
+          onChange={(e) => degisti(setUcret)(e.target.value)}
+        />
 
-        <div className="space-y-2">
-          <label className={ETIKET} htmlFor={`${kimlik}-not`}>
-            Öğrenciye not (isteğe bağlı)
-          </label>
-          <textarea
-            id={`${kimlik}-not`}
-            rows={3}
-            maxLength={500}
-            className="w-full rounded-lg border border-slate-300 bg-white p-3 text-base text-slate-900"
-            value={not}
-            onChange={(e) => degisti(setNot)(e.target.value)}
-          />
-        </div>
+        <OutlinedTextarea
+          id={`${kimlik}-not`}
+          label="Öğrenciye not (isteğe bağlı)"
+          rows={3}
+          maxLength={500}
+          placeholder="Ders konusu veya hazırlık notu ekleyebilirsiniz..."
+          value={not}
+          onChange={(e) => degisti(setNot)(e.target.value)}
+        />
 
         {tip === "tek" ? (
           <p className={KUCUK_ACIKLAMA}>
@@ -386,9 +402,24 @@ export function DersTeklifModal({
         )}
 
         {hata && (
-          <p role="alert" className="text-base leading-6 text-red-700">
-            {hata}
-          </p>
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-medium text-rose-700"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="currentColor"
+              className="mt-0.5 h-4 w-4 shrink-0 text-rose-500"
+              aria-hidden="true"
+            >
+              <path
+                fillRule="evenodd"
+                d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"
+                clipRule="evenodd"
+              />
+            </svg>
+            <span>{hata}</span>
+          </div>
         )}
 
         <div className="flex flex-wrap justify-end gap-3">

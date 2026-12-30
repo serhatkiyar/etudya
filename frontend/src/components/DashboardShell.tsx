@@ -13,8 +13,11 @@ import { MobilAltSekmeler } from "@/components/MobilAltSekmeler";
 import { SiteFooter } from "@/components/SiteFooter";
 import { useAuthStore } from "@/store/authStore";
 import { resendEmailVerification } from "@/api/auth";
+import { getErrorMessage } from "@/lib/errors";
 import { toast } from "@/store/toastStore";
 import { navForRole, panoSekmeleriForRole, type NavItem } from "@/lib/nav";
+
+const VERIFY_BANNER_DISMISSED_KEY = "etudya_verify_banner_dismissed";
 
 interface DashboardShellProps {
   title: string;
@@ -145,6 +148,43 @@ export const PANEL_GENISLIKLERI: Record<PanelGenisligi, string> = {
   genis: "mx-auto w-full max-w-[1600px]",
 };
 
+/**
+ * İlk karede `--yapiskan-ust` sıçramasını önlemek için üst yığının gerçek
+ * Tailwind ölçülerine dayalı başlangıç tahmini. `useLayoutEffect` ve
+ * `ResizeObserver` gerçek piksel ölçümüyle bunu anında kesinleştirir.
+ */
+function tahminiYapiskanUst({
+  panelSekmeleriVar,
+  mobilGizli,
+  mobilBosUst,
+  dogrulamaBandiVar,
+}: {
+  panelSekmeleriVar: boolean;
+  mobilGizli: boolean;
+  mobilBosUst: boolean;
+  dogrulamaBandiVar: boolean;
+}): number {
+  const genislik = typeof window !== "undefined" ? window.innerWidth : 1280;
+  if (mobilGizli && genislik < 768) return 0;
+
+  let yukseklik: number;
+  if (panelSekmeleriVar) {
+    // Panel üst barı `<md` bandında `h-0`, sekme şeridi `hidden md:block`.
+    // `≥md`: üst bar (`md:h-[72px]` + 1px çizgi = 73px) + şerit (`py-4 leading-6` + 1px = 57px).
+    yukseklik = genislik < 768 ? 0 : 73 + 57;
+  } else if (mobilBosUst && genislik < 768) {
+    yukseklik = 0;
+  } else {
+    // Şeffaf/keşif üst barı: `pt-5 pb-2` (28px) + satır (~40px) + 1px çizgi.
+    yukseklik = 69;
+  }
+
+  if (dogrulamaBandiVar) {
+    yukseklik += 53;
+  }
+  return yukseklik;
+}
+
 export function DashboardShell({
   title,
   navItems,
@@ -182,13 +222,40 @@ export function DashboardShell({
    */
   const menuOgeleri = navItems ?? navForRole(user?.role_id);
 
-  const [verifyDismissed, setVerifyDismissed] = useState(false);
+  const [verifyDismissed, setVerifyDismissed] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(VERIFY_BANNER_DISMISSED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [verifyCooldown, setVerifyCooldown] = useState(0);
+
+  useEffect(() => {
+    if (verifyCooldown <= 0) return;
+    const timer = window.setTimeout(() => {
+      setVerifyCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [verifyCooldown]);
+
+  const handleDismissVerifyBanner = () => {
+    setVerifyDismissed(true);
+    try {
+      sessionStorage.setItem(VERIFY_BANNER_DISMISSED_KEY, "1");
+    } catch {
+      /* sessionStorage erişilemezse yalnız bellek içi kapat */
+    }
+  };
+
   const resendVerify = useMutation({
     mutationFn: resendEmailVerification,
-    onSuccess: (res) =>
-      toast.success(res.detail ?? "Doğrulama bağlantısı e-postana gönderildi."),
-    onError: () =>
-      toast.error("Bağlantı gönderilemedi. Lütfen biraz sonra tekrar dene."),
+    onSuccess: (res) => {
+      setVerifyCooldown(60);
+      toast.success(res.detail ?? "Doğrulama bağlantısı e-postana gönderildi.");
+    },
+    onError: (err) =>
+      toast.error(getErrorMessage(err, "Doğrulama e-postası gönderilemedi.")),
   });
   const showVerifyBanner =
     !!user && user.email_verified === false && !verifyDismissed;
@@ -215,12 +282,25 @@ export function DashboardShell({
    * Ölçüm ResizeObserver'la yapılır: şerit iki satıra sarabiliyor, arama
    * çubuğu genişleyip daralıyor — sabit bir sayı yazmak yanlış olurdu.
    */
+  const panelSekmeleriVar = Boolean(panelSekmeleri && panelSekmeleri.length > 0);
+  const mobilGizli = mobilDetayEkrani || mobilUstGizle;
+  const mobilBosUst = !panelSekmeleriVar && !mobilUst && !center;
   const yiginRef = useRef<HTMLDivElement>(null);
-  const [yapiskanUst, setYapiskanUst] = useState(0);
+  const [yapiskanUst, setYapiskanUst] = useState(() =>
+    tahminiYapiskanUst({
+      panelSekmeleriVar,
+      mobilGizli,
+      mobilBosUst,
+      dogrulamaBandiVar: showVerifyBanner,
+    })
+  );
   useLayoutEffect(() => {
     const el = yiginRef.current;
     if (!el) return;
-    const olc = () => setYapiskanUst(Math.round(el.getBoundingClientRect().height));
+    const olc = () => {
+      const olculen = Math.round(el.getBoundingClientRect().height);
+      setYapiskanUst((onceki) => (onceki === olculen ? onceki : olculen));
+    };
     olc();
     const gozlemci = new ResizeObserver(olc);
     gozlemci.observe(el);
@@ -229,7 +309,7 @@ export function DashboardShell({
       gozlemci.disconnect();
       window.removeEventListener("resize", olc);
     };
-  }, [showVerifyBanner]);
+  }, [showVerifyBanner, panelSekmeleriVar, mobilGizli]);
 
   return (
     <div
@@ -250,6 +330,12 @@ export function DashboardShell({
     >
       {/* Başlık + şerit TEK yapışkan yığın: şerit akışta kalsaydı kaydırınca
           gider, yanındaki yapışkan kartı da peşinden sürüklerdi. */}
+      <a
+        href="#ana-icerik"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-xl focus:bg-marka focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-marka-fg focus:shadow-lg"
+      >
+        İçeriğe atla
+      </a>
       <div
         ref={yiginRef}
         className={`sticky top-0 z-40 ${
@@ -270,6 +356,7 @@ export function DashboardShell({
           // geçer. Şeritle AYNI liste — ikisi ayrışamaz.
           panelSekmeleri={panelSekmeleri ?? undefined}
           navGri={navGri}
+          mobilYuzenTetik={mobilUstGizle && !mobilDetayEkrani}
         />
 
         {/* Şerit yapışkan yığının İÇİNDE: akışta kalsaydı kaydırınca gider,
@@ -279,11 +366,11 @@ export function DashboardShell({
             düzeltiliyor — hiçbir yere sabit piksel yazılmıyor. */}
         {/* TELEFONDA ŞERİT YOK (19 Eyl 2026, kullanıcı kararı): bölümler üst
             bardaki hamburger'ın açtığı çekmeceden seçilir
-            (`MobilPanelCekmecesi`). Kırılım noktası `sm` ve bu BİLEREK
+            (`MobilPanelCekmecesi`). Kırılım noktası `md` ve bu BİLEREK
             hamburger'ın kırılımıyla aynı — şerit hamburger'ın olmadığı bir
             bantta gizlenseydi bölümlere giden yol tamamen kapanırdı. */}
         {panelSekmeleri && panelSekmeleri.length > 0 && (
-          <div className="hidden sm:block">
+          <div className="hidden md:block">
             <PanelSekmeleri items={panelSekmeleri} />
           </div>
         )}
@@ -314,16 +401,20 @@ export function DashboardShell({
             <button
               type="button"
               onClick={() => resendVerify.mutate()}
-              disabled={resendVerify.isPending}
-              className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={resendVerify.isPending || verifyCooldown > 0}
+              className="inline-flex min-h-[44px] items-center rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {resendVerify.isPending ? "Gönderiliyor..." : "Yeniden gönder"}
+              {resendVerify.isPending
+                ? "Gönderiliyor..."
+                : verifyCooldown > 0
+                  ? `Yeniden gönder (${verifyCooldown}s)`
+                  : "Yeniden gönder"}
             </button>
             <button
               type="button"
               aria-label="Kapat"
-              onClick={() => setVerifyDismissed(true)}
-              className="rounded-lg p-1.5 text-amber-600 transition hover:bg-amber-100 "
+              onClick={handleDismissVerifyBanner}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-2 text-amber-600 transition hover:bg-amber-100 "
             >
               <svg
                 viewBox="0 0 24 24"
@@ -345,6 +436,7 @@ export function DashboardShell({
       </div>
 
       <main
+        id="ana-icerik"
         className={
           flush
             ? "min-h-0 flex-1 overflow-hidden"

@@ -8,7 +8,7 @@ import {
 } from "@/components/AramaSecicileri";
 import type { YerSecimi } from "@/lib/yerArama";
 import { TeachingMode } from "@/types";
-import { categoryMeta, type CategoryKey } from "@/components/CategoryBar";
+import { type CategoryKey } from "@/components/CategoryBar";
 import { dersAra } from "@/lib/dersArama";
 import { useSubjects } from "@/hooks/useSubjects";
 import { yakinimdaSecildi } from "@/store/konumStore";
@@ -363,7 +363,7 @@ export function KutuphaneArama({
 // Kompakt (daralmış) arama — navbar ortasında bir buton. Tıklayınca geniş
 // navbar (kategoriler + büyük arama) YERİNDE açılır; sayfa kaymaz.
 export function CompactSearch({
-  active,
+  active: _active,
   placeholder,
   parcalar,
   onOpen,
@@ -380,42 +380,31 @@ export function CompactSearch({
   parcalar: string[];
   onOpen: () => void;
 }) {
-  const meta = categoryMeta(active);
   const dolu = parcalar.filter(Boolean);
 
   return (
-    <button
+      <button
       type="button"
       onClick={onOpen}
       aria-label="Aramayı aç"
-      className="flex w-full items-center justify-center gap-2 rounded-full border border-slate-200 bg-white py-4 pl-4 pr-4 shadow-[0_1px_8px_rgba(15,23,42,0.10)] transition hover:shadow-md md:w-[460px] md:max-w-[82vw] md:justify-start md:py-1.5 md:pl-2.5 md:pr-1.5 "
+      className="flex w-full items-center justify-start gap-2 rounded-full border border-slate-200 bg-white py-2.5 pl-3.5 pr-2 shadow-[0_1px_8px_rgba(15,23,42,0.08)] transition hover:shadow-md md:w-[320px] md:max-w-[82vw] md:py-1.5 md:pl-3.5 md:pr-1.5 lg:w-[400px] xl:w-[440px]"
     >
-      {/* TELEFONDA yalnız büyüteç (referans Airbnb hapında kategori resmi
-          yok, kullanıcı itirazı). Masaüstünde kategori resmi kalır. */}
-      <SearchIconSvg className="h-5 w-5 shrink-0 text-slate-500 md:hidden" />
-      <img
-        src={meta.icon}
-        alt={meta.label}
-        className="hidden h-7 w-7 shrink-0 object-contain md:block"
-      />
+      <SearchIconSvg className="h-4 w-4 shrink-0 text-slate-500 md:hidden" />
 
       {dolu.length === 0 ? (
-        <span className="min-w-0 truncate text-center text-[15px] font-semibold text-slate-800 md:flex-1 md:text-left md:text-sm md:font-normal md:text-slate-400">
+        <span className="min-w-0 flex-1 truncate text-left text-sm font-medium text-slate-500 md:text-sm md:font-normal md:text-slate-500">
           {placeholder}
         </span>
       ) : (
-        <span className="flex min-w-0 flex-1 items-center justify-center gap-2 md:justify-start">
+        <span className="flex min-w-0 flex-1 items-center justify-start gap-2">
           {dolu.map((parca, i) => (
             <span key={`${i}:${parca}`} className="flex min-w-0 items-center gap-2">
               {i > 0 && (
                 /* "|" ayraç — telefonda ilk parçadan sonrası gizli (hap dar). */
                 <span className="hidden h-5 w-px shrink-0 bg-slate-200 md:block" />
               )}
-              {/* HEPSİ AYNI AĞIRLIKTA (kullanıcı kararı, 16 Eyl 2026): ilk parça
-                  kalın, ötekiler inceyken hap "bir ince bir kalın" okunuyordu.
-                  Telefonda ilk parçadan sonrası gizli (hap dar). */}
               <span
-                className={`min-w-0 truncate text-[15px] font-semibold text-slate-800 md:text-sm ${
+                className={`min-w-0 truncate text-sm font-semibold text-slate-800 md:text-sm ${
                   i === 0 ? "" : "hidden md:inline"
                 }`}
               >

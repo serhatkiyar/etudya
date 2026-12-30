@@ -66,16 +66,23 @@ export function Tebrikler({
       <div className="mt-10 flex flex-col items-center gap-3">
         {onayBekliyor ? (
           <>
-            <p className="max-w-xs text-[14px] leading-relaxed text-slate-500">
-              İlanın onaylandığında bağlantısını paylaşabileceksin. Şu an
-              yayında olmadığı için bağlantı henüz çalışmıyor.
-            </p>
             <Link
-              to={ROUTES.tutorListing}
-              className="w-full max-w-xs rounded-xl bg-marka px-6 py-3.5 text-[15px] font-semibold text-marka-fg transition hover:bg-marka-hover"
+              to={ROUTES.bookings}
+              className="inline-flex min-h-[44px] w-full max-w-xs items-center justify-center rounded-xl bg-marka px-6 py-3.5 text-[15px] font-semibold text-marka-fg transition hover:bg-marka-hover"
             >
-              İlan ayarlarına git
+              Panoma git
             </Link>
+            <Link
+              to={`${ROUTES.tutorListing}?bolum=egitim`}
+              className="inline-flex min-h-[44px] w-full max-w-xs items-center justify-center rounded-xl border border-slate-200 px-6 py-3.5 text-[15px] font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+            >
+              Diploma doğrulamasını tamamla
+            </Link>
+            <p className="mt-2 max-w-sm text-[13px] leading-relaxed text-slate-500">
+              İnceleme sürerken ilanını düzenleyemezsin, ancak diploma
+              doğrulamanı hemen tamamlayabilirsin. İlanın onaylandığında
+              bağlantısını paylaşabileceksin.
+            </p>
           </>
         ) : (
           <>

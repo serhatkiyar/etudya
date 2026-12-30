@@ -6,7 +6,7 @@ export function ProBadge({ size = "sm" }: { size?: "xs" | "sm" }) {
       ? "inline-flex items-center gap-1 rounded-full bg-slate-900 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-white"
       : "inline-flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-semibold tracking-wide text-white";
   return (
-    <span className={cls} title="Etudya Pro Educator">
+    <span className={cls} title="Etudya Pro Eğitmen">
       <svg
         viewBox="0 0 20 20"
         fill="currentColor"
@@ -25,7 +25,7 @@ export function ProBadge({ size = "sm" }: { size?: "xs" | "sm" }) {
 }
 
 const LINK_LABELS: { key: keyof ExternalLinks; label: string }[] = [
-  { key: "website", label: "Website" },
+  { key: "website", label: "Web sitesi" },
   { key: "whatsapp", label: "WhatsApp" },
   { key: "instagram", label: "Instagram" },
   { key: "youtube", label: "YouTube" },
@@ -56,7 +56,7 @@ export function ExternalLinksBar({
           ? "mt-3 flex flex-wrap justify-center gap-1.5"
           : "mt-4 flex flex-wrap gap-2"
       }
-      aria-label="External links"
+      aria-label="Dış bağlantılar"
     >
       {active.map(({ key, label }) => {
         const href = links[key]!.trim();

@@ -47,7 +47,9 @@ type Category = {
  */
 const CATEGORIES: Category[] = [
   { key: "egitmenler", label: "Öğretmenler", icon: "/icons/categories/egitmenler.webp", to: ROUTES.home },
-  { key: "kutuphaneler", label: "Kütüphaneler", icon: "/icons/categories/kutuphaneler.webp", to: ROUTES.libraries, donuk: !KUTUPHANELER_ACIK },
+  // Kütüphaneler rafa kaldırıldı (KUTUPHANELER_ACIK=false): kapalıyken tamamen gizli,
+  // bayrak açılınca gerçek bağlantı olarak geri gelir.
+  { key: "kutuphaneler", label: "Kütüphaneler", icon: "/icons/categories/kutuphaneler.webp", to: ROUTES.libraries, gizli: !KUTUPHANELER_ACIK },
   // Deneme oturumları kütüphane profillerinde yer alır. Kütüphaneler'den farklı
   // olarak donuk-görünür DEĞİL, kapalıyken tamamen gizli; bayrak açılınca döner.
   { key: "denemeler", label: "Denemeler", icon: "/icons/categories/denemeler.webp", to: ROUTES.libraries, gizli: !DENEMELER_ACIK },
@@ -146,7 +148,7 @@ export function CategoryBar({
   sekmeKipi?: boolean;
 }) {
   return (
-    <div className="w-full">
+    <nav aria-label="Kategoriler" className="w-full">
       {/* Kaydırma kabında justify-center KULLANILMAZ: içerik ekrandan genişse
           sol uç erişilmez kesilir (telefonda "Öğretmenler taşmış" hatası).
           İç sarmalayıcının mx-auto'su dar içerikte ortalar, geniş içerikte
@@ -210,7 +212,7 @@ export function CategoryBar({
                 } ${isActive ? "opacity-100" : "opacity-70 group-hover:opacity-100"}`}
               />
               <span
-                className={`whitespace-nowrap font-semibold transition-colors duration-200 ${
+                className={`inline-flex items-center gap-1 whitespace-nowrap font-semibold transition-colors duration-200 ${
                   /* Sekme kipinde 13px: bizim etiketlerimiz referanstakinden
                      UZUN ("Kütüphaneler" vs "Evler"), 15px'te üçü ekranı
                      doldurup ikona baskın çıkıyordu. */
@@ -222,6 +224,24 @@ export function CategoryBar({
                 }`}
               >
                 {c.label}
+                {c.disBaglanti && (
+                  <>
+                    <svg
+                      className="h-3 w-3 shrink-0 text-slate-400 transition-colors duration-200 group-hover:text-slate-600 md:h-3.5 md:w-3.5"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.8}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M5.5 4.5H11.5V10.5" />
+                      <path d="M11.5 4.5L4.5 11.5" />
+                    </svg>
+                    <span className="sr-only"> (yeni sekmede açılır)</span>
+                  </>
+                )}
               </span>
             </>
           );
@@ -301,6 +321,6 @@ export function CategoryBar({
         })}
       </div>
       <style>{`.kategori-serit::-webkit-scrollbar { display: none; }`}</style>
-    </div>
+    </nav>
   );
 }

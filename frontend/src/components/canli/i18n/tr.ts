@@ -18,6 +18,7 @@ export const tr = {
       cameraInUse:
         "Kameran kullanılamıyor. Büyük olasılıkla başka bir uygulama ya da sekme kullanıyor.",
       cameraNotGranted: "Kamera izni verilmedi. Karşı taraf seni görebilsin mi?",
+      micNotGranted: "Mikrofon izni verilmedi. Karşı taraf seni duyabilsin mi?",
       cameraAndMicNotGranted:
         "Kamera ve mikrofon izni verilmedi. Karşı taraf seni görebilsin ve duyabilsin mi?",
       videoPreview: {
@@ -26,6 +27,7 @@ export const tr = {
       },
       permissionsButton: {
         cameraNotGranted: "Kameraya izin ver",
+        micNotGranted: "Mikrofona izin ver",
         cameraAndMicNotGranted: "Kamera ve mikrofona izin ver",
       },
       usernameLabel: "Adın",

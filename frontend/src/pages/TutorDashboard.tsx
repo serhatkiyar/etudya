@@ -245,7 +245,16 @@ export default function TutorDashboard() {
                   </p>
                 )}
                 {fazlaIstek > 0 && (
-                  <p className={`text-center ${ACIKLAMA}`}>+{fazlaIstek} istek daha</p>
+                  <p className={`text-center ${ACIKLAMA}`}>
+                    +{fazlaIstek} istek daha ·{" "}
+                    <Link
+                      to={ROUTES.tutorCalendar}
+                      onClick={() => setIsteklerAcik(false)}
+                      className={METIN_BAGLANTI}
+                    >
+                      Takvimde gör
+                    </Link>
+                  </p>
                 )}
               </div>
             </Modal>

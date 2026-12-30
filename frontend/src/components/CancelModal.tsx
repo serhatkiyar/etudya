@@ -1,9 +1,11 @@
 import { FormEvent, useState } from "react";
-import { Field } from "@/components/ui/Field";
+import { Link } from "react-router-dom";
+import { OutlinedTextarea } from "@/components/ui/FormFields";
 import { Modal } from "@/components/ui/Modal";
 import { useCancelBooking } from "@/hooks/useBookings";
 import { iptalKurali } from "@/lib/dersOnayi";
 import { getErrorMessage } from "@/lib/errors";
+import { ROUTES } from "@/lib/routes";
 import { toast } from "@/store/toastStore";
 import type { BookingOut } from "@/types";
 
@@ -50,7 +52,7 @@ export function CancelModal({
       { id: bookingId, reason: reason.trim() },
       {
         onSuccess: () => {
-          toast.success("Ders talebi iptal edildi.");
+          toast.success(kabulEdilmis ? "Ders iptal edildi." : "Ders talebi iptal edildi.");
           onClose();
         },
         onError: (err) => setHata(getErrorMessage(err, "İptal edilemedi.")),
@@ -69,14 +71,33 @@ export function CancelModal({
       >
         <h3 className="text-lg font-bold text-slate-900">Bu ders artık iptal edilemez</h3>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
-          Derse 12 saatten az kaldı. Öğrencinle konuşup çözüm bul; ders
-          yapılamayacaksa destek ekibine yaz.
+          Derse 12 saatten az kaldı. Dersi başka zamana alabilir ya da yapılamayacaksa
+          destek ekibimize yazabilirsin.
         </p>
-        <div className="mt-5 flex justify-end">
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <Link
+            to={ROUTES.contact}
+            onClick={onClose}
+            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            Destek ekibine yaz
+          </Link>
+          {onReschedule && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onReschedule();
+              }}
+              className="min-h-[44px] rounded-lg bg-marka px-4 py-2 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover"
+            >
+              Başka zamana al
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-200"
+            className="min-h-[44px] rounded-lg bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-200"
           >
             Tamam
           </button>
@@ -111,7 +132,7 @@ export function CancelModal({
             Derse 12 saatten az kaldı.{" "}
             {odendi
               ? "Şimdi iptal edersen ödediğin ücret iade edilmez, öğretmene aktarılır."
-              : "Bu saatten sonra ders ertelenemez."}
+              : "Ücretsiz değişiklik penceresi geçti; iptal edersen ders takviminden kaldırılır."}
           </p>
         )}
         {/* Öğretmen iptalinde öğrencinin metni ("ödediğin tutar") yanlış kişiye
@@ -121,9 +142,11 @@ export function CancelModal({
             Derse 12 saatten fazla var; öğrencinin ödediği tutar kendisine iade edilir.
           </p>
         )}
-        {kural === "ucretsiz" && kabulEdilmis && odendi && rol !== "TUTOR" && (
+        {kural === "ucretsiz" && kabulEdilmis && rol !== "TUTOR" && (
           <p className="mt-3 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
-            Derse 12 saatten fazla var; iptal ücretsizdir ve ödediğin tutar iade edilir.
+            {odendi
+              ? "Derse 12 saatten fazla var; iptal ücretsizdir ve ödediğin tutar iade edilir."
+              : "Derse 12 saatten fazla var; dersi ücretsiz iptal edebilir ya da başka bir saate alabilirsin."}
             {onReschedule && (
               <>
                 {" "}
@@ -142,23 +165,21 @@ export function CancelModal({
           </p>
         )}
 
-        <form onSubmit={submit} className="mt-4 space-y-4">
-          <Field label="İptal nedeni" error={hata ?? undefined} labelClassName="sr-only">
-            {(id, describedBy) => (
-              <textarea
-                id={id}
-                rows={3}
-                autoFocus
-                value={reason}
-                maxLength={500}
-                aria-invalid={hata ? true : undefined}
-                aria-describedby={describedBy}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="ör. Programımda değişiklik oldu…"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-marka-mid focus:ring-2 focus:ring-marka/20 "
-              />
-            )}
-          </Field>
+        <form onSubmit={submit} noValidate className="mt-4 space-y-4">
+          <OutlinedTextarea
+            label="İptal nedeni"
+            required
+            rows={3}
+            autoFocus
+            value={reason}
+            maxLength={500}
+            error={hata ?? undefined}
+            helper="En az 3 karakter — ör. Programımda değişiklik oldu."
+            onChange={(e) => {
+              setReason(e.target.value);
+              if (hata) setHata(null);
+            }}
+          />
           <div className="flex justify-end gap-2">
             <button
               type="button"

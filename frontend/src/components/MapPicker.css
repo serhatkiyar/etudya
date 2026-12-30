@@ -95,6 +95,31 @@
   max-width: 340px;
 }
 
+/* Leaflet +/- yakınlaştırma düğmelerini arama kutusunun altına al (çakışma önlemi) */
+.map-picker-root .leaflet-top.leaflet-left {
+  top: 3.75rem;
+}
+
+/* Dar ekranlarda (mobil 390px) arama kutusu tam genişlik, Harita/Uydu ve zoom altında */
+@media (max-width: 560px) {
+  .map-picker-search {
+    top: 0.5rem;
+    left: 0.5rem;
+    right: 0.5rem;
+    width: auto;
+    max-width: none;
+  }
+
+  .map-picker-layer-toggle {
+    top: 3.75rem;
+    right: 0.5rem;
+  }
+
+  .map-picker-root .leaflet-top.leaflet-left {
+    top: 3.5rem;
+  }
+}
+
 .map-picker-search-input-row {
   display: flex;
   align-items: center;

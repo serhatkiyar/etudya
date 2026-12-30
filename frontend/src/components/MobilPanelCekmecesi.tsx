@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, useLocation } from "react-router-dom";
 
@@ -19,9 +19,9 @@ import type { NavItem } from "@/lib/nav";
  * tekrarlanıyordu (Mesajlar üçe, Pano ikiye).
  *
  * Kullanıcı kararı: yatay şerit telefonda kalksın, bölümler üst bardaki
- * hamburger düğmesinden açılan bu çekmeceden seçilsin. Şerit `≥sm`de
- * (640px) aynen durur — çekmece yalnız hamburger'ın göründüğü bantta,
- * yani `<sm`de çizilir. İki kırılım noktası BİLEREK eşittir: şerit
+ * hamburger düğmesinden açılan bu çekmeceden seçilsin. Şerit `≥md`de
+ * (768px) aynen durur — çekmece yalnız hamburger'ın göründüğü bantta,
+ * yani `<md`de çizilir. İki kırılım noktası BİLEREK eşittir: şerit
  * hamburger'ın olmadığı bir bantta gizlenseydi bölümlere giden yol
  * tamamen kapanırdı.
  *
@@ -35,7 +35,9 @@ import type { NavItem } from "@/lib/nav";
  *
  * Odak tuzağı, Esc ile kapanma, odağın geri verilmesi ve arka planın
  * kaydırma kilidi `useModalA11y`den gelir — bu kod tabanındaki tek doğru
- * uygulama odur, ikinci bir kopyası yazılmaz.
+ * uygulama odur, ikinci bir kopyası yazılmaz. Ekran `≥768px`e büyüyünce
+ * çekmece otomatik kapanır; böylece gizli kalan çekmecenin kaydırma kilidi
+ * ve odak tuzağı sızmaz.
  */
 export function MobilPanelCekmecesi({
   open,
@@ -57,15 +59,35 @@ export function MobilPanelCekmecesi({
 
   useModalA11y({ open, onClose, panelRef });
 
+  // Ekran `>= 768px` (md) sınırını geçerse çekmeceyi kapat; aksi hâlde
+  // CSS ile gizlenen açık çekmece body scroll kilidini ve odak tuzağını
+  // masaüstünde kilitli bırakırdı.
+  useEffect(() => {
+    if (!open || typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mql = window.matchMedia("(min-width: 768px)");
+    if (mql.matches) {
+      onClose();
+      return;
+    }
+    const onChange = (e: MediaQueryListEvent) => {
+      if (e.matches) onClose();
+    };
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", onChange);
+      return () => mql.removeEventListener("change", onChange);
+    }
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] sm:hidden">
-      {/* Arka plan: tıklayınca kapanır. `<button>` olduğu için klavyeyle de
-          erişilebilir — div + onClick sessizce klavyeye kapalı kalırdı. */}
-      <button
-        type="button"
-        aria-label="Menüyü kapat"
+    <div className="fixed inset-0 z-[100] md:hidden">
+      {/* Arka plan: yalnız tıklama hedefi (`aria-hidden`); klavye kapanışı
+          Esc (`useModalA11y`) ve aşağıdaki "Menüyü kapat" düğmesindedir. */}
+      <div
+        aria-hidden="true"
         className="absolute inset-0 bg-slate-950/50"
         onClick={onClose}
       />
@@ -82,9 +104,10 @@ export function MobilPanelCekmecesi({
             type="button"
             aria-label="Menüyü kapat"
             onClick={onClose}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
           >
             <svg
+              aria-hidden="true"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -96,56 +119,58 @@ export function MobilPanelCekmecesi({
           </button>
         </div>
 
-        {sekmeler && sekmeler.length > 0 && (
-          <div className="flex flex-col gap-0.5 border-b border-slate-200 p-2">
-            {sekmeler.map((item) =>
-              // Donmuş bölüm bağlantı DEĞİL — şeritteki (`PanelSekmeleri`) ve
-              // hesap menüsündeki aynı kuralın karşılığı.
-              item.yakinda ? (
-                <span
-                  key={item.to}
-                  aria-disabled="true"
-                  tabIndex={-1}
-                  className={`${CEKMECE_SATIRI} cursor-default text-slate-400 opacity-70`}
-                >
-                  {item.label}
-                </span>
-              ) : (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
-                  onClick={onClose}
-                  // Alt sayfada (ör. ilanı öne çıkar) `NavLink` yalnız kendi
-                  // `to`suna bakar ve hiçbir bölüm işaretlenmezdi; şeritteki
-                  // ile aynı `altYollar` eşleşmesi burada da uygulanır.
-                  aria-current={
-                    (item.altYollar ?? []).some((p) => pathname.startsWith(p))
-                      ? "page"
-                      : undefined
-                  }
-                  className={({ isActive }) =>
-                    `${CEKMECE_SATIRI} ${
-                      isActive ||
+        <nav aria-label="Mobil panel menüsü" className="flex flex-1 flex-col">
+          {sekmeler && sekmeler.length > 0 && (
+            <div className="flex flex-col gap-0.5 border-b border-slate-200 p-2">
+              {sekmeler.map((item) =>
+                // Donmuş bölüm bağlantı DEĞİL — şeritteki (`PanelSekmeleri`) ve
+                // hesap menüsündeki aynı kuralın karşılığı.
+                item.yakinda ? (
+                  <span
+                    key={item.to}
+                    aria-disabled="true"
+                    tabIndex={-1}
+                    className={`${CEKMECE_SATIRI} cursor-default text-slate-400 opacity-70`}
+                  >
+                    {item.label}
+                  </span>
+                ) : (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    onClick={onClose}
+                    // Alt sayfada (ör. ilanı öne çıkar) `NavLink` yalnız kendi
+                    // `to`suna bakar ve hiçbir bölüm işaretlenmezdi; şeritteki
+                    // ile aynı `altYollar` eşleşmesi burada da uygulanır.
+                    aria-current={
                       (item.altYollar ?? []).some((p) => pathname.startsWith(p))
-                        ? "bg-slate-100 font-semibold text-slate-900"
-                        : "text-slate-700 hover:bg-slate-50 hover:text-slate-900"
-                    }`
-                  }
-                >
-                  {item.label}
-                  {item.to === ROUTES.messages && msgUnread > 0 && (
-                    <span className="ml-auto inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-bold text-white">
-                      {msgUnread > 9 ? "9+" : msgUnread}
-                    </span>
-                  )}
-                </NavLink>
-              )
-            )}
-          </div>
-        )}
+                        ? "page"
+                        : undefined
+                    }
+                    className={({ isActive }) =>
+                      `${CEKMECE_SATIRI} ${
+                        isActive ||
+                        (item.altYollar ?? []).some((p) => pathname.startsWith(p))
+                          ? "bg-slate-100 font-semibold text-slate-900"
+                          : "text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+                      }`
+                    }
+                  >
+                    {item.label}
+                    {item.to === ROUTES.messages && msgUnread > 0 && (
+                      <span className="ml-auto inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-bold text-white">
+                        {msgUnread > 9 ? "9+" : msgUnread}
+                      </span>
+                    )}
+                  </NavLink>
+                )
+              )}
+            </div>
+          )}
 
-        <div className="flex flex-col gap-0.5 p-2">{children}</div>
+          <div className="flex flex-col gap-0.5 p-2">{children}</div>
+        </nav>
       </div>
     </div>,
     document.body

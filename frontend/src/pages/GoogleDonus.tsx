@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { fetchMe, refreshSession } from "@/api/auth";
+import { girisAdresi } from "@/lib/girisAdresi";
 import { GOOGLE_GENEL_HATA, googleHataMetni } from "@/lib/googleHata";
 import { guvenliDonusYolu } from "@/lib/guvenliDonus";
 import { roleHome } from "@/lib/roles";
@@ -30,6 +31,7 @@ export default function GoogleDonus() {
   const durum = params.get("durum");
   const git = guvenliDonusYolu(params.get("git"));
   const mod = params.get("mod");
+  const rol = params.get("rol") === "tutor" ? "tutor" : undefined;
 
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -49,16 +51,46 @@ export default function GoogleDonus() {
       const metin = googleHataMetni(durum) ?? GOOGLE_GENEL_HATA;
       setMesaj(metin);
       toast.error(metin);
-      // Kullanıcıyı çıktığı yere, giriş penceresi açık biçimde geri götür.
       const pencere = mod === "kayit" ? "register" : "login";
+      const modalRol = pencere === "register" ? rol : undefined;
       if (git) {
-        // Hata kodu da taşınır: toast kaybolabilir, ama pencerenin içindeki
-        // kırmızı kutu kullanıcı orada durduğu sürece görünür kalır.
-        const ayirac = git.includes("?") ? "&" : "?";
-        const hataParam = durum ? `&hata=${encodeURIComponent(durum)}` : "";
-        navigate(`${git}${ayirac}modal=${pencere}${hataParam}`, { replace: true });
+        const qIdx = git.indexOf("?");
+        const yol = qIdx === -1 ? git : git.slice(0, qIdx);
+        const mevcutParams = new URLSearchParams(
+          qIdx === -1 ? "" : git.slice(qIdx + 1)
+        );
+        if (yol === ROUTES.login || yol === ROUTES.register) {
+          // Bağımsız /giris veya /kayit sayfasından gelindiyse üstüne AuthModal
+          // açmadan doğrudan hata parametresiyle o sayfaya dön.
+          if (yol === ROUTES.register && rol === "tutor") {
+            mevcutParams.set("role", "tutor");
+          }
+          if (durum) {
+            mevcutParams.set("hata", durum);
+          }
+          const qs = mevcutParams.toString();
+          navigate(qs ? `${yol}?${qs}` : yol, { replace: true });
+        } else {
+          // Kullanıcıyı çıktığı yere, giriş/kayıt penceresi açık ve mevcut
+          // sorgu parametreleri korunmuş biçimde geri götür.
+          const temelArama = girisAdresi(mevcutParams, pencere, modalRol);
+          const hedefParams = new URLSearchParams(temelArama.slice(1));
+          if (durum) {
+            hedefParams.set("hata", durum);
+          }
+          navigate(`${yol}?${hedefParams.toString()}`, { replace: true });
+        }
       } else {
-        navigate(mod === "kayit" ? ROUTES.register : ROUTES.login, { replace: true });
+        const hedefYol = mod === "kayit" ? ROUTES.register : ROUTES.login;
+        const hedefParams = new URLSearchParams();
+        if (mod === "kayit" && rol === "tutor") {
+          hedefParams.set("role", "tutor");
+        }
+        if (durum) {
+          hedefParams.set("hata", durum);
+        }
+        const qs = hedefParams.toString();
+        navigate(qs ? `${hedefYol}?${qs}` : hedefYol, { replace: true });
       }
       return;
     }
@@ -77,7 +109,7 @@ export default function GoogleDonus() {
         navigate(ROUTES.login, { replace: true });
       }
     })();
-  }, [durum, git, mod, navigate, queryClient, setToken, setUser]);
+  }, [durum, git, mod, rol, navigate, queryClient, setToken, setUser]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">

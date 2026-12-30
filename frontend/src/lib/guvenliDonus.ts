@@ -1,3 +1,5 @@
+import { PATHS } from "@/lib/routes";
+
 /**
  * Google girişinden sonra dönülecek SİTE İÇİ yolu doğrular.
  *
@@ -42,6 +44,10 @@ export function guvenliDonusYolu(deger: string | null | undefined): string | nul
  */
 export function donusAdresiUret(pathname: string, search: string): string {
   const parametreler = new URLSearchParams(search);
+  if (pathname === PATHS.login || pathname === PATHS.register) {
+    const gitHedefi = guvenliDonusYolu(parametreler.get("git"));
+    if (gitHedefi) return gitHedefi;
+  }
   for (const anahtar of ["modal", "role", "durum", "git", "mod", "hata"]) {
     parametreler.delete(anahtar);
   }

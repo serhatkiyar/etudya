@@ -46,20 +46,13 @@ function satirGorseli(link?: string | null): string {
 export function NotificationsBell() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
 
   const { data: unread = 0 } = useUnreadCount();
   const { data: items, isLoading } = useNotifications(open);
   const markRead = useMarkNotificationRead();
   const markAll = useMarkAllNotificationsRead();
-
-  // ── Airbnb-style: açılır açılmaz tüm bildirimleri otomatik okundu işaretle ──
-  useEffect(() => {
-    if (open && unread > 0) {
-      markAll.mutate();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -69,7 +62,10 @@ export function NotificationsBell() {
       }
     };
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onEsc);
@@ -88,11 +84,12 @@ export function NotificationsBell() {
   return (
     <div ref={ref} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         aria-label="Bildirimler"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="relative inline-flex h-10 w-9 items-center justify-center rounded-lg text-slate-900 transition hover:text-marka-metin"
+        className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-slate-900 transition hover:text-marka-metin"
       >
         <Icon name="notifications" className="h-6 w-6" />
         {unread > 0 && (
@@ -111,7 +108,7 @@ export function NotificationsBell() {
                 <button
                   type="button"
                   onClick={() => markAll.mutate()}
-                  className="rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-marka-metin"
+                  className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-marka-metin"
                 >
                   Tümünü okundu işaretle
                 </button>
@@ -119,7 +116,7 @@ export function NotificationsBell() {
               <PlainButton
                 aria-label="Kapat"
                 onClick={() => setOpen(false)}
-                className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-marka-metin"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-marka-metin"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-5 w-5">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />

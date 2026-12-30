@@ -115,7 +115,7 @@ export default function OgrenciPano() {
                   to={ROUTES.reservations}
                 />
                 <AcilSerit count={okunmamis} metin="okunmamış mesajın var" to={ROUTES.messages} />
-                <section aria-label="Ders özeti" className={`hidden lg:block ${KART}`}>
+                <section aria-label="Ders özeti" className={KART}>
                   <dl className="grid grid-cols-2 gap-4">
                     <div>
                       <dt className={KUCUK_ACIKLAMA}>Planlanan</dt>
@@ -131,7 +131,7 @@ export default function OgrenciPano() {
                     </div>
                   </dl>
                   <Link to={ROUTES.reservations} className={`mt-4 inline-block ${METIN_BAGLANTI}`}>
-                    Rezervasyonlarına git
+                    Derslerime git
                   </Link>
                 </section>
               </div>

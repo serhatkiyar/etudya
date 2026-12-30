@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { PublicShell } from "@/components/PublicShell";
 import { Seo } from "@/components/Seo";
+import { OutlinedInput, OutlinedTextarea } from "@/components/ui/FormFields";
 import { submitContact } from "@/api/support";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { OPERATOR } from "@/lib/legalContent";
@@ -23,6 +24,12 @@ export default function ContactPage() {
   const [email, setEmail] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
+  const [errors, setErrors] = useState<{
+    name?: string;
+    email?: string;
+    subject?: string;
+    message?: string;
+  }>({});
   const [sent, setSent] = useState(false);
 
   // Oturumlu kullanıcıda alanları bir kez doldur (yeniden yazdırmayalım).
@@ -50,6 +57,27 @@ export default function ContactPage() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    const next: {
+      name?: string;
+      email?: string;
+      subject?: string;
+      message?: string;
+    } = {};
+    if (name.trim().length < 2) next.name = "Adını en az 2 karakter olarak gir.";
+    if (!email.trim()) next.email = "E-posta adresini gir.";
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
+      next.email = "Geçerli bir e-posta adresi gir.";
+    if (subject.trim().length < 3) next.subject = "Konuyu en az 3 karakter olarak gir.";
+    if (message.trim().length < 10) next.message = "Mesajın en az 10 karakter olmalı.";
+
+    setErrors(next);
+    const firstKey = (["name", "email", "subject", "message"] as const).find(
+      (k) => Boolean(next[k])
+    );
+    if (firstKey) {
+      document.getElementById(`contact-${firstKey}`)?.focus();
+      return;
+    }
     mutation.mutate();
   };
 
@@ -100,67 +128,67 @@ export default function ContactPage() {
               </button>
             </div>
           ) : (
-            <form onSubmit={submit} className="space-y-4">
+            <form onSubmit={submit} noValidate className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block">
-                  <span className="text-sm font-medium text-slate-700 ">
-                    Adın <span className="text-red-500">*</span>
-                  </span>
-                  <input
-                    required
-                    minLength={2}
-                    maxLength={100}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-marka-mid focus:ring-2 focus:ring-marka/20 "
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-sm font-medium text-slate-700 ">
-                    E-postan <span className="text-red-500">*</span>
-                  </span>
-                  <input
-                    required
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-marka-mid focus:ring-2 focus:ring-marka/20 "
-                  />
-                </label>
+                <OutlinedInput
+                  id="contact-name"
+                  label="Adın"
+                  required
+                  minLength={2}
+                  maxLength={100}
+                  autoComplete="name"
+                  value={name}
+                  error={errors.name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }));
+                  }}
+                />
+                <OutlinedInput
+                  id="contact-email"
+                  label="E-postan"
+                  required
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  error={errors.email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
+                  }}
+                />
               </div>
 
-              <label className="block">
-                <span className="text-sm font-medium text-slate-700 ">
-                  Konu <span className="text-red-500">*</span>
-                </span>
-                <input
-                  required
-                  minLength={3}
-                  maxLength={150}
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  placeholder="Örn. 1024 numaralı siparişim hakkında"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-marka-mid focus:ring-2 focus:ring-marka/20 "
-                />
-              </label>
+              <OutlinedInput
+                id="contact-subject"
+                label="Konu"
+                required
+                minLength={3}
+                maxLength={150}
+                value={subject}
+                error={errors.subject}
+                onChange={(e) => {
+                  setSubject(e.target.value);
+                  if (errors.subject) setErrors((prev) => ({ ...prev, subject: undefined }));
+                }}
+                placeholder="Örn. 1024 numaralı siparişim hakkında"
+              />
 
-              <label className="block">
-                <span className="text-sm font-medium text-slate-700 ">
-                  Mesajın <span className="text-red-500">*</span>
-                </span>
-                <textarea
-                  required
-                  minLength={10}
-                  maxLength={4000}
-                  rows={6}
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-marka-mid focus:ring-2 focus:ring-marka/20 "
-                />
-                <span className="mt-1 block text-xs text-slate-400 ">
-                  {message.length}/4000
-                </span>
-              </label>
+              <OutlinedTextarea
+                id="contact-message"
+                label="Mesajın"
+                required
+                minLength={10}
+                maxLength={4000}
+                rows={6}
+                value={message}
+                error={errors.message}
+                onChange={(e) => {
+                  setMessage(e.target.value);
+                  if (errors.message) setErrors((prev) => ({ ...prev, message: undefined }));
+                }}
+                helper={`${message.length}/4000`}
+              />
 
               <button
                 type="submit"

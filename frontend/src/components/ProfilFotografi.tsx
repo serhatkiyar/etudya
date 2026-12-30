@@ -4,7 +4,7 @@ import { useAvatarUpload } from "@/hooks/useAvatarUpload";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 
 /**
- * Profil fotoğrafı — göster / değiştir / kaldır.
+ * Profil fotoğrafı — göster / değiştir.
  *
  * İKİ yüzey kullanıyor: eğitmenin ilan sayfası (`TutorSettings`) ve yöneticinin
  * profil ekranı (`Profile`). Bileşen eskiden `Profile` içinde yerel bir bloktu;
@@ -67,21 +67,6 @@ export function ProfilFotografi({
           </label>
         ) : (
           gorsel
-        )}
-
-        {duzenlenebilir && user.avatar_url && (
-          <button
-            type="button"
-            onClick={() => avatar.deleteAvatar.mutate()}
-            disabled={avatar.deleteAvatar.isPending}
-            title="Profil fotoğrafını kaldır"
-            aria-label="Profil fotoğrafını kaldır"
-            className="absolute -right-1 -top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white text-slate-500 shadow ring-1 ring-slate-200 transition hover:text-rose-600 disabled:opacity-50"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-3.5 w-3.5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-            </svg>
-          </button>
         )}
       </div>
 

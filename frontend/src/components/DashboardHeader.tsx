@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { Avatar } from "@/components/Avatar";
 import { NavbarWidget } from "@/components/NavbarWidget";
@@ -6,6 +7,7 @@ import { MobilPanelCekmecesi } from "@/components/MobilPanelCekmecesi";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { CuzdanIcerik, CuzdanMenuSatiri, CuzdanPaneli } from "@/components/CuzdanPaneli";
 import { Modal } from "@/components/ui/Modal";
+import { PlainButton } from "@/components/ui/PlainButton";
 import { MesajlarPaneli } from "@/components/mesaj/MesajlarPaneli";
 import { PersonalizeModal } from "@/components/PersonalizeModal";
 import { Icon } from "@/components/AppIcon";
@@ -17,8 +19,11 @@ import { useUnreadCount } from "@/hooks/useNotifications";
 import { roleHome } from "@/lib/roles";
 import { resolveSurface } from "@/lib/navPrefs";
 import { ROUTES } from "@/lib/routes";
+import { DENEMELER_ACIK, KUTUPHANELER_ACIK } from "@/lib/ozellikBayraklari";
 import { ROLE_IDS } from "@/types";
 import type { NavItem } from "@/lib/nav";
+
+const COK_KATEGORI = KUTUPHANELER_ACIK || DENEMELER_ACIK;
 
 // Üst bar ikonları (22 Eyl 2026, kullanıcı kararı): hangi sayfada olduğumuza
 // BAKMADAN her zaman siyah, yalnız gerçek imleç hover'ında turuncu — aktif
@@ -26,7 +31,7 @@ import type { NavItem } from "@/lib/nav";
 // Hover'da arka plan KUTUSU/sınırı YOK (kullanıcı kararı, 22 Eyl 2026) —
 // yalnız renk değişir, çevresinde görünür bir kutu belirmez.
 const navIconClass =
-  "relative inline-flex h-10 w-9 items-center justify-center rounded-lg text-slate-900 transition hover:text-marka-metin";
+  "relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-slate-900 transition hover:text-marka-metin";
 
 // Hesap menüsündeki satırlar da aynı kural: her zaman siyah, hover'da turuncu,
 // mevcut rotayla eşleşen satır ayrıca vurgulanmaz (kullanıcı kararı, 22 Eyl 2026).
@@ -79,16 +84,25 @@ interface DashboardHeaderProps {
    * yalnız alt çizgi kalır.
    */
   navGri?: boolean;
+  /**
+   * Kabuk `<md`de üst barı gizlediğinde (`mobilUstGizle`) çekmeceye erişimin
+   * kapanmaması için mobil menü tetikleyicisini yüzen düğme olarak portallar.
+   */
+  mobilYuzenTetik?: boolean;
 }
 
 // Oturum içi üst bar: logo + rol bazlı nav ikonları + bildirim zili + hesap
 // menüsü (profil, ayarlar, tema, çıkış). Hem DashboardShell hem Landing kullanır.
-export function DashboardHeader({ navItems, transparent = false, center, bottom, mobilUst, mobilSade = false, expanded = true, panelSekmeleri, navGri = false }: DashboardHeaderProps) {
+export function DashboardHeader({ navItems, transparent = false, center, bottom, mobilUst, mobilSade = false, expanded = true, panelSekmeleri, navGri = false, mobilYuzenTetik = false }: DashboardHeaderProps) {
   const user = useAuthStore((s) => s.user);
   const logout = useLogout();
   const home = roleHome(user?.role_id);
+  const canMessageRole =
+    user?.role_id === ROLE_IDS.CLIENT ||
+    user?.role_id === ROLE_IDS.TUTOR ||
+    user?.role_id === ROLE_IDS.LIBRARY_OPERATOR;
   const { data: msgUnreadCounts } = useMessagesUnreadCount();
-  const msgUnread = msgUnreadCounts?.inbox ?? 0;
+  const msgUnread = canMessageRole ? (msgUnreadCounts?.inbox ?? 0) : 0;
   const { data: bildirimOkunmamis = 0 } = useUnreadCount();
   // Telefonda hamburger'ın tek rozeti — mesaj ve bildirim ayrı ayrı
   // görünmüyor (o ayrım çekmecenin içinde), yalnız "okunmamış bir şey var mı".
@@ -101,6 +115,7 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
   const [accountOpen, setAccountOpen] = useState(false);
   const [personalizeOpen, setPersonalizeOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
+  const accountBtnRef = useRef<HTMLButtonElement>(null);
   const location = useLocation();
 
   // Close mobile menu on navigation
@@ -115,8 +130,18 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
         setAccountOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setAccountOpen(false);
+        accountBtnRef.current?.focus();
+      }
+    };
     document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [accountOpen]);
 
   // Kullanıcının Kişiselleştir'den ayarladığı kısayol düzeni (rol bazlı).
@@ -198,22 +223,22 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
         <Icon name="clipboard" className="h-5 w-5" />
         Genel Bakış
       </NavLink>
-      <NavLink to={ROUTES.messages} onClick={onClick} className={menuItemClass}>
-        <Icon name="messages" className="h-5 w-5" />
-        Mesajlar
-        {msgUnread > 0 && (
-          <span className="ml-auto inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-bold text-white">
-            {msgUnread > 9 ? "9+" : msgUnread}
-          </span>
-        )}
-      </NavLink>
-      <NavLink to={ROUTES.reservations} onClick={onClick} className={menuItemClass}>
-        <Icon name="bookings" className="h-5 w-5" />
-        Derslerim
+      <NavLink to={ROUTES.home} onClick={onClick} className={menuItemClass}>
+        <Icon name="search" className="h-5 w-5" />
+        Keşfet
       </NavLink>
       <NavLink to={ROUTES.favorites} onClick={onClick} className={menuItemClass}>
         <Icon name="favorites" className="h-5 w-5" />
         Favorilerim
+      </NavLink>
+      <NavLink to={ROUTES.notifications} onClick={onClick} className={menuItemClass}>
+        <Icon name="notifications" className="h-5 w-5" />
+        Bildirimler
+        {bildirimOkunmamis > 0 && (
+          <span className="ml-auto inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-bold text-white">
+            {bildirimOkunmamis > 9 ? "9+" : bildirimOkunmamis}
+          </span>
+        )}
       </NavLink>
       <NavLink to={ROUTES.settings} onClick={onClick} className={menuItemClass}>
         <Icon name="settings" className="h-5 w-5" />
@@ -230,30 +255,26 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
 
   const egitmenMenusu = (onClick: () => void) => (
     <>
-      <NavLink to={ROUTES.messages} onClick={onClick} className={menuItemClass}>
-        <Icon name="messages" className="h-5 w-5" />
-        Mesajlar
-        {msgUnread > 0 && (
+      <NavLink to={ROUTES.bookings} onClick={onClick} className={menuItemClass}>
+        <Icon name="clipboard" className="h-5 w-5" />
+        Genel Bakış
+      </NavLink>
+      <NavLink to={ROUTES.tutors} onClick={onClick} className={menuItemClass}>
+        <Icon name="search" className="h-5 w-5" />
+        Keşfet
+      </NavLink>
+      <NavLink to={ROUTES.favorites} onClick={onClick} className={menuItemClass}>
+        <Icon name="favorites" className="h-5 w-5" />
+        Favorilerim
+      </NavLink>
+      <NavLink to={ROUTES.notifications} onClick={onClick} className={menuItemClass}>
+        <Icon name="notifications" className="h-5 w-5" />
+        Bildirimler
+        {bildirimOkunmamis > 0 && (
           <span className="ml-auto inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-bold text-white">
-            {msgUnread > 9 ? "9+" : msgUnread}
+            {bildirimOkunmamis > 9 ? "9+" : bildirimOkunmamis}
           </span>
         )}
-      </NavLink>
-      <NavLink to={ROUTES.tutorStudents} onClick={onClick} className={menuItemClass}>
-        <Icon name="students" className="h-5 w-5" />
-        Öğrenciler
-      </NavLink>
-      <NavLink to={ROUTES.tutorCalendar} onClick={onClick} className={menuItemClass}>
-        <Icon name="calendar" className="h-5 w-5" />
-        Takvim
-      </NavLink>
-      <NavLink to={ROUTES.tutorAnalytics} onClick={onClick} className={menuItemClass}>
-        <Icon name="analytics" className="h-5 w-5" />
-        Analizler
-      </NavLink>
-      <NavLink to={ROUTES.tutorListing} onClick={onClick} className={menuItemClass}>
-        <Icon name="profile" className="h-5 w-5" />
-        Profilim
       </NavLink>
       <NavLink to={ROUTES.settings} onClick={onClick} className={menuItemClass}>
         <Icon name="settings" className="h-5 w-5" />
@@ -268,7 +289,11 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
     </>
   );
 
-  const accountLinks = (onClick: () => void, panomGizle = false) => {
+  const accountLinks = (
+    onClick: () => void,
+    panomGizle = false,
+    ayarlarGizle = false
+  ) => {
     return (
       <>
         {/* MENÜNÜN İLK SATIRI ROLE GÖRE DEĞİŞİR (kullanıcı kararı, 8 Eyl 2026).
@@ -349,15 +374,28 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
         {/* Etiket sayfanın kendi başlığıyla aynı ("Ayarlar", 17 Eyl 2026).
             Öğretmende bu satır artık hesabın TEK girişi: "Hesabım" sekmesi
             şeritten kalktı ve içeriği gerçek sahiplerine dağıldı. */}
-        <NavLink to={ROUTES.settings} onClick={onClick} className={menuItemClass}>
-          <Icon name="settings" className="h-5 w-5" />
-          Ayarlar
+        {!ayarlarGizle && (
+          <NavLink to={ROUTES.settings} onClick={onClick} className={menuItemClass}>
+            <Icon name="settings" className="h-5 w-5" />
+            Ayarlar
+          </NavLink>
+        )}
+        <NavLink to={ROUTES.faq} onClick={onClick} className={menuItemClass}>
+          <Icon name="help" className="h-5 w-5" />
+          Yardım
         </NavLink>
         <div className="my-1 border-t border-slate-200 " />
         {cikisDugmesi(onClick)}
       </>
     );
   };
+
+  const mobilIcerikBos = transparent && !mobilUst && !center;
+  const logoAriaLabel =
+    user?.role_id === ROLE_IDS.TUTOR ? "Etudya genel bakış" : "Etudya ana sayfa";
+  const sekmelerdeAyarlarVar = Boolean(
+    panelSekmeleri?.some((s) => s.to === ROUTES.settings)
+  );
 
   // transparent (landing) modunda logo ve padding'i public navbar ile birebir
   // eşitleriz; panel modunda mevcut (biraz daha küçük) ölçüler korunur.
@@ -366,29 +404,76 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
   const headerClass = transparent
     // Zemin: keşfet ekranlarında gri #f4f4f4 (16 Eyl 2026), diğerlerinde sayfa
     // zemini slate-50 (23 Eyl 2026) — bkz. `navGri`.
-    ? `sticky top-0 z-40 border-b border-slate-200 ${
-        navGri ? "bg-[#f4f4f4]/95" : "bg-slate-50/95"
-      } backdrop-blur-md `
+    ? mobilIcerikBos
+      ? `sticky top-0 z-40 border-b-0 bg-transparent md:border-b md:border-slate-200 ${
+          navGri ? "md:bg-[#f4f4f4]/95" : "md:bg-slate-50/95"
+        } md:backdrop-blur-md`
+      : `sticky top-0 z-40 border-b border-slate-200 ${
+          navGri ? "bg-[#f4f4f4]/95" : "bg-slate-50/95"
+        } backdrop-blur-md `
     // Panel üst barı sayfa zemininde (slate-50) — 23 Eyl 2026 kullanıcı kararı:
     // üst bar sayfadan ayrışmasın, yalnız alt çizgi kalsın (17 Eyl'de beyazdı).
-    // TELEFONDA BAR YOK (19 Eyl 2026, kullanıcı kararı). Önce barın yalnız
-    // içi boşaltılmıştı; geriye sağında tek düğme duran 48px'lik bomboş beyaz
-    // bir bant kaldı ve kullanıcı haklı olarak itiraz etti. Artık zemin de
-    // kenarlık da yok: satır `h-0`a iner, üç çizgi `absolute` olarak içeriğin
-    // ilk satırının sağına oturur. `≥sm`de bar aynen durur.
-    : "border-b-0 bg-transparent sm:border-b sm:border-slate-200 sm:bg-slate-50 ";
+    // TELEFONDA BAR YOK (19 Eyl 2026, kullanıcı kararı). Satır `<md`de `h-0`a
+    // iner, üç çizgi `absolute` olarak içeriğin ilk satırının sağına oturur.
+    // `≥md`de bar aynen durur.
+    : "border-b-0 bg-transparent md:border-b md:border-slate-200 md:bg-slate-50 ";
   /* `mobilSade` iken DOLGU DA GİZLENİR (16 Eyl 2026, ölçüldü): satır
      `hidden md:flex` olsa da dolgu bu sarmalayıcıda kaldığı için telefonda
      arama hapının üstünde 28px boş bant kalıyordu — anonim kabukta
      (`PublicNavbar`) dolgu gizlenen satırın kendisinde olduğundan orada
      yoktu; giriş yapınca "boşluk belirdi" sanılan fark buydu. */
   const innerPad = transparent
-    ? `px-4 md:px-8 pt-5 pb-2 ${mobilSade ? "hidden md:block" : ""}`
+    ? mobilIcerikBos
+      ? `px-4 md:px-8 py-0 md:py-3 ${mobilSade ? "hidden md:block" : ""}`
+      : `px-4 md:px-8 py-3 ${mobilSade ? "hidden md:block" : ""}`
     : `px-4 md:px-6 ${mobilSade ? "hidden md:block" : ""}`;
-  // 30 Ağu: telefonda da TAM (yazılı) logo — kategori şeridi mobilde ikinci
-  // satırda olduğundan üstte çakışma yok; yazısız simge devre dışı.
-  const logoClass = "block h-8 md:h-9 w-auto object-contain";
-  const logoCompactClass = "hidden";
+  // PublicNavbar ile birebir aynı kırılımlar: 768–949px simge logo,
+  // 950–1279px `h-7` yazılı logo, ≥1280px `xl:h-8`.
+  const logoCompactClass = "hidden h-8 w-auto object-contain md:block min-[950px]:hidden";
+  const logoClass = "block h-7 w-auto object-contain md:hidden min-[950px]:block min-[950px]:h-7 xl:h-8";
+
+  const mobilMenuDugmesi = (yuzen: boolean) => (
+    <PlainButton
+      aria-label={
+        // Rozet kapalıyken de görünür: rakamı görmeyen (ekran okuyucu)
+        // kullanıcı da okunmamışı bilsin (20 Eyl 2026).
+        mobilOkunmamisToplam > 0
+          ? `Menüyü aç, ${mobilOkunmamisToplam} okunmamış`
+          : "Menüyü aç/kapat"
+      }
+      aria-expanded={menuOpen}
+      onClick={() => setMenuOpen((o) => !o)}
+      className={
+        yuzen
+          ? "fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] right-4 z-40 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-700 shadow-lg backdrop-blur-sm transition hover:bg-slate-50 hover:text-slate-900 md:hidden"
+          : "relative inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg p-2 text-slate-600 transition hover:bg-slate-100"
+      }
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        className="h-6 w-6"
+        aria-hidden
+      >
+        {menuOpen ? (
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M6 18 18 6M6 6l12 12"
+          />
+        ) : (
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M3.75 6.75h16.5M3.75 12h16.5M3.75 17.25h16.5"
+          />
+        )}
+      </svg>
+      {!menuOpen && <SayiRozeti n={mobilOkunmamisToplam} />}
+    </PlainButton>
+  );
 
   return (
     <>
@@ -397,36 +482,47 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
       <div
         className={`relative mx-auto w-full max-w-screen-2xl justify-between gap-3 ${
           // Telefonda satır YER KAPLAMAZ (`h-0`): üç çizgi `absolute` olarak
-          // çizilir, sayfa en tepeden başlar. `≥sm`de eski yükseklikler.
+          // çizilir, sayfa en tepeden başlar. `≥md`de masaüstü yükseklikleri.
           transparent
-            ? "items-start"
-            : "h-0 items-start sm:h-16 sm:items-center md:h-[72px]"
+            ? mobilIcerikBos
+              ? "h-0 items-center md:h-auto"
+              : "items-center"
+            : "h-0 items-start md:h-[72px] md:items-center"
         } ${mobilSade ? "hidden md:flex" : "flex"}`}
       >
         {/* LOGO TELEFONDA YOK (19 Eyl 2026, kullanıcı kararı): girişli kabukta
             telefonda üst bar tamamen boşalır, sağ üstte yalnız üç çizgi kalır.
             Ana sayfaya dönüş kapanmıyor — alt sekme çubuğunun "Keşfet"i ve
             çekmecedeki satırlar duruyor. */}
-        <div className="hidden flex-1 justify-start sm:flex">
+        <div className="hidden flex-1 items-center justify-start gap-2.5 md:flex">
           <Link
             to={home}
             className="group flex shrink-0 items-center gap-2 transition hover:opacity-90"
-            aria-label="Ana sayfa"
+            aria-label={logoAriaLabel}
           >
             <NavbarWidget logoClass={logoClass} logoCompactClass={logoCompactClass} />
           </Link>
-
+          {user?.role_id === ROLE_IDS.TUTOR && !transparent && (
+            <Link
+              to={ROUTES.home}
+              aria-label="Keşfet ana sayfası"
+              className="inline-flex shrink-0 items-center gap-1 pt-1 text-sm font-semibold text-marka-metin-hover transition hover:text-marka-metin"
+            >
+              <span>Keşfet</span>
+              <span aria-hidden="true">&gt;</span>
+            </Link>
+          )}
         </div>
 
         {/* Navbar ortası — kategori çubuğu (yalnız Landing'de geçilir) */}
         {center && (
-          <div className="hidden shrink-0 justify-center lg:flex">
+          <div className="hidden shrink-0 justify-center md:flex">
             {center}
           </div>
         )}
 
         {/* Masaüstü: nav ikonları + avatar dropdown */}
-        <div className="hidden flex-1 shrink-0 items-center justify-end gap-0 sm:flex">
+        <div className="hidden flex-1 shrink-0 items-center justify-end gap-0 md:flex">
           {/* ÜK-2 (17 Eyl 2026'da güncellendi): mesaj + bildirim + favori.
               Preply gibi okunmamış sayılar doğrudan üst barda görünür.
               Mesajlar sayfasındaYSAK düz link (zaten oradayız); değilsek
@@ -436,13 +532,15 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
           {/* Öğretmen cüzdanı (Preply deseni, 23 Eyl 2026): ayrı kazançlar
               ekranı yok; bakiye + "Para çek" + geçmiş CSV bu kutuda. */}
           {user?.role_id === ROLE_IDS.TUTOR && <CuzdanPaneli />}
-          {location.pathname.startsWith(ROUTES.messages) ? (
-            <NavLink to={ROUTES.messages} title="Mesajlar" aria-label="Mesajlar" className={navIconClass}>
-              <Icon name="messages" className="h-6 w-6" />
-              <SayiRozeti n={msgUnread} />
-            </NavLink>
-          ) : (
-            <MesajlarPaneli />
+          {canMessageRole && (
+            location.pathname.startsWith(ROUTES.messages) ? (
+              <NavLink to={ROUTES.messages} title="Mesajlar" aria-label="Mesajlar" className={navIconClass}>
+                <Icon name="messages" className="h-6 w-6" />
+                <SayiRozeti n={msgUnread} />
+              </NavLink>
+            ) : (
+              <MesajlarPaneli />
+            )
           )}
           {/* Zil tam sayfaya GİTMEZ, açılır panel açar (kullanıcı kararı,
               22 Eyl 2026: "modal açılması yerine tam sayfa açılıyor,
@@ -468,16 +566,22 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
                 önceki `hover:ring-slate-300` kaldırıldı. Avatar da bir tık
                 büyüdü: `xs`(32px) → `sm`(36px). */}
             <button
+              ref={accountBtnRef}
               type="button"
               aria-label="Hesap menüsü"
               aria-expanded={accountOpen}
+              aria-haspopup="menu"
               onClick={() => setAccountOpen((o) => !o)}
-              className="rounded-full"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full"
             >
               <Avatar name={user?.full_name ?? "?"} avatar_url={user?.avatar_url} size="sm" />
             </button>
             {accountOpen && (
-              <div className="absolute right-0 top-full z-40 mt-3 w-72 rounded-lg border border-slate-200 bg-white p-2 shadow-[0_8px_32px_rgba(18,17,23,0.15)]">
+              <div
+                role="menu"
+                aria-label="Hesap menüsü"
+                className="absolute right-0 top-full z-40 mt-3 w-72 rounded-lg border border-slate-200 bg-white p-2 shadow-[0_8px_32px_rgba(18,17,23,0.15)]"
+              >
 
                 <div className="mt-1 flex flex-col">
                   {user?.role_id === ROLE_IDS.TUTOR ? (
@@ -496,73 +600,38 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
         </div>
 
         {/* MOBİL: YALNIZ ÜÇ ÇİZGİ (19 Eyl 2026, kullanıcı kararı).
-            Buradaki Mesajlar · Bildirimler · Favoriler ikonları kaldırıldı;
-            üçü de başka yerden açılıyor ve hiçbir yol kapanmıyor:
-            Mesajlar → alt sekme çubuğu + çekmecedeki bölümler,
-            Bildirimler → çekmecedeki hesap satırı,
-            Favoriler → alt sekme çubuğu + çekmecedeki "Favorilerim".
-            Nöbetçi: `__guards__/ustBarSadeligi.test.tsx` (kaldırılan kısayolun
-            hedefine HÂLÂ bir yerden gidilebildiğini ölçer). */}
-        <div className="absolute right-0 top-2 z-10 flex items-center gap-0 sm:hidden">
-          {/* Masaüstüyle AYNI türev (`favoriKisayolu`). Burada eskiden ayrı
-              bir rol kontrolü yazılıydı ve bir kez zaten yanlış yazılmıştı:
-              kısayol role bakmadan basılınca öğretmenin ve kütüphane
-              operatörünün mobil üst barında, kendilerine ait olmayan ve boş
-              açılan bir ekrana giden ikon duruyordu. Operatörün işi fiziksel
-              olarak mobildir (QR kapıda okutulur), yani yanlış ikonu en çok o
-              görüyordu. Tek türev, iki yüzey — bir daha ayrışamaz. */}
-          <button
-            type="button"
-            aria-label={
-              // Rozet kapalıyken de görünür: rakamı görmeyen (ekran okuyucu)
-              // kullanıcı da okunmamışı bilsin (20 Eyl 2026).
-              mobilOkunmamisToplam > 0
-                ? `Menüyü aç, ${mobilOkunmamisToplam} okunmamış`
-                : "Menüyü aç/kapat"
-            }
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((o) => !o)}
-            className="relative inline-flex shrink-0 items-center justify-center rounded-lg p-2 text-slate-600 transition hover:bg-slate-100 "
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.8}
-              className="h-6 w-6"
-            >
-              {menuOpen ? (
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M6 18 18 6M6 6l12 12"
-                />
-              ) : (
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M3.75 6.75h16.5M3.75 12h16.5M3.75 17.25h16.5"
-                />
-              )}
-            </svg>
-            {/* Mesajlar + bildirimler toplamı (19 Eyl 2026'da kaldırılan mobil
-                rozetlerin karşılığı): ikonlar çekmeceye taşınınca telefonda
-                okunmamışı gösteren tek yer kalmamıştı. Menü açıkken (çarpı
-                ikonuyken) rozet çizilmez — kullanıcı zaten içeride, sayıyı
-                oradaki satırlarda görüyor. */}
-            {!menuOpen && <SayiRozeti n={mobilOkunmamisToplam} />}
-          </button>
-        </div>
+            Kabuk `mobilUstGizle` ile üst barı gizlediyse tetikleyici aşağıda
+            portal üzerinden yüzen düğme olarak çizilir. */}
+        {!mobilYuzenTetik && (
+          <div className="absolute right-0 top-2 z-10 flex items-center gap-0 md:hidden">
+            {mobilMenuDugmesi(false)}
+          </div>
+        )}
       </div>
       </div>{/* /innerPad */}
 
-      {/* Telefonda arama, kategorilerin ÜSTÜNDE (Airbnb sırası). */}
-      {mobilUst && <div className="px-4 pb-2 pt-3 md:hidden">{mobilUst}</div>}
-      {/* `justify-center` ve ikinci `px-4` KALDIRILDI — ilki içerik ekrandan
-          genişse sol ucu erişilemez kırpıyor, ikincisi CategoryBar'ın kendi
-          dolgusuyla üst üste biniyordu. Kaydırma artık tek kapta. */}
-      {center && (
-        <div className="pb-3 lg:hidden">
+      {/* Telefonda (yalnız `<md`) kompakt marka logosu + arama tetikleyicisi tek satırda. */}
+      {mobilUst && (
+        <div className="flex items-center gap-3 px-4 py-2.5 md:hidden">
+          {mobilSade && (
+            <Link
+              to={home}
+              aria-label={logoAriaLabel}
+              className="flex shrink-0 items-center transition hover:opacity-90"
+            >
+              <img
+                src="/logo.svg"
+                alt=""
+                aria-hidden
+                className="h-6 w-auto object-contain"
+              />
+            </Link>
+          )}
+          <div className="min-w-0 flex-1">{mobilUst}</div>
+        </div>
+      )}
+      {center && COK_KATEGORI && (
+        <div className="pb-3 md:hidden">
           {center}
         </div>
       )}
@@ -578,6 +647,10 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
       )}
 
     </header>
+
+    {mobilYuzenTetik &&
+      typeof document !== "undefined" &&
+      createPortal(mobilMenuDugmesi(true), document.body)}
 
     {/* MOBİL MENÜ = SAĞDAN AÇILAN ÇEKMECE (19 Eyl 2026, kullanıcı kararı).
         Eskiden hamburger, hesap satırlarını üst barın ALTINA açıyordu ve
@@ -600,7 +673,8 @@ export function DashboardHeader({ navItems, transparent = false, center, bottom,
       )}
       {accountLinks(
         () => setMenuOpen(false),
-        Boolean(panelSekmeleri && panelSekmeleri.length > 0)
+        Boolean(panelSekmeleri && panelSekmeleri.length > 0),
+        sekmelerdeAyarlarVar
       )}
     </MobilPanelCekmecesi>
 

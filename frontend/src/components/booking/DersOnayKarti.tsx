@@ -9,24 +9,28 @@ import {
   ETIKET,
 } from "@/components/pano/stil";
 import { useConfirmBooking, useReportBookingIssue } from "@/hooks/useBookings";
-import { formatDateTime } from "@/lib/datetime";
+import { formatIstanbulDateTime } from "@/lib/datetime";
 import { onayDurumu, SORUN_NEDENLERI, sorunNedeniEtiketi } from "@/lib/dersOnayi";
 import { getErrorMessage } from "@/lib/errors";
 import { toast } from "@/store/toastStore";
-import type { BookingIssueReason, BookingOut } from "@/types";
+import { PaymentStatus, type BookingIssueReason, type BookingOut } from "@/types";
 
 /** Panodaki onay kartı da açar (`components/pano/SiradakiEylemKarti.tsx`). */
 export function SorunBildirModal({ booking, onClose }: { booking: BookingOut; onClose: () => void }) {
   const [reason, setReason] = useState<BookingIssueReason | null>(null);
   const [note, setNote] = useState("");
+  const [hata, setHata] = useState<string | null>(null);
   const report = useReportBookingIssue();
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!reason) {
-      toast.error("Lütfen bir neden seç.");
+      const msg = "Lütfen bir neden seç.";
+      setHata(msg);
+      toast.error(msg);
       return;
     }
+    setHata(null);
     report.mutate(
       { id: booking.id, reason, note },
       {
@@ -69,13 +73,21 @@ export function SorunBildirModal({ booking, onClose }: { booking: BookingOut; on
                 name="sorun-nedeni"
                 value={n.value}
                 checked={reason === n.value}
-                onChange={() => setReason(n.value)}
+                onChange={() => {
+                  setReason(n.value);
+                  if (hata) setHata(null);
+                }}
                 className="accent-marka"
               />
               {n.label}
             </label>
           ))}
         </fieldset>
+        {hata && (
+          <p role="alert" className="text-sm font-medium text-rose-600">
+            {hata}
+          </p>
+        )}
         <textarea
           rows={3}
           value={note}
@@ -135,7 +147,18 @@ export function DersOnayKarti({ booking }: { booking: BookingOut }) {
       </div>
     );
   }
-  if (durum === "sure_doldu") return null;
+  if (durum === "sure_doldu") {
+    return (
+      <div className={`${ACIKLAMA} rounded-lg bg-slate-50 px-4 py-3`}>
+        Ders 72 saatlik onay süresi dolduğu için otomatik olarak onaylandı.
+      </div>
+    );
+  }
+
+  const escrowTutuluyor =
+    booking.payment_channel === "ESCROW" &&
+    booking.payment?.status === PaymentStatus.HELD &&
+    !booking.is_free_lesson;
 
   const onayla = () =>
     confirm.mutate(booking.id, {
@@ -150,9 +173,12 @@ export function DersOnayKarti({ booking }: { booking: BookingOut }) {
     >
       <p className={ETIKET}>Dersin gerçekleşti mi?</p>
       <p className={`${ACIKLAMA} mt-1`}>
-        Onayladığında ücret öğretmenine aktarılır. Bir sorun olduysa
+        {escrowTutuluyor
+          ? "Onayladığında ücret öğretmenine aktarılır."
+          : "Dersin gerçekleştiğini onaylayarak kaydı tamamlayabilirsin."}{" "}
+        Bir sorun olduysa
         {booking.issue_report_deadline
-          ? ` ${formatDateTime(booking.issue_report_deadline)} tarihine kadar`
+          ? ` ${formatIstanbulDateTime(booking.issue_report_deadline)} (TSİ) tarihine kadar`
           : " 72 saat içinde"}{" "}
         bildirebilirsin; bildirim yapılmazsa ders onaylanmış sayılır.
       </p>

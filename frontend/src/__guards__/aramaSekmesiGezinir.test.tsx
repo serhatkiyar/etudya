@@ -29,7 +29,12 @@
  */
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/ozellikBayraklari", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/ozellikBayraklari")>();
+  return { ...actual, KUTUPHANELER_ACIK: true };
+});
 
 import { CategoryBar } from "@/components/CategoryBar";
 import { ROUTES } from "@/lib/routes";

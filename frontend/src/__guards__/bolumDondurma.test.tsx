@@ -71,11 +71,11 @@ const SRC_KOK = resolve(
 );
 
 describe("ÖN KOŞUL — bayrak değerleri", () => {
-  it("KUTUPHANELER_ACIK=true, DENEMELER_ACIK=false", () => {
+  it("KUTUPHANELER_ACIK=false, DENEMELER_ACIK=false", () => {
     // Bu dosyadaki her iddia bu ikiliye dayanır. Biri sessizce değişirse
     // aşağıdaki düğümler kırılır ama sebebi anlaşılmaz olurdu; burada
     // açıkça söylenir.
-    expect(KUTUPHANELER_ACIK).toBe(true);
+    expect(KUTUPHANELER_ACIK).toBe(false);
     expect(DENEMELER_ACIK).toBe(false);
   });
 
@@ -86,17 +86,12 @@ describe("ÖN KOŞUL — bayrak değerleri", () => {
 });
 
 describe("A — kategori çubuğu (gerçek DOM)", () => {
-  it("NÖBETÇİ: çubuk render oluyor; Öğretmenler ve Kütüphaneler GERÇEK bağlantı", () => {
+  it("NÖBETÇİ: çubuk render oluyor; Öğretmenler GERÇEK bağlantı, Kütüphaneler gizli", () => {
     sar(<CategoryBar />);
-    // Eğitmenler hedefi 10 Eyl 2026'da `/egitmenler`den `/`e çekildi:
-    // kategori değiştirmek arama yapmak değildir, hedef o kategorinin KEŞİF
-    // yüzeyidir (kullanıcı kararı — bkz. `CategoryBar` içindeki gerekçe).
     expect(
       screen.getByRole("link", { name: /Öğretmenler/ }).getAttribute("href")
     ).toBe("/");
-    expect(
-      screen.getByRole("link", { name: /Kütüphaneler/ }).getAttribute("href")
-    ).toBe("/kutuphaneler");
+    expect(screen.queryByText("Kütüphaneler")).toBeNull();
   });
 
   it("'Hepsi' sekmesi KALDIRILDI", () => {
@@ -129,10 +124,9 @@ describe("A — kategori çubuğu (gerçek DOM)", () => {
       "sekme kipi geri gelmiş: tıklanınca adres değişmez"
     ).toEqual([]);
 
-    // Mağaza yalnız bayrak açıkken çubukta (16 Eyl 2026: kapalı, gizli).
     for (const [etiket, hedef] of [
       ["Öğretmenler", "/"],
-      ["Kütüphaneler", "/kutuphaneler"],
+      ...(KUTUPHANELER_ACIK ? ([["Kütüphaneler", "/kutuphaneler"]] as const) : []),
       ...(MAGAZA_ACIK ? ([["Mağaza", "/magaza"]] as const) : []),
     ] as const) {
       expect(
@@ -167,9 +161,9 @@ describe("B — rota kapısı (gerçek App + gerçek router)", () => {
     expect(screen.getByRole("heading", { name: /Yakında/i })).toBeTruthy();
   });
 
-  it("/kutuphaneler artık 'Yakında' DEĞİL (bölüm açık)", async () => {
+  it("/kutuphaneler → 'Yakında' sayfası (bölüm rafa kaldırıldı)", async () => {
     await yoluBas("/kutuphaneler");
-    expect(screen.queryByRole("heading", { name: /^Yakında$/i })).toBeNull();
+    expect(screen.getByRole("heading", { name: /Yakında/i })).toBeTruthy();
   });
 
   it("NÖBETÇİ: /egitmenler 'Yakında' göstermiyor", async () => {

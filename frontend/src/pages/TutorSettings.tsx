@@ -1,6 +1,5 @@
 import { FormEvent, ReactNode, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import type { UseMutationResult } from "@tanstack/react-query";
 import { DashboardShell } from "@/components/DashboardShell";
 import { ProfileCompleteness } from "@/components/ProfileCompleteness";
 import { ProfilFotografi } from "@/components/ProfilFotografi";
@@ -12,13 +11,11 @@ import {
   PROFILIM_BOLUMLERI,
   ROUTES,
   ilanYolu,
-  profilimBolumu,
   type ProfilimBolumu,
 } from "@/lib/routes";
 import { ErrorState } from "@/components/admin/ui/PageState";
 import {
   useMyTutorProfile,
-  useTutorListingAction,
   useUpdateTutorProfile,
 } from "@/hooks/useTutorProfile";
 import { getErrorMessage } from "@/lib/errors";
@@ -30,7 +27,13 @@ import {
   VideoGereksinimleriKutusu,
 } from "@/components/tutor/VideoGereksinimleri";
 import { Modal } from "@/components/ui/Modal";
+import {
+  OutlinedInput,
+  OutlinedSelect,
+  OutlinedTextarea,
+} from "@/components/ui/FormFields";
 import { ProBadge } from "@/components/tutor/ProEntitlements";
+import { PRO_ABONELIK_ACIK } from "@/lib/ozellikBayraklari";
 import { useLevelScales, useSubjects } from "@/hooks/useSubjects";
 import type { Ders } from "@/api/subjects";
 import { WEEKDAYS_LONG, hhmmToMin, minToHHMM } from "@/lib/availability";
@@ -72,43 +75,6 @@ import {
  * sayfadır.
  */
 
-/* ─── durum bilgisi ──────────────────────────────────── */
-
-type StatusCfg = { label: string; dot: string; text: string; help: string };
-
-const STATUS_CFG: Record<TutorStatus, StatusCfg> = {
-  [TutorStatus.DRAFT]: {
-    label: "Taslak",
-    dot: "bg-slate-400",
-    text: "text-slate-700",
-    help: "Profilin henüz yayında değil. Bilgilerini doldurup onaya gönderebilirsin.",
-  },
-  [TutorStatus.PENDING_APPROVAL]: {
-    label: "Onay bekliyor",
-    dot: "bg-amber-400",
-    text: "text-amber-700",
-    help: "Profilin inceleniyor. İnceleme bitene kadar değişiklik yapamazsın.",
-  },
-  [TutorStatus.APPROVED]: {
-    label: "Yayında",
-    dot: "bg-emerald-500",
-    text: "text-emerald-700",
-    help: "Öğrenciler seni aramada görebiliyor.",
-  },
-  [TutorStatus.REJECTED]: {
-    label: "Onaylanmadı",
-    dot: "bg-red-500",
-    text: "text-red-700",
-    help: "Profilin onaylanmadı. Bilgilerini güncelleyip yeniden gönderebilirsin.",
-  },
-  [TutorStatus.SUSPENDED]: {
-    label: "Pasif",
-    dot: "bg-slate-500",
-    text: "text-slate-700",
-    help: "Profilin öğrencilerden gizli. İstediğinde yeniden yayına alabilirsin.",
-  },
-};
-
 const BOLUM_ETIKETI: Record<ProfilimBolumu, string> = {
   hakkinda: "Hakkında",
   fotograf: "Fotoğraf",
@@ -128,28 +94,33 @@ const MODES = [
 
 /* ─── ortak stiller ──────────────────────────────────── */
 
-const inputCls =
-  "w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-base leading-6 text-slate-900 placeholder-slate-400 outline-none transition duration-150 focus:border-marka-mid focus:ring-2 focus:ring-marka/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400";
-
 const labelCls = `mb-2 block ${ETIKET}`;
-
-/** Müsaitlik satırındaki küçük denetimler — satır düğmeleriyle aynı 40px. */
-const satirGirdiCls =
-  "h-10 rounded-lg border border-slate-200 bg-white px-3 text-base text-slate-900 outline-none transition focus:border-marka-mid focus:ring-2 focus:ring-marka/20 disabled:cursor-not-allowed disabled:opacity-50";
 
 /* ─── sayfa ──────────────────────────────────────────── */
 
 export default function TutorSettings() {
   const { data, isLoading, isError, error, refetch } = useMyTutorProfile();
   const [aramaParam, setAramaParam] = useSearchParams();
+  const [kirli, setKirli] = useState(false);
+  const [bekleyenBolum, setBekleyenBolum] = useState<ProfilimBolumu | null>(null);
   const istenen = aramaParam.get("bolum") ?? "";
   const aktif: ProfilimBolumu = (PROFILIM_BOLUMLERI as readonly string[]).includes(istenen)
     ? (istenen as ProfilimBolumu)
     : "hakkinda";
-  const bolumAc = (bolum: ProfilimBolumu) => {
+  const bolumDegistir = (bolum: ProfilimBolumu) => {
+    setKirli(false);
+    setBekleyenBolum(null);
     const yeni = new URLSearchParams(aramaParam);
     yeni.set("bolum", bolum);
     setAramaParam(yeni);
+  };
+  const bolumAc = (bolum: ProfilimBolumu) => {
+    if (bolum === aktif) return;
+    if (kirli) {
+      setBekleyenBolum(bolum);
+      return;
+    }
+    bolumDegistir(bolum);
   };
 
   return (
@@ -171,10 +142,7 @@ export default function TutorSettings() {
             </div>
           )
         ) : (
-          <>
-            <DurumSeridi tutor={data} />
-
-            <div className="mt-8 grid gap-8 lg:grid-cols-[14rem_minmax(0,1fr)_18rem]">
+          <div className="grid gap-8 lg:grid-cols-[14rem_minmax(0,1fr)_18rem]">
               {/* ── Sol: bölüm menüsü (Ayarlar'daki rayla aynı) ── */}
               <nav
                 aria-label="Profil bölümleri"
@@ -201,7 +169,12 @@ export default function TutorSettings() {
               </nav>
 
               {/* ── Orta: seçili bölüm. `key` bölüm değişince formu sıfırlar. ── */}
-              <section key={aktif} className="min-w-0">
+              <section
+                key={aktif}
+                className="min-w-0"
+                onChangeCapture={() => setKirli(true)}
+                onSubmitCapture={() => setKirli(false)}
+              >
                 {aktif === "hakkinda" && <HakkindaBolumu tutor={data} />}
                 {aktif === "fotograf" && <FotografBolumu tutor={data} />}
                 {aktif === "aciklama" && <AciklamaBolumu tutor={data} />}
@@ -269,82 +242,35 @@ export default function TutorSettings() {
                 </Link>
               </aside>
             </div>
-          </>
         )}
       </div>
-    </DashboardShell>
-  );
-}
 
-/* ─── üst durum şeridi + yayın eylemleri ─────────────── */
-
-function DurumSeridi({ tutor }: { tutor: TutorOut }) {
-  const submitAction = useTutorListingAction("submit");
-  const suspendAction = useTutorListingAction("suspend");
-  const activateAction = useTutorListingAction("activate");
-  const busy = submitAction.isPending || suspendAction.isPending || activateAction.isPending;
-  const cfg = STATUS_CFG[tutor.status];
-
-  const run = (mutation: UseMutationResult<TutorOut, Error, void>, okMsg: string) =>
-    mutation.mutate(undefined, {
-      onSuccess: () => toast.success(okMsg),
-      onError: (err) => toast.error(getErrorMessage(err, "İşlem başarısız.")),
-    });
-
-  const gonderilebilir =
-    tutor.status === TutorStatus.DRAFT || tutor.status === TutorStatus.REJECTED;
-  // Yayın kapısı sunucuda: başlık en az BASLIK_EN_AZ_KELIME sözcük olmalı
-  // (`tutor_service.submit_for_approval`). Diploma 5 Eyl 2026'dan beri şart değil.
-  const baslikKisa = kelimeSay(tutor.headline ?? "") < BASLIK_EN_AZ_KELIME;
-
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white px-5 py-4">
-      <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-2.5">
-          <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${cfg.dot}`} />
-          <span className={`text-base font-semibold leading-6 ${cfg.text}`}>{cfg.label}</span>
-        </p>
-        <p className={`mt-1 ${ACIKLAMA}`}>{cfg.help}</p>
-        {gonderilebilir && baslikKisa && (
-          <p className="mt-1 text-sm leading-5 text-amber-700">
-            Onaya göndermeden önce{" "}
-            <Link to={profilimBolumu("aciklama")} className="font-semibold underline underline-offset-2">
-              Açıklama
-            </Link>{" "}
-            bölümünde en az {BASLIK_EN_AZ_KELIME} sözcüklük bir başlık yaz.
-          </p>
-        )}
-      </div>
-      <div className="flex shrink-0 flex-wrap gap-2">
-        {gonderilebilir && (
+      <Modal
+        open={bekleyenBolum !== null}
+        onClose={() => setBekleyenBolum(null)}
+        title="Kaydedilmemiş değişikliklerin var"
+        description="Başka bir bölüme geçersen bu bölümdeki kaydedilmemiş düzenlemelerin silinir."
+      >
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
           <button
-            onClick={() => run(submitAction, "Profilin onaya gönderildi.")}
-            disabled={busy}
-            className={DUGME_SATIR_BIRINCIL}
-          >
-            {tutor.status === TutorStatus.REJECTED ? "Yeniden gönder" : "Onaya gönder"}
-          </button>
-        )}
-        {tutor.status === TutorStatus.APPROVED && (
-          <button
-            onClick={() => run(suspendAction, "Profilin pasife alındı.")}
-            disabled={busy}
+            type="button"
             className={DUGME_SATIR_IKINCIL}
+            onClick={() => setBekleyenBolum(null)}
           >
-            Pasife al
+            Burada kal
           </button>
-        )}
-        {tutor.status === TutorStatus.SUSPENDED && (
           <button
-            onClick={() => run(activateAction, "Profilin yeniden yayında.")}
-            disabled={busy}
+            type="button"
             className={DUGME_SATIR_BIRINCIL}
+            onClick={() => {
+              if (bekleyenBolum) bolumDegistir(bekleyenBolum);
+            }}
           >
-            Yeniden yayına al
+            Değişiklikleri sil ve geç
           </button>
-        )}
-      </div>
-    </div>
+        </div>
+      </Modal>
+    </DashboardShell>
   );
 }
 
@@ -382,15 +308,17 @@ function ProfilKarti({ tutor }: { tutor: TutorOut }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <p className={`min-w-0 truncate ${ETIKET}`}>{ad}</p>
-            {tutor.is_pro && <ProBadge size="xs" />}
+            {PRO_ABONELIK_ACIK && tutor.is_pro && <ProBadge size="xs" />}
           </div>
-          <Link
-            to={tutor.is_pro ? `${ROUTES.settings}?bolum=billing` : ROUTES.pricing}
-            state={tutor.is_pro ? undefined : { from: ROUTES.tutorListing }}
-            className="mt-0.5 inline-block text-xs font-medium text-slate-500 underline underline-offset-2 hover:text-slate-900"
-          >
-            {tutor.is_pro ? "Manage Pro plan" : "Upgrade to Pro"}
-          </Link>
+          {PRO_ABONELIK_ACIK && (
+            <Link
+              to={tutor.is_pro ? `${ROUTES.settings}?bolum=billing` : ROUTES.pricing}
+              state={tutor.is_pro ? undefined : { from: ROUTES.tutorListing }}
+              className="mt-0.5 inline-block text-xs font-medium text-slate-500 underline underline-offset-2 hover:text-slate-900"
+            >
+              {tutor.is_pro ? "Pro planı yönet" : "Pro'ya geç"}
+            </Link>
+          )}
         </div>
       </div>
       {/* Herkese açık sayfa yalnız yayındaki profili gösterir
@@ -530,40 +458,38 @@ function HakkindaBolumu({ tutor }: { tutor: TutorOut }) {
           </div>
         </div>
 
-        <div>
-          <label htmlFor={`${uid}-ilce`} className={labelCls}>İlçe</label>
-          <select
-            id={`${uid}-ilce`}
-            value={district}
-            disabled={!acik}
-            onChange={(e) => setDistrict(e.target.value)}
-            className={`${inputCls} cursor-pointer`}
-          >
-            <option value="">İlçe seç (isteğe bağlı)</option>
-            {/* Listede olmayan eski bir ilçe kayıtlıysa seçenek olarak kalır;
-                yoksa select boş görünür ve Kaydet ilçeyi sessizce silerdi. */}
-            {tutor.district && !(ADANA_DISTRICTS as readonly string[]).includes(tutor.district) && (
-              <option value={tutor.district}>{tutor.district}</option>
-            )}
-            {ADANA_DISTRICTS.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-          <p className={`mt-2 ${KUCUK_ACIKLAMA}`}>Öğrenciler aramada ilçeye göre öğretmen filtreler.</p>
-        </div>
+        <OutlinedSelect
+          id={`${uid}-ilce`}
+          label="İlçe"
+          value={district}
+          disabled={!acik}
+          onChange={(e) => setDistrict(e.target.value)}
+          helper="Öğrenciler aramada ilçeye göre öğretmen filtreler."
+          className="cursor-pointer"
+        >
+          <option value="">İlçe seç (isteğe bağlı)</option>
+          {/* Listede olmayan eski bir ilçe kayıtlıysa seçenek olarak kalır;
+              yoksa select boş görünür ve Kaydet ilçeyi sessizce silerdi. */}
+          {tutor.district && !(ADANA_DISTRICTS as readonly string[]).includes(tutor.district) && (
+            <option value={tutor.district}>{tutor.district}</option>
+          )}
+          {ADANA_DISTRICTS.map((d) => (
+            <option key={d} value={d}>
+              {d}
+            </option>
+          ))}
+        </OutlinedSelect>
 
         <div>
-          <label htmlFor={`${uid}-konum`} className={labelCls}>Yüz yüze ders konumu</label>
-          <input
+          <OutlinedInput
             id={`${uid}-konum`}
+            label="Yüz yüze ders konumu"
             type="text"
             value={locationText}
             disabled={!acik}
             onChange={(e) => setLocationText(e.target.value)}
             placeholder="ör. Çukurova, Turgut Özal Bulvarı"
-            className={`${inputCls} mb-3`}
+            wrapperClassName="mb-3"
           />
           <MapPicker
             initialLat={lat}
@@ -584,7 +510,7 @@ function HakkindaBolumu({ tutor }: { tutor: TutorOut }) {
         <KaydetDugmesi tutor={tutor} kaydediliyor={kaydediliyor} />
       </form>
 
-      <DisBaglantilarBolumu tutor={tutor} />
+      {PRO_ABONELIK_ACIK && <DisBaglantilarBolumu tutor={tutor} />}
     </BolumKabugu>
   );
 }
@@ -620,7 +546,7 @@ function DisBaglantilarBolumu({ tutor }: { tutor: TutorOut }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h3 className="text-base font-bold text-slate-900">
-            External Links (Website, WhatsApp & Social)
+            Dış Bağlantılar (Web sitesi, WhatsApp ve Sosyal Medya)
           </h3>
           <ProBadge size="xs" />
         </div>
@@ -630,96 +556,78 @@ function DisBaglantilarBolumu({ tutor }: { tutor: TutorOut }) {
             state={{ from: ROUTES.tutorListing }}
             className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800"
           >
-            Upgrade to Pro
+            Pro&apos;ya geç
           </Link>
         )}
       </div>
       <p className={`mt-1.5 ${KUCUK_ACIKLAMA}`}>
         {isPro
-          ? "These links are shown publicly on your personal educator page."
-          : "Upgrade to Etudya Pro to publish your website, WhatsApp, and social media links on your public profile."}
+          ? "Bu bağlantılar herkese açık eğitmen profilinde görüntülenir."
+          : "Web siteni, WhatsApp ve sosyal medya bağlantılarını profilinde paylaşmak için Etudya Pro'ya geçebilirsin."}
       </p>
 
       <form onSubmit={kaydetBaglantilar} className="mt-5 grid gap-4 sm:grid-cols-2">
-        <div>
-          <label htmlFor={`${uid}-web`} className={labelCls}>Website</label>
-          <input
-            id={`${uid}-web`}
-            type="url"
-            value={website}
-            disabled={!acik}
-            onChange={(e) => setWebsite(e.target.value)}
-            placeholder="https://yourwebsite.com"
-            className={inputCls}
-          />
-        </div>
-        <div>
-          <label htmlFor={`${uid}-wa`} className={labelCls}>WhatsApp</label>
-          <input
-            id={`${uid}-wa`}
-            type="text"
-            value={whatsapp}
-            disabled={!acik}
-            onChange={(e) => setWhatsapp(e.target.value)}
-            placeholder="https://wa.me/15551234567 or +15551234567"
-            className={inputCls}
-          />
-        </div>
-        <div>
-          <label htmlFor={`${uid}-ig`} className={labelCls}>Instagram</label>
-          <input
-            id={`${uid}-ig`}
-            type="url"
-            value={instagram}
-            disabled={!acik}
-            onChange={(e) => setInstagram(e.target.value)}
-            placeholder="https://instagram.com/username"
-            className={inputCls}
-          />
-        </div>
-        <div>
-          <label htmlFor={`${uid}-yt`} className={labelCls}>YouTube</label>
-          <input
-            id={`${uid}-yt`}
-            type="url"
-            value={youtube}
-            disabled={!acik}
-            onChange={(e) => setYoutube(e.target.value)}
-            placeholder="https://youtube.com/@channel"
-            className={inputCls}
-          />
-        </div>
-        <div>
-          <label htmlFor={`${uid}-li`} className={labelCls}>LinkedIn</label>
-          <input
-            id={`${uid}-li`}
-            type="url"
-            value={linkedin}
-            disabled={!acik}
-            onChange={(e) => setLinkedin(e.target.value)}
-            placeholder="https://linkedin.com/in/username"
-            className={inputCls}
-          />
-        </div>
-        <div>
-          <label htmlFor={`${uid}-x`} className={labelCls}>X (Twitter)</label>
-          <input
-            id={`${uid}-x`}
-            type="url"
-            value={xUrl}
-            disabled={!acik}
-            onChange={(e) => setXUrl(e.target.value)}
-            placeholder="https://x.com/username"
-            className={inputCls}
-          />
-        </div>
+        <OutlinedInput
+          id={`${uid}-web`}
+          label="Web sitesi"
+          type="url"
+          value={website}
+          disabled={!acik}
+          onChange={(e) => setWebsite(e.target.value)}
+          placeholder="https://ornek.com"
+        />
+        <OutlinedInput
+          id={`${uid}-wa`}
+          label="WhatsApp"
+          type="text"
+          value={whatsapp}
+          disabled={!acik}
+          onChange={(e) => setWhatsapp(e.target.value)}
+          placeholder="https://wa.me/905321234567 veya +905321234567"
+        />
+        <OutlinedInput
+          id={`${uid}-ig`}
+          label="Instagram"
+          type="url"
+          value={instagram}
+          disabled={!acik}
+          onChange={(e) => setInstagram(e.target.value)}
+          placeholder="https://instagram.com/kullaniciadi"
+        />
+        <OutlinedInput
+          id={`${uid}-yt`}
+          label="YouTube"
+          type="url"
+          value={youtube}
+          disabled={!acik}
+          onChange={(e) => setYoutube(e.target.value)}
+          placeholder="https://youtube.com/@kanal"
+        />
+        <OutlinedInput
+          id={`${uid}-li`}
+          label="LinkedIn"
+          type="url"
+          value={linkedin}
+          disabled={!acik}
+          onChange={(e) => setLinkedin(e.target.value)}
+          placeholder="https://linkedin.com/in/kullaniciadi"
+        />
+        <OutlinedInput
+          id={`${uid}-x`}
+          label="X (Twitter)"
+          type="url"
+          value={xUrl}
+          disabled={!acik}
+          onChange={(e) => setXUrl(e.target.value)}
+          placeholder="https://x.com/kullaniciadi"
+        />
         <div className="sm:col-span-2">
           <button
             type="submit"
             disabled={!acik || kaydediliyor}
             className={DUGME_BIRINCIL}
           >
-            {kaydediliyor ? "Saving…" : "Save External Links"}
+            {kaydediliyor ? "Kaydediliyor…" : "Dış bağlantıları kaydet"}
           </button>
         </div>
       </form>
@@ -800,55 +708,40 @@ function AciklamaBolumu({ tutor }: { tutor: TutorOut }) {
       aciklama="Bu yazılar profilinde görünür. Telefon, e-posta gibi iletişim bilgileri otomatik gizlenir."
     >
       <form onSubmit={gonder} className="space-y-8">
-        <div>
-          <label htmlFor={`${uid}-bio`} className={ETIKET}>1. Kendini tanıt</label>
-          <p className={`mb-3 mt-1 ${KUCUK_ACIKLAMA}`}>
-            Kim olduğunu, ne kadar süredir ders verdiğini ve bu işi neden sevdiğini anlat.
-          </p>
-          <textarea
-            id={`${uid}-bio`}
-            rows={6}
-            disabled={!acik}
-            value={bio}
-            onChange={(e) => setBio(e.target.value)}
-            className={inputCls}
-            placeholder="Merhaba, ben … 6 yıldır lise öğrencilerine matematik dersi veriyorum…"
-          />
-        </div>
+        <OutlinedTextarea
+          id={`${uid}-bio`}
+          label="1. Kendini tanıt"
+          rows={6}
+          disabled={!acik}
+          value={bio}
+          onChange={(e) => setBio(e.target.value)}
+          placeholder="Merhaba, ben … 6 yıldır lise öğrencilerine matematik dersi veriyorum…"
+          helper="Kim olduğunu, ne kadar süredir ders verdiğini ve bu işi neden sevdiğini anlat."
+        />
+
+        <OutlinedTextarea
+          id={`${uid}-ders`}
+          label="2. Derslerin nasıl geçiyor"
+          rows={6}
+          maxLength={2000}
+          disabled={!acik}
+          value={lessonInfo}
+          onChange={(e) => setLessonInfo(e.target.value)}
+          placeholder="İlk derste seviyeni ölçüp sana özel bir çalışma planı çıkarıyoruz…"
+          helper="Hangi seviyelere ve sınavlara hazırladığını, ilk derste neler yaptığını ve hangi kaynakları kullandığını yaz."
+        />
 
         <div>
-          <label htmlFor={`${uid}-ders`} className={ETIKET}>2. Derslerin nasıl geçiyor</label>
-          <p className={`mb-3 mt-1 ${KUCUK_ACIKLAMA}`}>
-            Hangi seviyelere ve sınavlara hazırladığını, ilk derste neler yaptığını ve
-            hangi kaynakları kullandığını yaz.
-          </p>
-          <textarea
-            id={`${uid}-ders`}
-            rows={6}
-            maxLength={2000}
-            disabled={!acik}
-            value={lessonInfo}
-            onChange={(e) => setLessonInfo(e.target.value)}
-            className={inputCls}
-            placeholder="İlk derste seviyeni ölçüp sana özel bir çalışma planı çıkarıyoruz…"
-          />
-        </div>
-
-        <div>
-          <label htmlFor={`${uid}-baslik`} className={ETIKET}>3. Dikkat çeken bir başlık</label>
-          <p className={`mb-3 mt-1 ${KUCUK_ACIKLAMA}`}>
-            Arama sonuçlarında adının altında çıkan cümle. Branşını, sınav türünü ve
-            deneyimini içersin.
-          </p>
-          <input
+          <OutlinedInput
             id={`${uid}-baslik`}
+            label="3. Dikkat çeken bir başlık"
             type="text"
             maxLength={255}
             disabled={!acik}
             value={headline}
             onChange={(e) => setHeadline(e.target.value)}
-            className={inputCls}
             placeholder="ör. 8 yıllık deneyimle TYT-AYT matematik, konu anlatımı ve soru çözümü"
+            helper="Arama sonuçlarında adının altında çıkan cümle. Branşını, sınav türünü ve deneyimini içersin."
           />
           <p className={`mt-2 ${kisa ? "text-sm leading-5 text-amber-700" : KUCUK_ACIKLAMA}`}>
             {kisa
@@ -903,21 +796,16 @@ function VideoBolumu({ tutor }: { tutor: TutorOut }) {
       </p>
       {baglantiAcik && (
         <form id={`${uid}-baglanti`} onSubmit={gonder} className="mt-4 space-y-4">
-          <div>
-            <label htmlFor={`${uid}-video`} className={labelCls}>Video bağlantısı</label>
-            <input
-              id={`${uid}-video`}
-              type="url"
-              disabled={!acik}
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              className={inputCls}
-              placeholder="https://www.youtube.com/watch?v=…"
-            />
-            <p className={`mt-2 ${KUCUK_ACIKLAMA}`}>
-              Boş bırakıp kaydedersen bağlantı kaldırılır.
-            </p>
-          </div>
+          <OutlinedInput
+            id={`${uid}-video`}
+            label="Video bağlantısı"
+            type="url"
+            disabled={!acik}
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://www.youtube.com/watch?v=…"
+            helper="Boş bırakıp kaydedersen bağlantı kaldırılır."
+          />
           <KaydetDugmesi tutor={tutor} kaydediliyor={kaydediliyor} />
         </form>
       )}
@@ -977,8 +865,18 @@ function VideoBolumu({ tutor }: { tutor: TutorOut }) {
 function DerslerBolumu({ tutor }: { tutor: TutorOut }) {
   const { kaydet, kaydediliyor } = useBolumKaydet();
   // Öğretmen TAM kataloğu görür: branşını bildiremeyen öğretmen arzdan düşer.
-  const { data: katalog } = useSubjects("secim");
-  const { data: merdivenler } = useLevelScales();
+  const {
+    data: katalog,
+    isLoading: katalogYukleniyor,
+    isError: katalogHata,
+    refetch: katalogYenile,
+  } = useSubjects("secim");
+  const {
+    data: merdivenler,
+    isLoading: merdivenYukleniyor,
+    isError: merdivenHata,
+    refetch: merdivenYenile,
+  } = useLevelScales();
   const [subjects, setSubjects] = useState<string[]>(tutor.subjects ?? []);
   // {subject_id: [level_id]} — ders başına verilen seviyeler.
   const [levels, setLevels] = useState<Record<number, number[]>>(() =>
@@ -1027,15 +925,39 @@ function DerslerBolumu({ tutor }: { tutor: TutorOut }) {
       aciklama="Seçtiğin dersler ve seviyeler, öğrencilerin aramada seni bulmasını sağlar."
     >
       <form onSubmit={gonder} className="space-y-6">
-        <DersSecici
-          katalog={katalog}
-          merdivenler={merdivenler}
-          secili={subjects}
-          seviyeler={levels}
-          duzenlenebilir={duzenlenebilir(tutor)}
-          onToggle={toggleSubject}
-          onSeviye={toggleLevel}
-        />
+        {katalogYukleniyor || merdivenYukleniyor ? (
+          <div className="space-y-3" aria-busy="true">
+            <div className="h-12 animate-pulse rounded-lg bg-slate-100" />
+            <div className="h-24 animate-pulse rounded-lg bg-slate-100" />
+          </div>
+        ) : katalogHata || merdivenHata ? (
+          <div
+            role="alert"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-6 text-center"
+          >
+            <p className={ACIKLAMA}>Ders listesi yüklenemedi.</p>
+            <button
+              type="button"
+              onClick={() => {
+                if (katalogHata) void katalogYenile();
+                if (merdivenHata) void merdivenYenile();
+              }}
+              className={`mt-3 ${DUGME_SATIR_IKINCIL}`}
+            >
+              Tekrar dene
+            </button>
+          </div>
+        ) : (
+          <DersSecici
+            katalog={katalog}
+            merdivenler={merdivenler}
+            secili={subjects}
+            seviyeler={levels}
+            duzenlenebilir={duzenlenebilir(tutor)}
+            onToggle={toggleSubject}
+            onSeviye={toggleLevel}
+          />
+        )}
         <KaydetDugmesi tutor={tutor} kaydediliyor={kaydediliyor} />
       </form>
     </BolumKabugu>
@@ -1076,29 +998,23 @@ function UcretBolumu({ tutor }: { tutor: TutorOut }) {
       aciklama="Öğrenciler bir saatlik ders için bu ücreti öder. Ücretini istediğin zaman değiştirebilirsin."
     >
       <form onSubmit={gonder} className="space-y-6">
-        <div>
-          <label htmlFor={`${uid}-ucret`} className={labelCls}>Saatlik ücret</label>
-          <div className="relative max-w-xs">
-            <span className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-base font-semibold text-slate-500">
-              TL
-            </span>
-            <input
-              id={`${uid}-ucret`}
-              type="number"
-              min={UCRET_EN_AZ}
-              max={UCRET_EN_COK}
-              step={1}
-              disabled={!acik}
-              value={rate}
-              onChange={(e) => setRate(e.target.value)}
-              className={`${inputCls} pl-12`}
-              placeholder="0"
-            />
-          </div>
-          <p className={`mt-2 ${KUCUK_ACIKLAMA}`}>
-            {UCRET_EN_AZ}–{UCRET_EN_COK} TL arasında bir ücret yaz.
-          </p>
-        </div>
+        <OutlinedInput
+          id={`${uid}-ucret`}
+          label="Saatlik ücret"
+          type="number"
+          min={UCRET_EN_AZ}
+          max={UCRET_EN_COK}
+          step={1}
+          disabled={!acik}
+          value={rate}
+          onChange={(e) => setRate(e.target.value)}
+          placeholder="0"
+          rightSlot={
+            <span className="text-sm font-semibold text-slate-500">TL</span>
+          }
+          helper={`${UCRET_EN_AZ}–${UCRET_EN_COK} TL arasında bir ücret yaz.`}
+          wrapperClassName="max-w-xs"
+        />
 
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-4">
           <input
@@ -1159,37 +1075,40 @@ function MusaitlikBolumu({ tutor }: { tutor: TutorOut }) {
           )}
           {pencereler.map((w, i) => (
             <div key={i} className="flex flex-wrap items-center gap-2">
-              <select
+              <OutlinedSelect
+                label="Gün"
                 aria-label="Gün"
                 disabled={!acik}
                 value={w.weekday}
                 onChange={(e) => guncelle(i, { weekday: Number(e.target.value) })}
-                className={satirGirdiCls}
+                wrapperClassName="min-w-[150px]"
               >
                 {WEEKDAYS_LONG.map((d, idx) => (
                   <option key={idx} value={idx}>
                     {d}
                   </option>
                 ))}
-              </select>
-              <input
+              </OutlinedSelect>
+              <OutlinedInput
+                label="Başlangıç"
                 type="time"
                 aria-label="Başlangıç"
                 step={1800}
                 disabled={!acik}
                 value={minToHHMM(w.start_minute)}
                 onChange={(e) => guncelle(i, { start_minute: hhmmToMin(e.target.value) })}
-                className={satirGirdiCls}
+                wrapperClassName="w-[136px]"
               />
               <span className="text-slate-400">–</span>
-              <input
+              <OutlinedInput
+                label="Bitiş"
                 type="time"
                 aria-label="Bitiş"
                 step={1800}
                 disabled={!acik}
                 value={minToHHMM(w.end_minute)}
                 onChange={(e) => guncelle(i, { end_minute: hhmmToMin(e.target.value) })}
-                className={satirGirdiCls}
+                wrapperClassName="w-[136px]"
               />
               <button
                 type="button"

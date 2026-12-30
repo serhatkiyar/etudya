@@ -288,6 +288,7 @@ export function OnIzleme({
   // İpucu (Meet `getPreviewMessages`): hata `alert`, durum `status`.
   let ipucu: string | null = null;
   let izinDugmesi: string | null = null;
+  const sadeceMikIzniYok = !kameraIzniYok && mikIzniYok;
   if (typeof kamera === "object") {
     if (kameraIzniYok) {
       const anahtar = mikIzniYok ? "cameraAndMicNotGranted" : "cameraNotGranted";
@@ -297,11 +298,14 @@ export function OnIzleme({
       ipucu = t(kamera.hata);
     }
   } else if (kamera === "kapali") {
-    ipucu = t("join.cameraDisabled");
+    ipucu = sadeceMikIzniYok ? t("join.micNotGranted") : t("join.cameraDisabled");
+    if (sadeceMikIzniYok) {
+      izinDugmesi = t("join.permissionsButton.micNotGranted");
+    }
   } else if (kamera === "aciliyor") {
     ipucu = t("join.cameraStarting");
   }
-  const hataVar = typeof kamera === "object";
+  const hataVar = typeof kamera === "object" || (kamera === "kapali" && sadeceMikIzniYok);
 
   const bosMetin = (tur: CihazTuru) =>
     (tur === "kamera" ? kameraIzniYok : mikIzniYok)
@@ -389,7 +393,16 @@ export function OnIzleme({
                   onSec={(id) => sec("mikrofon", id)}
                   bosMetin={bosMetin("mikrofon")}
                 />
-                <SesSeviyesi oran={seviye} />
+                {sadeceMikIzniYok && kamera === "acik" ? (
+                  <PlainButton
+                    onClick={() => izinPenceresiniAc(true)}
+                    className={`${DUGME_TABANI} mt-2 h-9 w-full rounded-ders bg-white px-3 text-xs text-ders-zemin hover:bg-white/90`}
+                  >
+                    {t("join.permissionsButton.micNotGranted")}
+                  </PlainButton>
+                ) : (
+                  <SesSeviyesi oran={seviye} />
+                )}
               </div>
               {hoparlorVar && (
                 <div className="min-w-0">

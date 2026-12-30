@@ -92,18 +92,47 @@ export function PriceRangeHistogram({
     if (!maxFocused) setMaxText(maxRate ? String(selMax) : "");
   }, [maxRate, selMax, maxFocused]);
 
-  // Her tuş vuruşunda hem metni hem grafiği günceller.
+  // Yazarken yalnızca geçerli alan sınırları içindeki sayılar anında uygulanır;
+  // "500" yazarken ilk "5" tuşunda URL'ye `max_fiyat=251` fırlatılmasını önler.
   const handleMinText = (raw: string) => {
     const t = raw.replace(/[^\d]/g, "");
     setMinText(t);
-    if (t === "") onChange("", maxRate);
-    else emitMin(Number(t));
+    if (t === "") {
+      onChange("", maxRate);
+      return;
+    }
+    const n = Number(t);
+    if (n >= domainMin && n <= selMax - step) {
+      emitMin(n);
+    }
   };
   const handleMaxText = (raw: string) => {
     const t = raw.replace(/[^\d]/g, "");
     setMaxText(t);
-    if (t === "") onChange(minRate, "");
-    else emitMax(Number(t));
+    if (t === "") {
+      onChange(minRate, "");
+      return;
+    }
+    const n = Number(t);
+    if (n >= selMin + step && n <= domainMax) {
+      emitMax(n);
+    }
+  };
+  const commitMinBlur = () => {
+    setMinFocused(false);
+    if (minText === "") {
+      if (minRate) onChange("", maxRate);
+      return;
+    }
+    emitMin(Number(minText));
+  };
+  const commitMaxBlur = () => {
+    setMaxFocused(false);
+    if (maxText === "") {
+      if (maxRate) onChange(minRate, "");
+      return;
+    }
+    emitMax(Number(maxText));
   };
 
   return (
@@ -179,14 +208,14 @@ export function PriceRangeHistogram({
                 Minimum
               </span>
               <div className="flex items-center gap-1 rounded-full border border-slate-300 px-4 py-2.5 focus-within:border-slate-900 ">
-                <span className="text-sm text-slate-400">TL</span>
+                <span className="text-sm text-slate-400">₺</span>
                 <input
                   type="text"
                   inputMode="numeric"
                   value={minText}
                   onFocus={() => setMinFocused(true)}
                   onChange={(e) => handleMinText(e.target.value)}
-                  onBlur={() => setMinFocused(false)}
+                  onBlur={commitMinBlur}
                   onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                   className="w-full bg-transparent text-sm font-medium text-slate-900 outline-none "
                 />
@@ -197,7 +226,7 @@ export function PriceRangeHistogram({
                 Maksimum
               </span>
               <div className="flex items-center gap-1 rounded-full border border-slate-300 px-4 py-2.5 focus-within:border-slate-900 ">
-                <span className="text-sm text-slate-400">TL</span>
+                <span className="text-sm text-slate-400">₺</span>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -205,7 +234,7 @@ export function PriceRangeHistogram({
                   value={maxText}
                   onFocus={() => setMaxFocused(true)}
                   onChange={(e) => handleMaxText(e.target.value)}
-                  onBlur={() => setMaxFocused(false)}
+                  onBlur={commitMaxBlur}
                   onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                   className="w-full bg-transparent text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400 "
                 />

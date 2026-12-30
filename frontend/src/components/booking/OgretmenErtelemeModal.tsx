@@ -1,10 +1,10 @@
 import { FormEvent, useState } from "react";
 import { AxiosError } from "axios";
 
-import { ACIKLAMA, DUGME_BIRINCIL, DUGME_IKINCIL, ETIKET } from "@/components/pano/stil";
+import { ACIKLAMA, DUGME_BIRINCIL, DUGME_IKINCIL, ETIKET, KUCUK_ACIKLAMA } from "@/components/pano/stil";
 import { Modal } from "@/components/ui/Modal";
 import { useTutorReschedule } from "@/hooks/useBookings";
-import { formatRange, istanbulNow, localInputToIso } from "@/lib/datetime";
+import { formatIstanbulRange, istanbulInputToIso, istanbulNow } from "@/lib/datetime";
 import { getErrorMessage } from "@/lib/errors";
 import { toast } from "@/store/toastStore";
 import type { BookingOut } from "@/types";
@@ -29,23 +29,34 @@ export function OgretmenErtelemeModal({
 }) {
   const [tarih, setTarih] = useState("");
   const [saat, setSaat] = useState("");
+  const [hata, setHata] = useState<string | null>(null);
   const ertele = useTutorReschedule();
   const bugun = istanbulNow().dateStr;
 
-  const yeniMs = tarih && saat ? new Date(localInputToIso(`${tarih}T${saat}`)).getTime() : null;
+  const yeniIso = tarih && saat ? istanbulInputToIso(`${tarih}T${saat}`) : null;
+  const yeniMs = yeniIso ? new Date(yeniIso).getTime() : null;
   const kalan = (ms: number) => ms - Date.now();
   const eskiYakin = kalan(new Date(booking.start_at).getTime()) < 24 * SAAT;
-  const yeniYakin = yeniMs !== null && kalan(yeniMs) < 24 * SAAT;
-  const yeniBesGun = yeniMs !== null && !yeniYakin && kalan(yeniMs) < 5 * 24 * SAAT;
+  const yeniYakin = yeniMs !== null && kalan(yeniMs) > 0 && kalan(yeniMs) < 24 * SAAT;
+  const yeniBesGun = yeniMs !== null && kalan(yeniMs) >= 24 * SAAT && kalan(yeniMs) < 5 * 24 * SAAT;
 
   const gonder = (e: FormEvent) => {
     e.preventDefault();
-    if (!tarih || !saat) {
-      toast.error("Yeni tarih ve saati seç.");
+    setHata(null);
+    if (!tarih || !saat || !yeniIso || yeniMs === null) {
+      const msg = "Yeni tarih ve saati seç.";
+      setHata(msg);
+      toast.error(msg);
+      return;
+    }
+    if (yeniMs <= Date.now()) {
+      const msg = "Geçmiş bir tarih veya saat seçemezsin.";
+      setHata(msg);
+      toast.error(msg);
       return;
     }
     ertele.mutate(
-      { id: booking.id, startAt: localInputToIso(`${tarih}T${saat}`) },
+      { id: booking.id, startAt: yeniIso },
       {
         onSuccess: () => {
           toast.success("Ders yeni saate alındı; öğrencine uygun olup olmadığı soruldu.");
@@ -54,10 +65,14 @@ export function OgretmenErtelemeModal({
         onError: (err) => {
           if (err instanceof AxiosError && err.response?.status === 409) {
             const detail = err.response.data?.detail;
-            toast.error(typeof detail === "string" ? detail : "Bu saatte başka bir dersin var.");
+            const msg = typeof detail === "string" ? detail : "Bu saatte başka bir dersin var.";
+            setHata(msg);
+            toast.error(msg);
             return;
           }
-          toast.error(getErrorMessage(err, "Ders başka zamana alınamadı."));
+          const msg = getErrorMessage(err, "Ders başka zamana alınamadı.");
+          setHata(msg);
+          toast.error(msg);
         },
       }
     );
@@ -65,38 +80,53 @@ export function OgretmenErtelemeModal({
 
   return (
     <Modal open onClose={onClose} title="Dersi başka zamana al" maxWidth="max-w-lg">
-      <form onSubmit={gonder} className="mt-5 space-y-5">
+      <form onSubmit={gonder} noValidate className="mt-5 space-y-5">
         <div className="rounded-lg bg-slate-50 px-4 py-3">
           <p className={ACIKLAMA}>Şu anki saat</p>
-          <p className={ETIKET}>{formatRange(booking.start_at, booking.end_at)}</p>
+          <p className={ETIKET}>{formatIstanbulRange(booking.start_at, booking.end_at)} (TSİ)</p>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <label className="block">
-            <span className={`mb-1.5 block ${ACIKLAMA}`}>Yeni tarih</span>
-            <input
-              type="date"
-              min={bugun}
-              value={tarih}
-              onChange={(e) => setTarih(e.target.value)}
-              className={alanCls}
-            />
-          </label>
-          <label className="block">
-            <span className={`mb-1.5 block ${ACIKLAMA}`}>Başlangıç saati</span>
-            <input
-              type="time"
-              step={900}
-              value={saat}
-              onChange={(e) => setSaat(e.target.value)}
-              className={alanCls}
-            />
-          </label>
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className={`mb-1.5 block ${ACIKLAMA}`}>Yeni tarih</span>
+              <input
+                type="date"
+                min={bugun}
+                value={tarih}
+                onChange={(e) => {
+                  setTarih(e.target.value);
+                  if (hata) setHata(null);
+                }}
+                className={alanCls}
+              />
+            </label>
+            <label className="block">
+              <span className={`mb-1.5 block ${ACIKLAMA}`}>Başlangıç saati</span>
+              <input
+                type="time"
+                step={900}
+                value={saat}
+                onChange={(e) => {
+                  setSaat(e.target.value);
+                  if (hata) setHata(null);
+                }}
+                className={alanCls}
+              />
+            </label>
+          </div>
+          <p className={KUCUK_ACIKLAMA}>Saatler Türkiye saatiyle (TSİ).</p>
         </div>
+
+        {hata && (
+          <p role="alert" className="text-sm font-medium text-rose-600">
+            {hata}
+          </p>
+        )}
 
         <p className={ACIKLAMA}>
           Dersin süresi ve ücreti değişmez. Yeni saat öğrencine sorulur; uymazsa ders iptal
-          edilir ve ücreti iade edilir.
+          edilir ve varsa ödemesi iade edilir.
         </p>
 
         {(eskiYakin || yeniYakin) && (

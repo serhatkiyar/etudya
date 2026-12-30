@@ -193,8 +193,16 @@ export function useModalA11y({
     // <body>'ye düşer ve klavye kullanıcısı sayfanın başına savrulur.
     returnFocusRef.current = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
+    // Panelin içindeki bir öğe (örn. `autoFocus` verilmiş ilk form alanı)
+    // açılışta zaten odak aldıysa odağı zorla ilk odaklanabilir öğeye
+    // (çoğunlukla Kapat düğmesine) taşıma — aksi halde o alanda anında `blur`
+    // tetiklenir ve açılır açılmaz doğrulama hatası görünür.
+    const focusAlreadyInside = Boolean(
+      panel && document.activeElement && panel.contains(document.activeElement)
+    );
     const focusTarget =
-      initialFocusRef?.current ?? panel?.querySelector<HTMLElement>(FOCUSABLE);
+      initialFocusRef?.current ??
+      (focusAlreadyInside ? null : panel?.querySelector<HTMLElement>(FOCUSABLE));
     // `preventScroll` ZORUNLU, kozmetik değil. Tarayıcı odaklanan öğeyi
     // "görünür kılmak" için en yakın kaydırılabilir atayı kaydırır ve bu,
     // öğe `position: fixed` bir kabın içinde olsa bile bazı mobil

@@ -42,7 +42,7 @@ const ikonDugmesi =
  * en üstte.
  */
 export function AddressSection() {
-  const { data: addresses, isLoading } = useMyAddresses();
+  const { data: addresses, isLoading, isError, refetch } = useMyAddresses();
   const addMutation = useAddAddress();
   const updateMutation = useUpdateAddress();
   const deleteMutation = useDeleteAddress();
@@ -102,6 +102,20 @@ export function AddressSection() {
         <div className="space-y-2">
           <div className="h-20 animate-pulse rounded-2xl bg-slate-100" />
           <div className="h-20 animate-pulse rounded-2xl bg-slate-100" />
+        </div>
+      ) : isError ? (
+        <div
+          role="alert"
+          className="rounded-2xl border border-slate-200 bg-white px-6 py-10 text-center"
+        >
+          <p className="text-sm font-medium text-slate-700">Kayıtlı adreslerin yüklenemedi.</p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="mt-4 min-h-[44px] rounded-xl bg-slate-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
+          >
+            Tekrar dene
+          </button>
         </div>
       ) : list.length === 0 ? (
         <div className="flex flex-col items-center rounded-2xl border border-dashed border-slate-300 px-6 py-12 text-center">

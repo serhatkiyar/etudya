@@ -38,6 +38,7 @@ export function MesajlarPaneli() {
   const [activeConv, setActiveConv] = useState<ConversationOut | null>(null);
   const [text, setText] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
 
   const { data: user } = useCurrentUser();
@@ -80,8 +81,18 @@ export function MesajlarPaneli() {
         setOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
     document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -120,12 +131,13 @@ export function MesajlarPaneli() {
   return (
     <div ref={ref} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         title="Mesajlar"
         aria-label="Mesajlar"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="relative inline-flex h-10 w-9 items-center justify-center rounded-lg text-slate-900 transition hover:text-marka-metin "
+        className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-slate-900 transition hover:text-marka-metin "
       >
         <Icon name="messages" className="h-6 w-6" />
         {inboxUnread > 0 && (
@@ -143,7 +155,7 @@ export function MesajlarPaneli() {
           "html ile yazmışız gibi duruyor, fotojenik değil"). Genişlik/dolgu
           da Preply referansındaki gibi biraz daha ferah. */}
       {open && (
-        <div className="absolute right-0 top-full z-40 mt-2 flex h-[32rem] w-[25rem] origin-top-right flex-col overflow-hidden rounded-3xl bg-white shadow-2xl ring-1 ring-slate-100 animate-in zoom-in-95 duration-150 ">
+        <div className="absolute right-0 top-full z-40 mt-2 flex h-[min(32rem,calc(100dvh-6rem))] max-h-[min(32rem,calc(100dvh-6rem))] w-[min(25rem,calc(100vw-2rem))] origin-top-right flex-col overflow-hidden rounded-3xl bg-white shadow-2xl ring-1 ring-slate-100 animate-in zoom-in-95 duration-150 ">
           {/* Başlık: sohbet açıkken geri oku + karşı taraf, kapalıyken "Mesajlar" */}
           <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-5 py-4 ">
             {activeConv ? (
@@ -173,7 +185,7 @@ export function MesajlarPaneli() {
                 onClick={openFullPage}
                 title="Tam sayfada aç"
                 aria-label="Tam sayfada aç"
-                className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-marka-metin "
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-marka-metin "
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-5 w-5">
                   <path
@@ -188,7 +200,7 @@ export function MesajlarPaneli() {
                 onClick={() => setOpen(false)}
                 title="Kapat"
                 aria-label="Kapat"
-                className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-marka-metin "
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-marka-metin "
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-5 w-5">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />

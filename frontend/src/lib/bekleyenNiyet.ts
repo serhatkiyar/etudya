@@ -31,6 +31,7 @@
 export type BekleyenNiyet =
   | { tip: "favori"; hedef: "egitmen" | "kutuphane"; id: number }
   | { tip: "dersTalebi"; egitmenId: number }
+  | { tip: "mesaj"; egitmenId: number; egitmenAdi: string }
   | { tip: "kutuphaneRezervasyonu"; kutuphaneId: number }
   | { tip: "odeme" };
 
@@ -50,6 +51,7 @@ const DOGRULAYICI: {
   favori: (d) =>
     (d.hedef === "egitmen" || d.hedef === "kutuphane") && typeof d.id === "number",
   dersTalebi: (d) => typeof d.egitmenId === "number",
+  mesaj: (d) => typeof d.egitmenId === "number" && typeof d.egitmenAdi === "string",
   kutuphaneRezervasyonu: (d) => typeof d.kutuphaneId === "number",
   odeme: () => true,
 };

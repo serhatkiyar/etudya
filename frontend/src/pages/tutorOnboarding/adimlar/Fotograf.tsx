@@ -1,14 +1,13 @@
 import { useRef } from "react";
 
 import { ImageCropModal } from "@/components/ImageCropModal";
+import { SegmentSecim } from "@/components/form/alanlar";
+import { OutlinedInput } from "@/components/ui/FormFields";
 import { PlainButton } from "@/components/ui/PlainButton";
 import { useAvatarUpload } from "@/hooks/useAvatarUpload";
-
-import { SegmentSecim } from "@/components/form/alanlar";
 import { Gender } from "@/types";
 
 import { SECILI_SEGMENT } from "../tema";
-import { TanitimVideosu } from "./Metinler";
 import type { AdimProps } from "./ortak";
 
 /** Sıra bilinçli: "Belirtmek istemiyorum" bir KAÇIŞ değil, geçerli bir cevap. */
@@ -25,8 +24,7 @@ const CINSIYETLER = [
  * ucuna yazılır; hesabın avatarı ilanın bir alanı değil, kullanıcının kendi
  * alanıdır ve sihirbaz dışında da aynı yerden güncellenir.
  */
-export function AdimFotograf(props: AdimProps) {
-  const { d, dis, guncelle } = props;
+export function AdimFotograf({ d, dis, guncelle, hata }: AdimProps) {
   const girdiRef = useRef<HTMLInputElement>(null);
   const {
     isUploading,
@@ -115,7 +113,21 @@ export function AdimFotograf(props: AdimProps) {
       </div>
 
       <div className="border-t border-slate-200 pt-7">
-        <TanitimVideosu {...props} />
+        <OutlinedInput
+          data-alan="video"
+          label="Tanıtım videosu"
+          helper="İsteğe bağlı. Yalnız YouTube veya Vimeo bağlantısı."
+          error={hata ?? undefined}
+          type="url"
+          inputMode="url"
+          value={d.introVideoUrl}
+          onChange={(e) => guncelle({ introVideoUrl: e.target.value })}
+          maxLength={500}
+          placeholder="https://youtube.com/watch?v=..."
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+        />
       </div>
 
       {cropImageSrc && (

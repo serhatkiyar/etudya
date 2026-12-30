@@ -1,6 +1,7 @@
 import { useState } from "react";
 
-import { Liste, Metin, SegmentSecim } from "@/components/form/alanlar";
+import { SegmentSecim } from "@/components/form/alanlar";
+import { OutlinedInput, OutlinedSelect } from "@/components/ui/FormFields";
 import { PlainButton } from "@/components/ui/PlainButton";
 import { MapPicker } from "@/components/MapPicker";
 import { ADANA_DISTRICTS } from "@/lib/districts";
@@ -22,15 +23,19 @@ const SEKILLER = [
  * Harita varsayılan olarak KAPALI geliyor. Leaflet ağır bir yük ve eğitmenlerin
  * çoğu ilçe seçmekle yetiniyor; haritayı isteyene açtırmak adımı hafifletiyor.
  */
-export function AdimYer({ d, guncelle }: AdimProps) {
+export function AdimYer({ d, guncelle, hata, hataAlani }: AdimProps) {
   const [haritaAcik, setHaritaAcik] = useState(d.locationLat != null);
   const uzaktanSadece = d.teachingMode === TeachingMode.ONLINE;
+  const ilceHatasi =
+    hata && (hataAlani === "ilce" || (!hataAlani && Boolean(d.teachingMode) && !uzaktanSadece && !d.district))
+      ? hata
+      : undefined;
 
   return (
     <div className="space-y-7">
       <div data-alan="dersSekli">
         <SegmentSecim
-        aktifSinif={SECILI_SEGMENT}
+          aktifSinif={SECILI_SEGMENT}
           etiket="Ders şekli"
           deger={d.teachingMode}
           onChange={(v) => guncelle({ teachingMode: v as TeachingMode | "" })}
@@ -40,24 +45,28 @@ export function AdimYer({ d, guncelle }: AdimProps) {
 
       {!uzaktanSadece && (
         <>
-          <Liste
-            dolgu
-            ad="ilce"
-            etiket="İlçen"
-            ipucu="Öğrenciler aramada ilçeye göre öğretmen süzüyor."
-            deger={d.district}
-            onChange={(v) => guncelle({ district: v })}
-            secenekler={ADANA_DISTRICTS.map((i) => ({ deger: i, etiket: i }))}
-            bosEtiket="İlçe seç"
-          />
+          <OutlinedSelect
+            data-alan="ilce"
+            label="İlçen"
+            helper="Öğrenciler aramada ilçeye göre öğretmen süzüyor."
+            error={ilceHatasi}
+            value={d.district}
+            onChange={(e) => guncelle({ district: e.target.value })}
+          >
+            <option value="">İlçe seç</option>
+            {ADANA_DISTRICTS.map((i) => (
+              <option key={i} value={i}>
+                {i}
+              </option>
+            ))}
+          </OutlinedSelect>
 
-          <Metin
-            dolgu
-            ad="konum"
-            etiket="Semt veya mahalle"
-            ipucu="İsteğe bağlı. Açık adres yazma: bu satır ilanında görünür."
-            deger={d.locationText}
-            onChange={(v) => guncelle({ locationText: v })}
+          <OutlinedInput
+            data-alan="konum"
+            label="Semt veya mahalle"
+            helper="İsteğe bağlı. Açık adres yazma: bu satır ilanında görünür."
+            value={d.locationText}
+            onChange={(e) => guncelle({ locationText: e.target.value })}
             maxLength={255}
             placeholder="Örnek: Çukurova, Toros Mahallesi"
           />

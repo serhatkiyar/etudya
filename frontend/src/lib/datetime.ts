@@ -81,6 +81,22 @@ export function formatIstanbulTime(iso: string): string {
   return istanbulTf.format(new Date(iso));
 }
 
+const istanbulDtf = new Intl.DateTimeFormat("tr-TR", {
+  timeZone: "Europe/Istanbul",
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+// Türkiye saatiyle tarih + saat: "25 May 2026 14:30" (tarayıcı tz'inden bağımsız).
+export function formatIstanbulDateTime(iso: string): string {
+  return istanbulDtf.format(new Date(iso));
+}
+
+// Türkiye saatiyle aralık: "25 May 2026 14:30 – 15:30" (tarayıcı tz'inden bağımsız).
+export function formatIstanbulRange(startIso: string, endIso: string): string {
+  return `${istanbulDtf.format(new Date(startIso))} – ${istanbulTf.format(new Date(endIso))}`;
+}
+
 // Türkiye tarihi: "17 Eylül Perşembe" — tarayıcı saat diliminden bağımsız.
 const istanbulGunDf = new Intl.DateTimeFormat("tr-TR", {
   timeZone: "Europe/Istanbul",

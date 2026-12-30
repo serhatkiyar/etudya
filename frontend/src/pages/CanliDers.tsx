@@ -114,12 +114,13 @@ export default function CanliDers() {
   if (bilet.isError) {
     const yanit = (bilet.error as { response?: { status?: number; data?: { detail?: unknown } } })
       ?.response;
+    const odemeGerekli = yanit?.status === 402;
     return (
       <GirisHatasi
         mesaj={biletHataMetni(yanit?.status, yanit?.data?.detail)}
         donusAdresi={ROUTES.lesson(dersId)}
         donusMetni="Ders sayfasına dön"
-        yenidenDene
+        yenidenDene={!odemeGerekli}
       />
     );
   }
@@ -164,7 +165,11 @@ function GirisHatasi({
           <button
             type="button"
             onClick={() => tamSayfaGit(donusAdresi)}
-            className={`${DUGME} h-12 border-2 border-slate-200 bg-white px-6 text-lg text-slate-900 hover:border-slate-900`}
+            className={
+              yenidenDene
+                ? `${DUGME} h-12 border-2 border-slate-200 bg-white px-6 text-lg text-slate-900 hover:border-slate-900`
+                : `${DUGME} h-12 bg-marka px-6 text-lg text-marka-fg hover:bg-marka-hover`
+            }
           >
             {donusMetni}
           </button>

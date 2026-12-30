@@ -59,6 +59,7 @@ function BookingLauncher({
   onClose: () => void;
 }) {
   const { data: tutor, isLoading, isError } = useTutorDetail(tutorId);
+  const { data: tumDersler } = useBookings({ limit: 100 });
 
   useEffect(() => {
     if (isError) {
@@ -68,7 +69,22 @@ function BookingLauncher({
   }, [isError, onClose]);
 
   if (isLoading || !tutor) return <FullScreenSpinner />;
-  return <BookingModal tutor={tutor} initialDate={initialDate} onClose={onClose} />;
+  const oncekiDersVar = (tumDersler ?? []).some(
+    (b) =>
+      b.tutor_id === tutor.id &&
+      b.status !== BookingStatus.CANCELLED &&
+      b.status !== BookingStatus.REJECTED
+  );
+  const canRequestFreeLesson = tutor.first_lesson_free !== false && !oncekiDersVar;
+
+  return (
+    <BookingModal
+      tutor={tutor}
+      initialDate={initialDate}
+      canRequestFreeLesson={canRequestFreeLesson}
+      onClose={onClose}
+    />
+  );
 }
 
 function yerelGun(d: Date): string {
@@ -221,7 +237,7 @@ export function OgrenciTakvimi() {
       {secilenGun && secilenOgretmen == null && (
         <NewLessonRequestModal
           dateLabel={new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long" }).format(
-            new Date(secilenGun)
+            new Date(`${secilenGun}T12:00:00`)
           )}
           onPick={(id) => setSecilenOgretmen(id)}
           onClose={() => setSecilenGun(null)}

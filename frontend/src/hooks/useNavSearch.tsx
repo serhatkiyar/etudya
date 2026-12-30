@@ -5,6 +5,9 @@ import { CompactSearch, DersArama, KutuphaneArama } from "@/components/HeroSearc
 import { type DersSekli } from "@/components/AramaSecicileri";
 import { type YerSecimi, yerinIlceleri } from "@/lib/yerArama";
 import { dersSorgusu, egitmenAramaAdresi, kutuphaneAramaAdresi } from "@/lib/aramaUrl";
+import { DENEMELER_ACIK, KUTUPHANELER_ACIK } from "@/lib/ozellikBayraklari";
+
+const COK_KATEGORI = KUTUPHANELER_ACIK || DENEMELER_ACIK;
 
 /* ─── useNavSearch ────────────────────────────────────────────────────────
    Detay sayfalarının (eğitmen/kütüphane ilanı) üst barına arama hapını
@@ -63,21 +66,34 @@ export function useNavSearch(active: CategoryKey = "egitmenler") {
     setOpen(false);
   };
 
-  /* ── Navbar ortası: kapalı → kompakt pill, açık → kategori sekmeleri. ── */
   const center = (
     <div
       key={open ? "cats" : "compact"}
       className="w-full animate-in fade-in duration-300"
     >
       {open ? (
-        <CategoryBar active={aramaKategori} onSec={setAramaKategori} />
+        COK_KATEGORI ? (
+          <CategoryBar active={aramaKategori} onSec={setAramaKategori} />
+        ) : (
+          <div className="flex items-center justify-center gap-2 py-1 text-sm font-semibold text-slate-700">
+            <span>Öğretmen ara</span>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Aramayı kapat"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-900"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        )
       ) : (
         <div className="flex w-full justify-center">
-          {/* İlan sayfasında arama bağlamı yok; hap yalnız davet taşır
-              (kullanıcı, 16 Eyl 2026: her yüzeyde "Aramaya başlayın"). */}
           <CompactSearch
             active={active}
-            placeholder="Aramaya başlayın"
+            placeholder="Ders veya öğretmen ara"
             parcalar={[]}
             onOpen={() => setOpen(true)}
           />

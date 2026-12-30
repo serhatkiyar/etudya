@@ -412,8 +412,17 @@ export function AramaAdimlari({
             simge={<DersSimgesi />}
             baslik={t}
             onSec={() => {
-              if (kutuphaneMi) setKutuphaneQ(t);
-              else onDersChange("", t);
+              if (kutuphaneMi) {
+                setKutuphaneQ(t);
+              } else {
+                // Popüler ders katalogda birebir varsa `ders` olarak yaz:
+                // böylece /egitmenler'de Seviye filtresi sessizce gizlenmez.
+                const eslesen = (katalog ?? []).find(
+                  (d) =>
+                    d.name.toLocaleLowerCase("tr") === t.toLocaleLowerCase("tr")
+                );
+                onDersChange(eslesen ? eslesen.name : "", eslesen ? eslesen.name : t);
+              }
               ilerle({ neDolu: true });
             }}
           />

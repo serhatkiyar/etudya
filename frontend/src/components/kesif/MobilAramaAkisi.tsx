@@ -15,7 +15,10 @@ import {
   type EgitmenAramasi,
 } from "@/lib/aramaUrl";
 import { PATHS } from "@/lib/routes";
+import { DENEMELER_ACIK, KUTUPHANELER_ACIK } from "@/lib/ozellikBayraklari";
 import { type YerSecimi, ilceListesindenYer, yerinIlceleri } from "@/lib/yerArama";
+
+const COK_KATEGORI = KUTUPHANELER_ACIK || DENEMELER_ACIK;
 
 /* ────────────────────────────────────────────────────────────────────────────
    TELEFONDAKİ ADIMLI ARAMA AKIŞI — tek yer.
@@ -160,9 +163,15 @@ export function MobilAramaAkisi({
     <MobilAramaSheet
       open={acik}
       onClose={onKapat}
-      /* Tam ekran arama yüzeyinde şerit SEKME kipinde: çip, altındaki beyaz
-         kartlarla yarışan ikinci bir kart dili üretiyordu. */
-      ust={<CategoryBar active={kategori} sekmeKipi />}
+      ust={
+        COK_KATEGORI ? (
+          <CategoryBar active={kategori} sekmeKipi />
+        ) : (
+          <p className="py-1.5 text-center text-base font-semibold text-slate-900">
+            Öğretmen ara
+          </p>
+        )
+      }
     >
       <AramaAdimlari
         /* Kategori değişince adımlar BAŞTAN başlar: ilk adım kategoriye göre

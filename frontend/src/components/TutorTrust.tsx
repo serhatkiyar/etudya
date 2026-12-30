@@ -65,28 +65,62 @@ export function IdentityVerifiedBadge() {
  * açıklamayı verir. Yalnız `title` bırakılsaydı rozet dokunmatik ekranda ve
  * ekran okuyucuda sessiz kalırdı.
  */
-export function DocumentedBadge() {
+export function DocumentedBadge({
+  size = "md",
+  href,
+  showLabel = false,
+}: {
+  size?: "sm" | "md";
+  href?: string;
+  showLabel?: boolean;
+} = {}) {
   const aciklama = "Diploması e-Devlet üzerinden doğrulandı";
+  const boyut = size === "sm" ? "h-4 w-4" : "h-5 w-5";
+  const ikon = (
+    <svg viewBox="0 0 512 512" className={boyut} aria-hidden>
+      <circle cx="256" cy="256" r="256" fill="currentColor" />
+      <g
+        fill="none"
+        stroke="#fff"
+        strokeWidth={24.3}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <circle cx="256" cy="208.4" r="86.3" />
+        <path d="M306 278.8 316.4 390 256 353 195.6 390 206 278.8" />
+      </g>
+    </svg>
+  );
+
+  if (href) {
+    return (
+      <a
+        href={href}
+        title={aciklama}
+        aria-label={aciklama}
+        className="inline-flex shrink-0 items-center gap-1 rounded-full text-emerald-700 transition hover:text-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marka-focus"
+      >
+        {ikon}
+        {showLabel && (
+          <span className="text-xs font-semibold">e-Devlet onaylı</span>
+        )}
+      </a>
+    );
+  }
+
   return (
     <span
       title={aciklama}
       role="img"
       aria-label={aciklama}
-      className="inline-flex shrink-0 text-emerald-600"
+      className="inline-flex shrink-0 items-center gap-1 text-emerald-600"
     >
-      <svg viewBox="0 0 512 512" className="h-5 w-5" aria-hidden>
-        <circle cx="256" cy="256" r="256" fill="currentColor" />
-        <g
-          fill="none"
-          stroke="#fff"
-          strokeWidth={24.3}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <circle cx="256" cy="208.4" r="86.3" />
-          <path d="M306 278.8 316.4 390 256 353 195.6 390 206 278.8" />
-        </g>
-      </svg>
+      {ikon}
+      {showLabel && (
+        <span className="text-xs font-semibold text-emerald-700">
+          e-Devlet onaylı
+        </span>
+      )}
     </span>
   );
 }
@@ -226,15 +260,17 @@ export function ozetSatirlari(
     satirlar.push({ anahtar: "ucret", etiket: "Ücret", kisaEtiket: "Ücret", deger: ucret });
   }
 
-  // Cevaplama HER ZAMAN basılır (kullanıcı kararı, 23 Eyl 2026): mesaj verisi
-  // yoksa varsayılan "1 saat", varsa tam saate yukarı yuvarlanır.
-  const cevaplama = formatCevaplamaSuresi(tutor.avg_response_seconds);
-  satirlar.push({
-    anahtar: "yanit",
-    etiket: "Cevaplama",
-    kisaEtiket: "Cevaplama",
-    deger: cevaplama,
-  });
+  // NN/g Trustworthiness (Parça 3 kullanıcı kararı): yalnızca gerçek mesaj
+  // ölçümü varsa cevaplama süresi basılır; yeni öğretmende uydurma "1 saat" yok.
+  if (tutor.avg_response_seconds != null && tutor.avg_response_seconds > 0) {
+    const cevaplama = formatCevaplamaSuresi(tutor.avg_response_seconds);
+    satirlar.push({
+      anahtar: "yanit",
+      etiket: "Cevaplama",
+      kisaEtiket: "Cevaplama",
+      deger: cevaplama,
+    });
+  }
 
   // Hiç ders yapılmadıysa satır yok.
   const tamamlanan = tutor.completed_lessons ?? 0;

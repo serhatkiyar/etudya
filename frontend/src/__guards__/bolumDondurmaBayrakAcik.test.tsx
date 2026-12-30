@@ -31,6 +31,9 @@ vi.mock("@/lib/ozellikBayraklari", () => ({
   TALEPLER_ACIK: true,
   // 16 Eyl: mağaza. Aynı sözleşme.
   MAGAZA_ACIK: true,
+  IYZICO_ACIK: false,
+  PRO_ABONELIK_ACIK: false,
+  SHOPIER_MAGAZA_URL: "",
 }));
 
 import App from "@/App";

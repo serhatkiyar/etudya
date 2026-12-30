@@ -1,5 +1,5 @@
-import { FormEvent, useRef, useState } from "react";
-import { Field } from "@/components/ui/Field";
+import { FormEvent, useId, useRef, useState } from "react";
+import { OutlinedInput, RadioField } from "@/components/ui/FormFields";
 import {
   useAddEducation,
   useDeleteEducation,
@@ -10,12 +10,6 @@ import {
 import { getErrorMessage } from "@/lib/errors";
 import { toast } from "@/store/toastStore";
 import type { DocumentType, Education, EducationCreate } from "@/types";
-
-const inputCls =
-  "w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition duration-150 focus:border-marka-mid focus:ring-2 focus:ring-marka/20 ";
-
-const fieldLabelCls =
-  "mb-1.5 block text-xs font-medium text-slate-500 ";
 
 const saveBtn =
   "rounded-xl bg-marka px-5 py-2 text-sm font-semibold text-marka-fg shadow-sm transition hover:bg-marka-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-50";
@@ -64,6 +58,14 @@ const DOC_TYPE_OPTIONS: { value: DocumentType; label: string }[] = [
   { value: "OGRENCI_BELGESI", label: "Öğrenci Belgesi" },
 ];
 
+type EducationFieldKey = "school" | "endYear" | "tckn";
+
+const EDUCATION_FIELD_ORDER: readonly EducationFieldKey[] = [
+  "school",
+  "endYear",
+  "tckn",
+];
+
 function EducationForm({
   initial,
   pending,
@@ -78,6 +80,7 @@ function EducationForm({
   onSubmit: (payload: EducationCreate) => void;
   onCancel: () => void;
 }) {
+  const uid = useId();
   const [school, setSchool] = useState(initial?.school_name ?? "");
   const [degree, setDegree] = useState(initial?.degree ?? "");
   const [field, setField] = useState(initial?.field_of_study ?? "");
@@ -93,23 +96,112 @@ function EducationForm({
   const [barcode, setBarcode] = useState(initial?.verification_code ?? "");
   const [tckn, setTckn] = useState(initial?.verification_tckn ?? "");
 
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<EducationFieldKey, string>>
+  >({});
+  const [touched, setTouched] = useState<
+    Partial<Record<EducationFieldKey, boolean>>
+  >({});
+
+  const fieldIds: Record<EducationFieldKey, string> = {
+    school: `${uid}-okul`,
+    endYear: `${uid}-bitis-yili`,
+    tckn: `${uid}-tckn`,
+  };
+
+  const validateField = (
+    key: EducationFieldKey,
+    overrides?: {
+      school?: string;
+      startYear?: string;
+      endYear?: string;
+      tckn?: string;
+    }
+  ): string | undefined => {
+    const vSchool = overrides?.school ?? school;
+    const vStart = overrides?.startYear ?? startYear;
+    const vEnd = overrides?.endYear ?? endYear;
+    const vTckn = overrides?.tckn ?? tckn;
+
+    switch (key) {
+      case "school":
+        return vSchool.trim() ? undefined : "Okul veya üniversite adını girin.";
+      case "endYear": {
+        const start = vStart.trim() ? Number(vStart) : null;
+        const end = vEnd.trim() ? Number(vEnd) : null;
+        if (start !== null && end !== null && end < start) {
+          return `Bitiş yılı başlangıç yılından (${vStart.trim()}) önce olamaz.`;
+        }
+        return undefined;
+      }
+      case "tckn": {
+        const clean = vTckn.trim();
+        if (showVerification && clean && !/^\d{11}$/.test(clean)) {
+          return "T.C. Kimlik No 11 haneli rakam olmalıdır.";
+        }
+        return undefined;
+      }
+    }
+  };
+
+  const applyFieldError = (key: EducationFieldKey, err: string | undefined) => {
+    setFieldErrors((prev) => {
+      if (prev[key] === err) return prev;
+      const next = { ...prev };
+      if (err) next[key] = err;
+      else delete next[key];
+      return next;
+    });
+  };
+
+  const handleBlur = (key: EducationFieldKey) => {
+    setTouched((prev) => ({ ...prev, [key]: true }));
+    applyFieldError(key, validateField(key));
+  };
+
+  const updateErrorIfActive = (
+    key: EducationFieldKey,
+    overrides?: {
+      school?: string;
+      startYear?: string;
+      endYear?: string;
+      tckn?: string;
+    }
+  ) => {
+    if (!touched[key] && !fieldErrors[key]) return;
+    applyFieldError(key, validateField(key, overrides));
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!school.trim()) {
-      toast.error("Okul adı boş olamaz.");
+    const nextErrors: Partial<Record<EducationFieldKey, string>> = {};
+    const nextTouched: Partial<Record<EducationFieldKey, boolean>> = { ...touched };
+
+    for (const key of EDUCATION_FIELD_ORDER) {
+      nextTouched[key] = true;
+      const err = validateField(key);
+      if (err) nextErrors[key] = err;
+    }
+
+    setTouched(nextTouched);
+    setFieldErrors(nextErrors);
+
+    const firstInvalid = EDUCATION_FIELD_ORDER.find((key) =>
+      Boolean(nextErrors[key])
+    );
+    if (firstInvalid) {
+      const el = document.getElementById(fieldIds[firstInvalid]);
+      if (el) {
+        el.scrollIntoView?.({ behavior: "smooth", block: "center" });
+        el.focus();
+      }
       return;
     }
+
     const start = startYear.trim() ? Number(startYear) : null;
     const end = endYear.trim() ? Number(endYear) : null;
-    if (start !== null && end !== null && end < start) {
-      toast.error("Bitiş yılı başlangıçtan önce olamaz.");
-      return;
-    }
     const tcknClean = tckn.trim();
-    if (showVerification && tcknClean && !/^\d{11}$/.test(tcknClean)) {
-      toast.error("TCKN 11 haneli rakam olmalı.");
-      return;
-    }
+
     onSubmit({
       school_name: school.trim(),
       degree: degree.trim() || null,
@@ -128,141 +220,147 @@ function EducationForm({
 
   return (
     <form
+      noValidate
       onSubmit={handleSubmit}
       className="space-y-3 rounded-xl bg-slate-50 p-4 "
     >
-      <Field label="Okul" required labelClassName={fieldLabelCls}>
-        {(id) => (
-            <input
-                    id={id}
-              type="text"
-              required
-              maxLength={200}
-              value={school}
-              onChange={(e) => setSchool(e.target.value)}
-              className={inputCls}
-              placeholder="Örn. Boğaziçi Üniversitesi"
-              autoFocus
-            />
-        )}
-      </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Derece" labelClassName={fieldLabelCls}>
-          {(id) => (
-              <input
-                    id={id}
-                type="text"
-                maxLength={100}
-                value={degree}
-                onChange={(e) => setDegree(e.target.value)}
-                className={inputCls}
-                placeholder="Lisans, Yüksek Lisans…"
-              />
-          )}
-        </Field>
-        <Field label="Bölüm / Alan" labelClassName={fieldLabelCls}>
-          {(id) => (
-              <input
-                    id={id}
-                type="text"
-                maxLength={150}
-                value={field}
-                onChange={(e) => setField(e.target.value)}
-                className={inputCls}
-                placeholder="Matematik…"
-              />
-          )}
-        </Field>
+      <OutlinedInput
+        id={fieldIds.school}
+        label="Okul"
+        required
+        type="text"
+        maxLength={200}
+        value={school}
+        onChange={(e) => {
+          const val = e.target.value;
+          setSchool(val);
+          updateErrorIfActive("school", { school: val });
+        }}
+        onBlur={() => handleBlur("school")}
+        placeholder="Örn. Boğaziçi Üniversitesi"
+        error={fieldErrors.school}
+        autoFocus
+      />
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <OutlinedInput
+          id={`${uid}-derece`}
+          label="Derece"
+          type="text"
+          maxLength={100}
+          value={degree}
+          onChange={(e) => setDegree(e.target.value)}
+          placeholder="Örn. Lisans, Yüksek Lisans"
+        />
+        <OutlinedInput
+          id={`${uid}-bolum`}
+          label="Bölüm / Alan"
+          type="text"
+          maxLength={150}
+          value={field}
+          onChange={(e) => setField(e.target.value)}
+          placeholder="Örn. Matematik"
+        />
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Başlangıç Yılı" labelClassName={fieldLabelCls}>
-          {(id) => (
-              <input
-                    id={id}
-                type="number"
-                min={1950}
-                max={2100}
-                value={startYear}
-                onChange={(e) => setStartYear(e.target.value)}
-                className={inputCls}
-                placeholder="2018"
-              />
-          )}
-        </Field>
-        <Field label="Bitiş Yılı" labelClassName={fieldLabelCls}>
-          {(id) => (
-              <input
-                    id={id}
-                type="number"
-                min={1950}
-                max={2100}
-                value={endYear}
-                onChange={(e) => setEndYear(e.target.value)}
-                className={inputCls}
-                placeholder="2022"
-              />
-          )}
-        </Field>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <OutlinedInput
+          id={`${uid}-baslangic-yili`}
+          label="Başlangıç Yılı"
+          type="number"
+          min={1950}
+          max={2100}
+          value={startYear}
+          onChange={(e) => {
+            const val = e.target.value;
+            setStartYear(val);
+            updateErrorIfActive("endYear", { startYear: val });
+          }}
+          onBlur={() => {
+            if (endYear.trim()) handleBlur("endYear");
+          }}
+          placeholder="2018"
+        />
+        <OutlinedInput
+          id={fieldIds.endYear}
+          label="Bitiş Yılı"
+          type="number"
+          min={1950}
+          max={2100}
+          value={endYear}
+          onChange={(e) => {
+            const val = e.target.value;
+            setEndYear(val);
+            updateErrorIfActive("endYear", { endYear: val });
+          }}
+          onBlur={() => handleBlur("endYear")}
+          placeholder="2022"
+          helper="Devam ediyorsa boş bırak"
+          error={fieldErrors.endYear}
+        />
       </div>
 
       {showVerification && (
-        <div className="space-y-3 rounded-xl border border-marka-line bg-marka-soft/50 p-3 ">
-          <p className="text-xs font-semibold text-marka-metin-hover ">
-            Diploma doğrulama (e-Devlet)
-          </p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Belge türü" labelClassName={fieldLabelCls}>
-              {(id) => (
-                  <select
-                    id={id}
-                    value={docType}
-                    onChange={(e) => setDocType(e.target.value as DocumentType | "")}
-                    className={inputCls}
-                  >
-                    <option value="">Seç…</option>
-                    {DOC_TYPE_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-              )}
-            </Field>
-            <Field label="e-Devlet doğrulama kodu / barkod" labelClassName={fieldLabelCls}>
-              {(id) => (
-                  <input
-                    id={id}
-                    type="text"
-                    maxLength={60}
-                    value={barcode}
-                    onChange={(e) => setBarcode(e.target.value)}
-                    className={inputCls}
-                    placeholder="Örn. AB12-CD34-…"
-                  />
-              )}
-            </Field>
+        <div className="space-y-3 rounded-xl border border-marka-line bg-marka-soft/50 p-3.5 ">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold text-marka-metin-hover ">
+              Diploma doğrulama (e-Devlet)
+            </p>
+            <p className="text-xs leading-relaxed text-slate-600 ">
+              e-Devlet → &ldquo;Mezun Belgesi / Öğrenci Belgesi&rdquo; alıp{" "}
+              <strong>barkodlu</strong> PDF&apos;i yükle, doğrulama kodunu ve
+              TCKN&apos;ni gir. e-Devlet doğrulaması barkodun yanında TCKN ister;
+              bu bilgi <strong>yalnızca yöneticiye</strong> gösterilir, herkese
+              açık profilde görünmez. Belgedeki ad, hesabındaki adla aynı olmalı.
+            </p>
           </div>
-          <Field label="T.C. Kimlik No" labelClassName={fieldLabelCls}>
-            {(id) => (
-                <input
-                    id={id}
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={11}
-                  value={tckn}
-                  onChange={(e) => setTckn(e.target.value.replace(/\D/g, ""))}
-                  className={inputCls}
-                  placeholder="11 haneli"
-                  autoComplete="off"
+
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-medium text-slate-600 ">
+              Belge türü
+            </legend>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-x-5 sm:gap-y-2">
+              {DOC_TYPE_OPTIONS.map((o) => (
+                <RadioField
+                  key={o.value}
+                  name={`${uid}-doc-type`}
+                  value={o.value}
+                  checked={docType === o.value}
+                  onChange={() => setDocType(o.value)}
+                  label={o.label}
                 />
-            )}
-          </Field>
-          <p className="text-[11px] leading-relaxed text-slate-500 ">
-            e-Devlet → "Mezun Belgesi / Öğrenci Belgesi" alıp <strong>barkodlu</strong> PDF'i yükle,
-            doğrulama kodunu ve TCKN'ni gir. e-Devlet doğrulaması barkodun yanında TCKN ister;
-            bu bilgi <strong>yalnız yöneticiye</strong> gösterilir, herkese açık profilde görünmez.
-            Belgedeki ad, hesabındaki adla aynı olmalı.
-          </p>
+              ))}
+            </div>
+          </fieldset>
+
+          <OutlinedInput
+            id={`${uid}-barkod`}
+            label="e-Devlet doğrulama kodu / barkod"
+            type="text"
+            maxLength={60}
+            value={barcode}
+            onChange={(e) => setBarcode(e.target.value)}
+            placeholder="Örn. AB12-CD34-…"
+          />
+
+          <OutlinedInput
+            id={fieldIds.tckn}
+            label="T.C. Kimlik No"
+            type="text"
+            inputMode="numeric"
+            maxLength={11}
+            value={tckn}
+            onChange={(e) => {
+              const val = e.target.value.replace(/\D/g, "");
+              setTckn(val);
+              updateErrorIfActive("tckn", { tckn: val });
+            }}
+            onBlur={() => handleBlur("tckn")}
+            placeholder="11 haneli rakam"
+            helper="Yalnızca e-Devlet doğrulaması için yöneticiye gösterilir, profilde görünmez."
+            error={fieldErrors.tckn}
+            autoComplete="off"
+          />
         </div>
       )}
 

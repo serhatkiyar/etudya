@@ -23,8 +23,10 @@
  */
 
 /** Kütüphane/etüt merkezi kataloğu, profili ve self-servis kaydı.
- *  29 Ağu 2026: kullanıcı kararıyla AÇILDI (26 Eyl 2026'da teyit edildi). */
-export const KUTUPHANELER_ACIK = true;
+ *  Kullanıcı kararıyla rafa kaldırıldı (özel ders odağı): kapalıyken kategori
+ *  şeridi, footer ve favorilerden tamamen gizlenir, doğrudan URL "Yakında" açar.
+ *  Bayrağı `true` yapmak tek başına tüm kütüphane yüzeyini geri getirir. */
+export const KUTUPHANELER_ACIK = false;
 
 /**
  * Mağaza (D&R tarzı katalog, ürün detayı, sepet, kampanya sayfaları).
@@ -101,3 +103,11 @@ export const TALEPLER_ACIK = false;
  * store/uiPrefsStore.ts) — herkes varsayılana döner, kimse kilitlenmez.
  */
 export const KISISELLESTIRME_ACIK = false;
+
+/**
+ * Eğitmen Pro aboneliği (Polar.sh): çalışma alanı içi girişler (`Settings`
+ * abonelik sekmesi, `Profilim` Pro yükseltme/dış bağlantılar). Ürün detayları
+ * ve Türkçe/TRY konumlandırması netleşene kadar panel içi sızıntılar kapalı
+ * tutulur; `/pricing` ve `/billing/*` doğrudan URL ile test edilmeye devam eder.
+ */
+export const PRO_ABONELIK_ACIK = false;

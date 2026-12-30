@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useBooking, useBookingAction, useCancelBooking } from "@/hooks/useBookings";
+import { CancelModal } from "@/components/CancelModal";
+import { useBooking, useBookingAction } from "@/hooks/useBookings";
+import { useTeklifiGeriCek } from "@/hooks/useDersTeklifi";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { formatRange } from "@/lib/datetime";
+import { formatIstanbulRange } from "@/lib/datetime";
 import { formatTRY } from "@/lib/money";
 import { toast } from "@/store/toastStore";
-import { getErrorMessage } from "@/lib/errors";
+import { getErrorDetail, getErrorMessage } from "@/lib/errors";
 import { ROUTES } from "@/lib/routes";
+import { ADSIZ_UYE } from "@/lib/roles";
 import { ReservationStatusBadge } from "@/components/reservation/ReservationStatusBadge";
 import { DERS_ANAHTARI } from "@/lib/bookingStatus";
 import { BookingStatus, ROLE_IDS, type BookingCardMetadata } from "@/types";
@@ -18,51 +21,93 @@ interface BookingActionCardProps {
 export function BookingActionCard({ meta }: BookingActionCardProps) {
   const navigate = useNavigate();
   const { data: user } = useCurrentUser();
-  const { data: liveBooking } = useBooking(meta.booking_id);
+  const { data: liveBooking, isLoading: bookingLoading } = useBooking(meta.booking_id);
   const isTutor = user?.role_id === ROLE_IDS.TUTOR;
-  
+
   const currentStatus = liveBooking?.status ?? meta.status;
   const isPending = currentStatus === BookingStatus.PENDING;
-  
+  const offeredByTutor = !!liveBooking?.offered_by_tutor;
+
+  // Yanıt hakkı yalnız karşı taraftadır ve `liveBooking` yüklenmeden düğme yakılmaz
+  // (öğretmenin kendi teklifinde anlık "Onayla/Reddet" yanıp sönmesini önler).
+  const yanitVeren =
+    !bookingLoading &&
+    isPending &&
+    ((isTutor && !offeredByTutor) || (!isTutor && offeredByTutor));
+  const canWithdraw =
+    !bookingLoading &&
+    isTutor &&
+    isPending &&
+    offeredByTutor &&
+    !liveBooking?.payment;
+  const canStudentCancel =
+    !bookingLoading && !isTutor && isPending && !offeredByTutor;
+
   const accept = useBookingAction("accept");
   const reject = useBookingAction("reject");
-  const cancel = useCancelBooking();
+  const geriCek = useTeklifiGeriCek();
   const [acted, setActed] = useState(false);
+  const [redOnayi, setRedOnayi] = useState(false);
+  const [showCancel, setShowCancel] = useState(false);
 
   const durum = DERS_ANAHTARI[currentStatus] ?? "BEKLIYOR";
+  const startAt = liveBooking?.start_at ?? meta.start_at;
+  const endAt = liveBooking?.end_at ?? meta.end_at;
+  const price = liveBooking?.price ?? meta.price;
+  const mode = liveBooking?.mode ?? meta.mode;
+  const notes = liveBooking?.notes ?? meta.notes;
+  const counterpartName = isTutor
+    ? liveBooking?.client_name ?? meta.client_name ?? ADSIZ_UYE
+    : liveBooking?.tutor_name ?? "Öğretmen";
 
   const handleAccept = () => {
     setActed(true);
     accept.mutate(meta.booking_id, {
+      onSuccess: () => {
+        toast.success(
+          offeredByTutor
+            ? "Ders teklifini kabul ettin."
+            : "Ders isteğini kabul ettin."
+        );
+      },
       onError: (err) => {
         setActed(false);
         toast.error(getErrorMessage(err, "Onaylama işlemi başarısız."));
-      }
+      },
     });
   };
 
   const handleReject = () => {
     setActed(true);
     reject.mutate(meta.booking_id, {
+      onSuccess: () => {
+        setRedOnayi(false);
+        toast.success(
+          offeredByTutor
+            ? "Ders teklifini reddettin."
+            : "Ders isteğini reddettin."
+        );
+      },
       onError: (err) => {
         setActed(false);
         toast.error(getErrorMessage(err, "Reddetme işlemi başarısız."));
-      }
+      },
     });
   };
 
-  const handleCancel = () => {
+  const handleWithdraw = () => {
     setActed(true);
-    cancel.mutate({ id: meta.booking_id }, {
+    geriCek.mutate(meta.booking_id, {
+      onSuccess: () => toast.success("Teklifini geri çektin."),
       onError: (err) => {
         setActed(false);
-        toast.error(getErrorMessage(err, "İptal işlemi başarısız."));
-      }
+        toast.error(getErrorDetail(err, "Teklif geri çekilemedi."));
+      },
     });
   };
 
   return (
-    <div className="mx-auto w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-lg ring-1 ring-slate-100 ">
+    <div className="mx-auto w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-lg ring-1 ring-slate-100">
       {/* Üst bant: gradient */}
       <div className="h-1.5 bg-gradient-to-r from-marka via-dikkat to-marka-hover" />
 
@@ -70,17 +115,15 @@ export function BookingActionCard({ meta }: BookingActionCardProps) {
         {/* Başlık + Durum */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-marka-line text-base ">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-marka-line text-base">
               📚
             </span>
             <div>
-              <p className="text-sm font-semibold text-slate-900 ">
-                Ders Talebi
+              <p className="text-sm font-semibold text-slate-900">
+                {offeredByTutor ? "Ders Teklifi" : "Ders Talebi"}
               </p>
               {meta.client_name && (
-                <p className="text-xs text-slate-500 ">
-                  {meta.client_name}
-                </p>
+                <p className="text-xs text-slate-500">{meta.client_name}</p>
               )}
             </div>
           </div>
@@ -88,8 +131,8 @@ export function BookingActionCard({ meta }: BookingActionCardProps) {
         </div>
 
         {/* Detaylar */}
-        <div className="mt-3 space-y-2 rounded-xl bg-slate-50 p-3 ">
-          <div className="flex items-center gap-2 text-sm text-slate-600 ">
+        <div className="mt-3 space-y-2 rounded-xl bg-slate-50 p-3">
+          <div className="flex items-center gap-2 text-sm text-slate-600">
             <svg
               viewBox="0 0 20 20"
               fill="currentColor"
@@ -98,15 +141,15 @@ export function BookingActionCard({ meta }: BookingActionCardProps) {
             >
               <path
                 fillRule="evenodd"
-                d="M5.75 2a.75.75 0 0 1 .75.75V4h7V2.75a.75.75 0 0 1 1.5 0V4h.25A2.75 2.75 0 0 1 18 6.75v8.5A2.75 2.75 0 0 1 15.25 18H4.75A2.75 2.75 0 0 1 2 15.25v-8.5A2.75 2.75 0 0 1 4.75 4H5V2.75A.75.75 0 0 1 5.75 2Z"
+                d="M5.75 2a.75.75 0 0 1 .75.75V4h7V2.75a.75.75 0 0 1 1.5 0V4h.25A2.75 2.75 0 0 1 18 6.75v8.5A2.75 2.75 0 0 1 15.25 18H4.75A2.75 2.75 0 0 1 2 15.25v-8.5A2.75 2.75 0 0 1 4.75 4H5V2.75A2.75 2.75 0 0 1 5.75 2Z"
                 clipRule="evenodd"
               />
             </svg>
-            <span>{formatRange(meta.start_at, meta.end_at)}</span>
+            <span>{formatIstanbulRange(startAt, endAt)} (TSİ)</span>
           </div>
 
-          {meta.price && (
-            <div className="flex items-center gap-2 text-sm text-slate-600 ">
+          {price && (
+            <div className="flex items-center gap-2 text-sm text-slate-600">
               <svg
                 viewBox="0 0 20 20"
                 fill="currentColor"
@@ -119,14 +162,14 @@ export function BookingActionCard({ meta }: BookingActionCardProps) {
                   clipRule="evenodd"
                 />
               </svg>
-              <span className="font-semibold text-slate-900 ">
-                {formatTRY(meta.price)}
+              <span className="font-semibold text-slate-900">
+                {formatTRY(price)}
               </span>
             </div>
           )}
 
-          {meta.mode && (
-            <div className="flex items-center gap-2 text-sm text-slate-600 ">
+          {mode && (
+            <div className="flex items-center gap-2 text-sm text-slate-600">
               <svg
                 viewBox="0 0 20 20"
                 fill="currentColor"
@@ -136,13 +179,13 @@ export function BookingActionCard({ meta }: BookingActionCardProps) {
                 <path d="M13 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM18 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM14 15a4 4 0 0 0-8 0v3h8v-3ZM6 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z" />
               </svg>
               <span>
-                {meta.mode === "ONLINE" ? "Online Ders" : "Yüz Yüze Ders"}
+                {mode === "ONLINE" ? "Online Ders" : "Yüz Yüze Ders"}
               </span>
             </div>
           )}
 
-          {meta.notes && (
-            <div className="flex items-start gap-2 text-sm text-slate-500 ">
+          {notes && (
+            <div className="flex items-start gap-2 text-sm text-slate-500">
               <svg
                 viewBox="0 0 20 20"
                 fill="currentColor"
@@ -155,41 +198,82 @@ export function BookingActionCard({ meta }: BookingActionCardProps) {
                   clipRule="evenodd"
                 />
               </svg>
-              <span className="line-clamp-2 italic">&ldquo;{meta.notes}&rdquo;</span>
+              <span className="line-clamp-2 italic">&ldquo;{notes}&rdquo;</span>
             </div>
           )}
         </div>
 
-        {/* Sadece Öğretmen ve Bekliyor durumunda Aksiyonlar */}
-        {isTutor && isPending && !acted && (
+        {/* Karşı tarafın yanıtı: Onayla / iki adımlı Reddet */}
+        {yanitVeren && !acted && (
+          redOnayi ? (
+            <div className="mt-4 space-y-2">
+              <p className="text-xs text-slate-600">
+                {offeredByTutor
+                  ? "Teklifi reddetmek geri alınamaz."
+                  : "Ders isteğini reddetmek geri alınamaz."}
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRedOnayi(false)}
+                  disabled={reject.isPending}
+                  className="min-h-[40px] flex-1 rounded-xl bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 transition hover:bg-slate-50"
+                >
+                  Vazgeç
+                </button>
+                <button
+                  type="button"
+                  onClick={handleReject}
+                  disabled={reject.isPending}
+                  className="min-h-[40px] flex-1 rounded-xl bg-rose-600 px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700 disabled:pointer-events-none disabled:opacity-50"
+                >
+                  {reject.isPending ? "Reddediliyor…" : "Evet, reddet"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setRedOnayi(true)}
+                disabled={reject.isPending || accept.isPending}
+                className="min-h-[40px] flex-1 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 transition hover:bg-slate-50 hover:text-slate-900 active:scale-95 disabled:pointer-events-none disabled:opacity-50"
+              >
+                Reddet
+              </button>
+              <button
+                type="button"
+                onClick={handleAccept}
+                disabled={accept.isPending || reject.isPending}
+                className="min-h-[40px] flex-1 rounded-xl bg-marka px-4 py-2 text-sm font-semibold text-marka-fg shadow-sm transition hover:bg-marka-hover active:scale-95 disabled:pointer-events-none disabled:opacity-50"
+              >
+                {offeredByTutor ? "Teklifi kabul et" : "Onayla"}
+              </button>
+            </div>
+          )
+        )}
+
+        {/* Öğretmenin kendi teklifi: Geri çek */}
+        {canWithdraw && !acted && (
           <div className="mt-4 flex gap-2">
             <button
               type="button"
-              onClick={handleReject}
-              disabled={reject.isPending || accept.isPending}
-              className="flex-1 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 transition hover:bg-slate-50 hover:text-slate-900 active:scale-95 disabled:pointer-events-none disabled:opacity-50 "
+              onClick={handleWithdraw}
+              disabled={geriCek.isPending}
+              className="min-h-[40px] flex-1 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 transition hover:bg-slate-50 active:scale-95 disabled:pointer-events-none disabled:opacity-50"
             >
-              Reddet
-            </button>
-            <button
-              type="button"
-              onClick={handleAccept}
-              disabled={accept.isPending || reject.isPending}
-              className="flex-1 rounded-xl bg-marka px-4 py-2.5 text-sm font-semibold text-marka-fg shadow-sm transition hover:bg-marka-hover active:scale-95 disabled:pointer-events-none disabled:opacity-50"
-            >
-              Onayla
+              {geriCek.isPending ? "Geri çekiliyor…" : "Teklifi geri çek"}
             </button>
           </div>
         )}
 
-        {/* Öğrenci ve Bekliyor durumunda İptal Butonu */}
-        {!isTutor && isPending && !acted && (
+        {/* Öğrencinin kendi talebi: CancelModal üzerinden güvenli iptal */}
+        {canStudentCancel && !acted && (
           <div className="mt-4 flex gap-2">
             <button
               type="button"
-              onClick={handleCancel}
-              disabled={cancel.isPending}
-              className="flex-1 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-red-600 shadow-sm ring-1 ring-inset ring-red-200 transition hover:bg-red-50 active:scale-95 disabled:pointer-events-none disabled:opacity-50 "
+              onClick={() => setShowCancel(true)}
+              className="min-h-[40px] flex-1 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-red-600 shadow-sm ring-1 ring-inset ring-red-200 transition hover:bg-red-50 active:scale-95"
             >
               Talebi İptal Et
             </button>
@@ -198,15 +282,19 @@ export function BookingActionCard({ meta }: BookingActionCardProps) {
 
         {/* Eylem yapıldı, bekliyor */}
         {isPending && acted && (
-          <div className="mt-4 flex justify-center rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500 ">
-            {accept.isPending || reject.isPending || cancel.isPending
+          <div className="mt-4 flex justify-center rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">
+            {accept.isPending || reject.isPending || geriCek.isPending
               ? "İşleniyor…"
               : accept.isSuccess
-                ? "Ders talebi onaylandı ✓"
+                ? offeredByTutor
+                  ? "Ders teklifi kabul edildi ✓"
+                  : "Ders talebi onaylandı ✓"
                 : reject.isSuccess
-                  ? "Ders talebi reddedildi"
-                  : cancel.isSuccess
-                    ? "Ders talebi iptal edildi"
+                  ? offeredByTutor
+                    ? "Ders teklifi reddedildi"
+                    : "Ders talebi reddedildi"
+                  : geriCek.isSuccess
+                    ? "Teklif geri çekildi"
                     : "İşlem tamamlandı"}
           </div>
         )}
@@ -215,7 +303,7 @@ export function BookingActionCard({ meta }: BookingActionCardProps) {
         <button
           type="button"
           onClick={() => navigate(ROUTES.lesson(meta.booking_id))}
-          className="mt-2 flex w-full items-center justify-center gap-1 rounded-xl py-2 text-xs font-medium text-marka-soft-fg transition hover:bg-marka-soft "
+          className="mt-2 flex min-h-[36px] w-full items-center justify-center gap-1 rounded-xl py-2 text-xs font-medium text-marka-soft-fg transition hover:bg-marka-soft"
         >
           Detayları gör
           <svg
@@ -232,6 +320,16 @@ export function BookingActionCard({ meta }: BookingActionCardProps) {
           </svg>
         </button>
       </div>
+
+      {showCancel && (
+        <CancelModal
+          bookingId={meta.booking_id}
+          counterpartName={counterpartName}
+          booking={liveBooking}
+          rol="CLIENT"
+          onClose={() => setShowCancel(false)}
+        />
+      )}
     </div>
   );
 }

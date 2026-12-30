@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import type { TutorSearchOut } from "@/types";
 import { BookmarkButton } from "@/components/BookmarkButton";
 import { StarRating } from "@/components/StarRating";
+import { DocumentedBadge, hasVerifiedEducation } from "@/components/TutorTrust";
 import { parseMoney, formatRateSymbol } from "@/lib/money";
 import { ilanYolu } from "@/lib/routes";
 
@@ -63,6 +64,8 @@ export function TutorCard({
     tutor.distance_km != null ? `~${tutor.distance_km} km` : "";
 
   const mainSubject = tutor.subjects?.[0] || "Özel Ders";
+  const primarySubject = tutor.subjects?.[0] ?? null;
+  const isDocumented = hasVerifiedEducation(tutor.educations);
   // Ad SUNUCUDAN kesilmiş geliyor (ÜK-9). Burada `split(" ")[0]` yapılıyordu ve
   // o kozmetikti: soyad ağ yanıtında, `alt` metninde ve avatar URL'inde
   // duruyordu — aşağıdaki iki satır tam olarak bu yüzden değişti.
@@ -122,9 +125,12 @@ export function TutorCard({
         <div className="absolute bottom-4 left-4 right-4 flex flex-col">
           {/* base boyut: uzun ön adlar (Abdurrezzak vb.) xl'de kartı kaplıyordu;
               kütüphane kartıyla da aynı boyut. */}
-          <p className="line-clamp-1 text-base font-bold leading-snug text-white drop-shadow-md">
-            {gorunenAd}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <p className="line-clamp-1 text-base font-bold leading-snug text-white drop-shadow-md">
+              {gorunenAd}
+            </p>
+            {isDocumented && <DocumentedBadge size="sm" />}
+          </div>
           <div className="mt-0.5 flex items-center text-xs font-semibold text-white/90 drop-shadow-md">
             <span className="truncate">{konumSatiri}</span>
           </div>
@@ -133,23 +139,30 @@ export function TutorCard({
 
       {/* ── Bottom Part ── */}
       <div className="flex flex-1 flex-col pt-3 pb-1 px-1">
-        {/* Badges: Rating & Status */}
-        <ul className="flex items-center gap-2 text-xs font-medium text-slate-700 ">
+        {/* Badges: Rating & Primary Subject (NN/g: 1 dominant scan cue, no badge overload) */}
+        <ul className="flex items-center justify-between gap-2 text-xs font-medium text-slate-700">
           <li className="flex shrink-0 items-center gap-1">
-            {/* Puansız öğretmende yıldız yalnız süs; "0 / 5" okunmasın — anlamı
-                yanındaki "Yeni" metni taşıyor. */}
-            <span className="flex" aria-hidden={hasRatings ? undefined : true}>
-              <StarRating value={tutor.rating_average ?? 0} single={true} />
-            </span>
-            <span className="font-semibold text-slate-900 text-xs">
-              {hasRatings ? (tutor.rating_average ?? 0).toFixed(1) : "Yeni"}
-            </span>
-            {hasRatings && (
-              <span className="text-slate-500 ">
-                ({tutor.rating_count} yorum)
-              </span>
+            {hasRatings ? (
+              <>
+                <span className="flex">
+                  <StarRating value={tutor.rating_average ?? 0} single={true} />
+                </span>
+                <span className="text-xs font-semibold text-slate-900">
+                  {(tutor.rating_average ?? 0).toFixed(1)}
+                </span>
+                <span className="text-slate-500">
+                  ({tutor.rating_count} yorum)
+                </span>
+              </>
+            ) : (
+              <span className="text-xs font-semibold text-slate-700">Yeni</span>
             )}
           </li>
+          {primarySubject && (
+            <li className="min-w-0 truncate rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+              {primarySubject}
+            </li>
+          )}
         </ul>
         
         {/* İlan başlığı 14px'ten 13px'e indi (kullanıcı kararı, 11 Eyl 2026):
@@ -182,12 +195,12 @@ export function TutorCard({
               boşluğu araya girip "600 TL   /saat" gibi kopuk bir boşluk
               bırakıyordu (kullanıcı: "düzgün kontrol et"), ikisi birbirine
               bitişik tek birim olarak akmalı. */}
-          <span className="flex items-baseline pl-4">
+          <span className="flex items-baseline whitespace-nowrap pl-4">
             {/* Kart ₺rakam biçimini kullanır (kullanıcı kararı, 21 Eyl 2026);
                 aynı biçim öğretmen profili kartında da geçerli —
                 `formatRate` yalnız yönetim listesinde "TL" sonekiyle kalır. */}
-            <span className="text-sm font-bold">
-              {rate !== null ? formatRateSymbol(rate) : "Ücret belirtilmemiş"}
+            <span className={rate !== null ? "text-sm font-bold" : "text-xs font-medium text-slate-500"}>
+              {rate !== null ? formatRateSymbol(rate) : "Ücret görüşülür"}
             </span>
             {rate !== null && (
               <span className="text-[11px] font-normal">/saat</span>

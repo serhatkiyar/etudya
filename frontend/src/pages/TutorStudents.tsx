@@ -204,9 +204,9 @@ function OnerilenEylem({ o }: { o: TutorStudent }) {
   );
 }
 
-/** Satır sonundaki 40px'lik ikon düğmeleri (Preply ölçüsü). */
+/** Satır sonundaki 44px'lik dokunma hedefli ikon düğmeleri. */
 function SatirEylemleri({ o }: { o: TutorStudent }) {
-  const k = "relative z-10 inline-flex h-10 w-10 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900";
+  const k = "relative z-10 inline-flex h-11 w-11 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900";
   return (
     <div className="flex items-center justify-end gap-1">
       <Link to={ROUTES.messageWith(o.client_id, ad(o))} aria-label={`${ad(o)} ile mesajlaş`} className={k}>
@@ -310,7 +310,14 @@ function BosListe() {
       <p className={`mt-2 max-w-md ${ACIKLAMA}`}>
         İlk dersin rezerve edildiğinde öğrencilerin burada listelenir.
       </p>
-      {t &&
+      {profil.isLoading ? (
+        <div className="mt-6 h-11 w-40 animate-pulse rounded-lg bg-slate-100" />
+      ) : profil.isError ? (
+        <Link to={ROUTES.tutorListing} className={`mt-6 ${DUGME_BIRINCIL}`}>
+          Profilime git
+        </Link>
+      ) : (
+        t &&
         (yayinda ? (
           <PlainButton type="button" onClick={() => setPaylasAcik(true)} className={`mt-6 ${DUGME_BIRINCIL}`}>
             Profilini paylaş
@@ -319,7 +326,8 @@ function BosListe() {
           <Link to={ROUTES.tutorListing} className={`mt-6 ${DUGME_BIRINCIL}`}>
             Profilini tamamla
           </Link>
-        ))}
+        ))
+      )}
       {paylasAcik && t && (
         <ShareModal
           url={`${window.location.origin}${ilanYolu(t)}`}

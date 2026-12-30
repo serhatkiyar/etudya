@@ -1,21 +1,33 @@
 import { KART_IZGARASI } from "@/components/kartIzgarasi";
 import { type CSSProperties, useMemo, useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { limitForPage, nextPageSearch } from "@/lib/pagination";
 import { DashboardShell } from "@/components/DashboardShell";
+import { Seo } from "@/components/Seo";
 import { AramaMobilBaslik, type FiltreCipi } from "@/components/AramaMobilBaslik";
 import { FiltreAcilir } from "@/components/FiltreAcilir";
 import { FiyatAraligi } from "@/components/FiyatAraligi";
 import { MesafeSecici } from "@/components/MesafeSecici";
 import { SeviyeSecici } from "@/components/SeviyeSecici";
+import {
+  BosAramaKurtarma,
+  SiralaSecici,
+  cinsiyetEtiketi,
+  fiyatEtiketi,
+  seviyeEtiketi,
+  siralaEtiketi,
+  sonrakiSirala,
+} from "@/components/EgitmenAramaParcalari";
 import { useMobil } from "@/hooks/useMedyaSorgusu";
+import { useGeriDonus } from "@/hooks/useGeriDonus";
 import { useSeviyeSecenekleri } from "@/hooks/useSubjects";
 import { UYE_NAV, TUTOR_NAV } from "@/lib/nav";
 import { TutorCard } from "@/components/TutorCard";
 import { FeaturedTutorBlock } from "@/components/FeaturedTutorBlock";
 import { useTutorSearch } from "@/hooks/useTutorSearch";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useDebounce } from "@/hooks/useDebounce";
 import { getErrorMessage } from "@/lib/errors";
+import { ROUTES } from "@/lib/routes";
 import { useSurfaceStore } from "@/store/surfaceStore";
 import { ROLE_IDS, TeachingMode } from "@/types";
 import type { FeaturedTutorParams, TutorSearchParams } from "@/api/tutors";
@@ -37,23 +49,11 @@ import {
   type EgitmenAramasi,
 } from "@/lib/aramaUrl";
 import { type DersSekli } from "@/components/AramaSecicileri";
+import { DENEMELER_ACIK, KUTUPHANELER_ACIK } from "@/lib/ozellikBayraklari";
 
-/**
- * Sayısal alanın kutu metni ↔ şema değeri çevirisi.
- *
- * Boş kutu = filtre YOK (`undefined`), "0" ise geçerli bir alt sınır. İkisini
- * ayırmayan bir çeviri "0 TL üstü" filtresini sessizce siler.
- */
-const sayiMetni = (n: number | undefined) => (n === undefined ? "" : String(n));
-const metinSayisi = (t: string): number | undefined => {
-  const kirpik = t.trim();
-  if (!kirpik) return undefined;
-  const n = Number(kirpik);
-  return Number.isFinite(n) && n >= 0 ? n : undefined;
-};
-/** Adresten gelen değer kutudakinden farklıysa kutuyu güncelle. */
-const esitle = (kutu: string, deger: number | undefined) =>
-  metinSayisi(kutu) === deger ? kutu : sayiMetni(deger);
+const COK_KATEGORI = KUTUPHANELER_ACIK || DENEMELER_ACIK;
+
+const PER_PAGE = 20;
 
 /* ─── options ─────────────────────────────────────────── */
 
@@ -97,7 +97,7 @@ export default function Marketplace() {
    * sıfırlansın mı, push mu replace mi) ve `?gender=abc` gibi çöp değerin
    * API'ye ulaşmaması da elle yazılmıştı — ikisi de artık şemada.
    */
-  const { degerler, ayarla } = useAramaDurumu(EGITMEN_ARAMA);
+  const { degerler, ayarla, params: searchParams } = useAramaDurumu(EGITMEN_ARAMA);
   const {
     konum,
     ders: subjects,
@@ -105,21 +105,18 @@ export default function Marketplace() {
     sinav: exam,
     cinsiyet: gender,
     yakinimda,
+    sayfa: page,
   } = degerler;
   const district = konum.ilce;
   const yer = konum.yer;
+  const q = degerler.q;
+  const limit = limitForPage(page, PER_PAGE);
 
   const setExam = (v: string) => ayarla({ sinav: v });
 
-  // Serbest metin YEREL: her tuş vuruşunda adres yazmak geçmişi kirletir.
-  const [q, setQ] = useState(degerler.q);
-  useEffect(() => {
-    setQ((onceki: string) => (degerler.q !== onceki ? degerler.q : onceki));
-  }, [degerler.q]);
-
   const [showFilters, setShowFilters] = useState(false);
   /* Şeritteki açılır çipler: tek seferde tek pencere. */
-  const [acikFiltre, setAcikFiltre] = useState<"fiyat" | "uzaklik" | "seviye" | null>(null);
+  const [acikFiltre, setAcikFiltre] = useState<"fiyat" | "uzaklik" | "seviye" | "sirala" | null>(null);
   const kapatAcilir = useCallback(() => setAcikFiltre(null), []);
   // Filtre ÇUBUĞUNDAKİ "Seviye" çipiyle filtre penceresi ORTAK hook kullanır.
   const seviyeMerdivenleri = useSeviyeSecenekleri(subjects);
@@ -127,6 +124,7 @@ export default function Marketplace() {
   const [mobilAramaAcik, setMobilAramaAcik] = useState(false);
   const mobil = useMobil();
   const navigate = useNavigate();
+  const geriDon = useGeriDonus(ROUTES.home);
 
   const setSurface = useSurfaceStore((s) => s.setSurface);
 
@@ -135,35 +133,6 @@ export default function Marketplace() {
     setSurface("discover");
   }, [setSurface]);
 
-  /*
-   * Dış navigasyon (geri/ileri, paylaşılan link) için AYRI bir efekt YOK:
-   * değerler doğrudan adresten türüyor. Eskiden burada bir "URL → state"
-   * efekti vardı ve karşısındaki "state → URL" efektiyle sonsuz döngüyü
-   * engellemek için elle JSON karşılaştırması yapıyordu. İki yönlü kopya
-   * ortadan kalkınca o guard da gereksizleşti.
-   *
-   * Elle yazılmış `?gender=abc` API'ye ULAŞMAZ: enum doğrulaması artık
-   * şemanın alanında (`cinsiyetAlani`), ekranda değil.
-   */
-  /*
-   * Sayısal aralıklar: değer ADRESTE, kutunun anlık metni YEREL.
-   *
-   * Serbest metinle aynı gerekçe — her tuş vuruşunda adres yazmak geçmişi
-   * kirletir ve "18" yazarken bir an "1" filtresi uygulanır. Yerel metin
-   * debounce'lanıp adrese `replace` ile iner; dışarıdan gelen adres
-   * değişimi (geri tuşu, paylaşılan link) kutuya geri yansır.
-   */
-  const [minAge, setMinAge] = useState(sayiMetni(degerler.minYas));
-  const [maxAge, setMaxAge] = useState(sayiMetni(degerler.maxYas));
-  const [limit, setLimit] = useState(20);
-
-  /*
-   * KOORDİNAT ADRESE YAZILMAZ — yalnız `yakinimda=1&yaricap=…` niyeti.
-   * Paylaşılan bir arama bağlantısı kullanıcının bulunduğu yeri taşımamalı.
-   * Bağlantıyı açan kişi için konum tarayıcıdan YENİDEN istenir.
-   */
-  // Konum artık `store/konumStore`da: YAZAN yer filtre penceresi (ortak
-  // bileşen), OKUYAN yer bu sayfa. Yerel state ile paylaşılamazdı.
   const konumum = useKonumStore((s) => s.konum);
   /* Adresteki "yakınımda" niyeti koordinat ister; izin yoksa bayrak düşer. */
   useYakinimdaKonum(yakinimda, () =>
@@ -172,76 +141,33 @@ export default function Marketplace() {
 
   const modeSegment: AramaSekli | typeof MODE_ALL = modes[0] ?? MODE_ALL;
 
-
-  const debouncedQ = useDebounce(q);
-
-  // Debounce'lu metin adrese `replace` ile yazılır.
-  useEffect(() => {
-    if (debouncedQ.trim() !== degerler.q) ayarla({ q: debouncedQ }, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedQ]);
-
-  const debouncedMinAge = useDebounce(minAge);
-  const debouncedMaxAge = useDebounce(maxAge);
-
-  // Kutu → adres (debounce'lu, `replace`: her rakam geçmişe girmesin).
-  useEffect(() => {
-    const yama = {
-      minYas: metinSayisi(debouncedMinAge),
-      maxYas: metinSayisi(debouncedMaxAge),
-    };
-    const ayni =
-      yama.minYas === degerler.minYas && yama.maxYas === degerler.maxYas;
-    if (!ayni) ayarla(yama, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedMinAge, debouncedMaxAge]);
-
-  // Adres → kutu (geri tuşu, paylaşılan bağlantı).
-  useEffect(() => {
-    setMinAge((o) => esitle(o, degerler.minYas));
-    setMaxAge((o) => esitle(o, degerler.maxYas));
-  }, [degerler.minYas, degerler.maxYas]);
-
-  /*
-   * Şema değeri → API isteği. Bu çeviri eskiden bu dosyada iki kez
-   * (arama + histogram), `PublicMarketplace`te bir kez daha yazılıydı ve
-   * ayrışmıştı. Artık `aramaUrl`de tek yerde yaşıyor.
-   *
-   * `debouncedQ` istisna: kutunun anlık metni adrese inmeden ÖNCE aramayı
-   * tetiklemeli, yoksa yazarken sonuçlar bir tur geriden gelir.
-   */
   const params = useMemo<TutorSearchParams>(
-    () =>
-      egitmenIstegi(
-        { ...degerler, q: debouncedQ },
-        { limit, offset: 0, konumum }
-      ),
-    [degerler, debouncedQ, limit, konumum]
+    () => egitmenIstegi(degerler, { limit, offset: 0, konumum }),
+    [degerler, limit, konumum]
   );
 
   const { data, isLoading, isFetching, isError, error, refetch } = useTutorSearch(params);
 
-  // ── Öne çıkarma bloğu ──
-  // Arama ile AYNI sert filtreler; `sort`/`exam` GEÇMEZ (blokta sıralama
-  // satın alınmaz). Bu sayfa "daha fazla göster" ile kümülatif büyür, yani
-  // tek bir sayfadır: blok en üstte kalır ve dedupe her zaman uygulanır.
-  // (Gerçek sayfalaması olan anonim sayfada blok yalnız 1. sayfada çizilir.)
   const featuredParams = useMemo<FeaturedTutorParams>(() => {
     const { sort: _sort, exam: _exam, limit: _limit, offset: _offset, ...rest } =
       params;
     return rest;
   }, [params]);
 
+  const featuredOnFirstPage = page === 1;
   const [featuredIds, setFeaturedIds] = useState<number[]>([]);
-  const organicTutors = (data ?? []).filter((t) => !featuredIds.includes(t.id));
+  const organicTutors = (data ?? []).filter(
+    (t) => !(featuredOnFirstPage && featuredIds.includes(t.id))
+  );
 
   const fiyatFiltreliMi =
     degerler.minFiyat !== undefined || degerler.maxFiyat !== undefined;
+  const yasFiltreliMi =
+    degerler.minYas !== undefined || degerler.maxYas !== undefined;
   const hasModalFilters =
     fiyatFiltreliMi ||
     !!gender ||
-    !!minAge ||
-    !!maxAge ||
+    yasFiltreliMi ||
     yakinimda ||
     degerler.seviye !== undefined;
   /* Filtre PENCERESİNDEKİ etkin grup sayısı (başlıktaki rozet); fiyat ve yaş
@@ -249,20 +175,24 @@ export default function Marketplace() {
   const mobilFiltreSayisi =
     (fiyatFiltreliMi ? 1 : 0) +
     (gender ? 1 : 0) +
-    (minAge || maxAge ? 1 : 0) +
+    (yasFiltreliMi ? 1 : 0) +
     (yakinimda ? 1 : 0) +
     (degerler.seviye !== undefined ? 1 : 0);
 
-  // "Filtre var mı" artık şemadan gelir: yeni bir alan eklendiğinde bu satırı
-  // güncellemeyi unutmak, temizle düğmesini sessizce yanlış gösterirdi.
-  const hasFilters = filtreliMi(EGITMEN_ARAMA, degerler) || !!q;
+  const hasFilters = filtreliMi(EGITMEN_ARAMA, degerler);
+
+  const seoTitle = subjects.length
+    ? `${subjects.join(", ")} Öğretmenleri`
+    : q.trim()
+      ? `"${q.trim()}" için öğretmenler`
+      : "Öğretmen Bul";
+  const seoDesc = subjects.length
+    ? `Türkiye'de ${subjects.join(", ")} dersi veren onaylı özel ders öğretmenlerini keşfet.`
+    : "Türkiye'nin her yerindeki onaylı özel ders öğretmenlerini puan, fiyat ve branşa göre ara.";
 
   const clearAll = () => {
-    setQ("");
-    setMinAge(""); setMaxAge("");
     useKonumStore.getState().unut();
     ayarla(bosDeger(EGITMEN_ARAMA));
-    setLimit(20);
   };
 
   // Geniş aramada arama butonuna basınca (q/district zaten canlı state'i
@@ -341,17 +271,28 @@ export default function Marketplace() {
   const navCenter = (
     <div key={searchOpen ? "cats" : "compact"} className="w-full animate-in fade-in duration-300">
       {searchOpen ? (
-        <CategoryBar active={aramaKategori} onSec={setAramaKategori} />
+        COK_KATEGORI ? (
+          <CategoryBar active={aramaKategori} onSec={setAramaKategori} />
+        ) : (
+          <div className="flex items-center justify-center gap-2 py-1 text-sm font-semibold text-slate-700">
+            <span>Öğretmen ara</span>
+            <button
+              type="button"
+              onClick={() => setSearchOpen(false)}
+              aria-label="Aramayı kapat"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-900"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        )
       ) : (
         <div className="flex w-full justify-center">
           <CompactSearch
             active="egitmenler"
-            placeholder="Aramaya başlayın"
-            /* Seçili ders de görünür (kullanıcı, 16 Eyl 2026: "Matematik
-               seçiyorum, çubukta yazmıyor"): `q` yalnız serbest metindi,
-               katalogdan seçilen `ders` hapa hiç gitmiyordu. */
-            /* Telefon başlığıyla aynı kaynaktan; masaüstünde "|" ile
-               ayrılmış parçalar: "Çukurova | Matematik | Yüz yüze". */
+            placeholder="Ders veya öğretmen ara"
             parcalar={mobilHap.parcalar}
             onOpen={() => setSearchOpen(true)}
           />
@@ -434,19 +375,30 @@ export default function Marketplace() {
         )}
       </button>
 
-      {/* SIRALAMA YOK (kullanıcı kararı, 16 Eyl 2026): şerit "Filtreler |
-          uygulanan filtreler" — TEK ayraç, yalnız burada. 20 Eyl 2026:
-          ikinci bir ayraç ve onun yanındaki eski "Fiyat" popover düğmesi
-          (histogramlı) kaldırıldı — 16 Eyl'deki "açılır çip" kararıyla zaten
-          yerini aşağıdaki "Fiyat ⌄" çipine bırakması gerekirken silinmemiş
-          bir kalıntıydı, aynı filtreyi iki kez soruyordu (kullanıcı: "her
-          filtre için '|' gerek yok, sonrasındakiler yanyana dizilebilir"). */}
       <div className="h-5 w-px shrink-0 bg-slate-200 " />
 
-      {/* AÇILIR ÇİPLER — Airbnb "Fiyat ⌄ / Yerin türü ⌄" (kullanıcı kararı,
-          16 Eyl 2026). Gövdeler filtre penceresiyle ORTAK bileşen. */}
+      {/* Sıralama açılır çipi (NN/g: fiyat ve puana göre karşılaştırma) */}
       <FiltreAcilir
-        etiket="Fiyat"
+        etiket={siralaEtiketi(degerler.sirala)}
+        aktif={Boolean(degerler.sirala)}
+        acik={acikFiltre === "sirala"}
+        onAc={() => setAcikFiltre("sirala")}
+        onKapat={kapatAcilir}
+        onTemizle={() => ayarla({ sirala: "" })}
+        genislik="w-[280px]"
+      >
+        <SiralaSecici
+          secili={degerler.sirala}
+          onSec={(v) => {
+            ayarla({ sirala: v });
+            kapatAcilir();
+          }}
+        />
+      </FiltreAcilir>
+
+      {/* AÇILIR ÇİPLER — Airbnb "Fiyat ⌄ / Yerin türü ⌄" */}
+      <FiltreAcilir
+        etiket={fiyatEtiketi(degerler.minFiyat, degerler.maxFiyat)}
         aktif={degerler.minFiyat !== undefined || degerler.maxFiyat !== undefined}
         acik={acikFiltre === "fiyat"}
         onAc={() => setAcikFiltre("fiyat")}
@@ -455,14 +407,9 @@ export default function Marketplace() {
       >
         <FiyatAraligi acik={acikFiltre === "fiyat"} />
       </FiltreAcilir>
-      {/* Seviye çipi — yalnız tek ders seçiliyken (aksi halde hangi dersin
-          seviyesi olduğu belirsiz). Fiyat ile Cinsiyet arasında (kullanıcı
-          kararı, 20 Eyl 2026: "fiyat, seviye, cinsiyet şeklinde
-          sıralanabilir"); Cinsiyet'in zaten masaüstü çipi yok, yalnız
-          pencerede. */}
       {seviyeMerdivenleri.length > 0 && (
         <FiltreAcilir
-          etiket="Seviye"
+          etiket={seviyeEtiketi(degerler.seviye, seviyeMerdivenleri)}
           aktif={degerler.seviye !== undefined}
           acik={acikFiltre === "seviye"}
           onAc={() => setAcikFiltre("seviye")}
@@ -494,14 +441,39 @@ export default function Marketplace() {
         </FiltreAcilir>
       )}
 
+      {/* Seçili cinsiyet chip'i */}
+      {gender && (
+        <button
+          type="button"
+          onClick={() => ayarla({ cinsiyet: "" })}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-900 bg-white px-3.5 py-1.5 text-sm font-medium text-slate-900 transition hover:bg-slate-50"
+        >
+          {cinsiyetEtiketi(gender)}
+          <span aria-hidden className="ml-0.5 text-xs text-slate-500">✕</span>
+          <span className="sr-only">filtresini kaldır</span>
+        </button>
+      )}
+
       {/* Aktif sınav chip'i */}
       {exam && (
         <button
+          type="button"
           onClick={() => setExam("")}
           className="shrink-0 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-3.5 py-1.5 text-sm font-medium text-amber-700 transition hover:bg-amber-100 "
         >
           {exam}
           <span aria-hidden className="ml-0.5 text-xs">✕</span>
+        </button>
+      )}
+
+      {/* Tek tık temizleme — en az bir filtre etkinken */}
+      {hasFilters && (
+        <button
+          type="button"
+          onClick={clearAll}
+          className="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-500 underline-offset-2 transition hover:text-slate-900 hover:underline"
+        >
+          Temizle
         </button>
       )}
 
@@ -533,11 +505,20 @@ export default function Marketplace() {
      şeritte tekrarı gürültüydü. Değiştirmek için hap dokunulur. Sınav çipi
      kalıyor — hap onu taşımıyor. */
   const mobilCipler: FiltreCipi[] = [
+    {
+      id: "sirala",
+      etiket: siralaEtiketi(degerler.sirala),
+      aktif: Boolean(degerler.sirala),
+      onClick: () => ayarla({ sirala: sonrakiSirala(degerler.sirala) }),
+    },
     ...(degerler.minFiyat !== undefined || degerler.maxFiyat !== undefined
-      ? [{ id: "fiyat", etiket: "Fiyat", aktif: true, onClick: () => setShowFilters(true) }]
+      ? [{ id: "fiyat", etiket: fiyatEtiketi(degerler.minFiyat, degerler.maxFiyat), aktif: true, onClick: () => setShowFilters(true) }]
       : []),
     ...(degerler.seviye !== undefined
-      ? [{ id: "seviye", etiket: "Seviye", aktif: true, onClick: () => setShowFilters(true) }]
+      ? [{ id: "seviye", etiket: seviyeEtiketi(degerler.seviye, seviyeMerdivenleri), aktif: true, onClick: () => setShowFilters(true) }]
+      : []),
+    ...(gender
+      ? [{ id: "cinsiyet", etiket: `${cinsiyetEtiketi(gender)} ✕`, aktif: true, onClick: () => ayarla({ cinsiyet: "" }) }]
       : []),
     ...(degerler.yakinimda
       ? [{ id: "uzaklik", etiket: uzaklikCipi(degerler.yaricap), aktif: true, onClick: () => setShowFilters(true) }]
@@ -552,7 +533,7 @@ export default function Marketplace() {
       baslik={mobilHap.baslik}
       ozet={mobilHap.ozet}
       onHap={() => setMobilAramaAcik(true)}
-      onGeri={() => navigate(-1)}
+      onGeri={geriDon}
       onFiltre={() => setShowFilters(true)}
       filtreSayisi={mobilFiltreSayisi}
       cipler={mobilCipler}
@@ -564,7 +545,7 @@ export default function Marketplace() {
     <DashboardShell
       navGri
       basaDon
-      title="Öğretmen Bul"
+      title={seoTitle}
       navItems={navItems}
       center={mobil ? undefined : navCenter}
       bottom={mobil ? undefined : navBottom}
@@ -572,6 +553,7 @@ export default function Marketplace() {
       mobilSade={mobil}
       sekmeler={null}
     >
+      <Seo title={seoTitle} description={seoDesc} canonicalPath="/egitmenler" />
       {/* Geniş arama açıkken sayfayı hafifçe karart; tıklayınca kapat. */}
       {searchOpen && (
         <div
@@ -579,17 +561,13 @@ export default function Marketplace() {
           onClick={() => setSearchOpen(false)}
         />
       )}
-      {/* Telefonda arama çubuğuna dokununca adımlı arama yüzeyi (kullanıcı
-          kararı, 11 Eyl 2026). Önceden `searchOpen` telefonda yalnız ekranı
-          karartıyordu: geniş hap `center`/`bottom` yuvalarına basılıyor, o
-          yuvalar da telefonda hiç çizilmiyor — yani dokunuşun görünür
-          karşılığı YOKTU. */}
       <MobilAramaAkisi
         acik={mobilAramaAcik}
         onKapat={() => setMobilAramaAcik(false)}
       />
 
-      <div className="mx-auto max-w-[1050px] pt-4">
+      <div className="mx-auto max-w-[1050px] space-y-4 pt-4">
+        <h1 className="sr-only">{seoTitle}</h1>
         {/* ── Sonuçlar ── */}
         <div>
           {isLoading ? (
@@ -605,7 +583,6 @@ export default function Marketplace() {
             >
               <span aria-hidden="true">⚠</span>
               <span className="flex-1">{getErrorMessage(error, "Öğretmenler yüklenemedi.")}</span>
-              {/* Hata bir çıkmaz sokak olmasın: sayfa yenilemeden yeniden dene. */}
               <button
                 type="button"
                 onClick={() => void refetch()}
@@ -614,53 +591,45 @@ export default function Marketplace() {
                 Tekrar dene
               </button>
             </div>
-          ) : !data || data.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 py-20 text-center ">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-2xl ">
-                🔍
-              </div>
-              <p className="mt-4 text-sm font-medium text-slate-700 ">
-                Kriterlere uyan öğretmen bulunamadı
-              </p>
-              <p className="mt-1 text-xs text-slate-400 ">
-                Filtrelerini değiştirerek tekrar dene
-              </p>
-              {hasFilters && (
-                <button
-                  onClick={clearAll}
-                  className="mt-4 rounded-xl bg-marka px-4 py-2 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover"
-                >
-                  Tüm filtreleri temizle
-                </button>
-              )}
-            </div>
+          ) : organicTutors.length === 0 && featuredIds.length === 0 ? (
+            <BosAramaKurtarma
+              degerler={degerler}
+              merdivenler={seviyeMerdivenleri}
+              ayarla={ayarla}
+              hasActiveFilters={hasFilters}
+              onClearAll={clearAll}
+            />
           ) : (
             <>
-              <FeaturedTutorBlock params={featuredParams} onIds={setFeaturedIds} />
-              <div className="mb-3 flex items-center gap-2 text-xs text-slate-500 ">
-                <span>{organicTutors.length} öğretmen listeleniyor</span>
-                {isFetching && (
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-marka-mid" />
-                    Güncelleniyor
-                  </span>
-                )}
-              </div>
+              <FeaturedTutorBlock
+                params={featuredParams}
+                enabled={featuredOnFirstPage}
+                onIds={setFeaturedIds}
+              />
+              {organicTutors.length > 0 && (
+                <div className="mb-3 flex items-center gap-2 text-xs text-slate-500 ">
+                  <span>{organicTutors.length} öğretmen listeleniyor</span>
+                  {isFetching && (
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-marka-mid" />
+                      Güncelleniyor
+                    </span>
+                  )}
+                </div>
+              )}
               <div className={KART_IZGARASI}>
                 {organicTutors.map((tutor) => (
                   <TutorCard key={tutor.id} tutor={tutor} />
                 ))}
               </div>
-              {data.length === limit && (
+              {(data?.length ?? 0) === limit && (
                 <div className="mt-6 flex justify-center">
-                  <button
-                    type="button"
-                    onClick={() => setLimit((l) => l + 20)}
-                    disabled={isFetching}
-                    className="rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-marka-soft-fg shadow-sm ring-1 ring-slate-200 transition hover:bg-marka-soft active:scale-95 disabled:opacity-60 "
+                  <Link
+                    to={nextPageSearch(searchParams, page)}
+                    className="rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-marka-soft-fg shadow-sm ring-1 ring-slate-200 transition hover:bg-marka-soft active:scale-95"
                   >
                     {isFetching ? "Yükleniyor…" : "Daha fazla göster"}
-                  </button>
+                  </Link>
                 </div>
               )}
             </>
@@ -669,20 +638,9 @@ export default function Marketplace() {
       </div>
 
       {/* ── Filtre Modalı ── */}
-      {/*
-        * Pencere `components/EgitmenFiltreModali`ye çıktı: anonim yüzeyle
-        * ORTAK. Ayrı yazılan ikinci yüzey ayrışmış ve boşalmıştı; ortak
-        * bileşen o kusurun tekrarını imkânsız kılıyor.
-        */}
       <EgitmenFiltreModali
         acik={showFilters}
         kapat={() => setShowFilters(false)}
-        onTemizle={() => {
-          // Sayfanın KENDİ yerel durumu: "daha fazla göster" ile büyüyen
-          // liste sınırı ve serbest metin kutusu.
-          setQ("");
-          setLimit(20);
-        }}
       />
     </DashboardShell>
   );

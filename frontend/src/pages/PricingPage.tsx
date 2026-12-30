@@ -9,6 +9,7 @@ import {
   useOpenBillingPortal,
 } from "@/hooks/useBilling";
 import { ROUTES } from "@/lib/routes";
+import { girisAdresi } from "@/lib/girisAdresi";
 import { getErrorMessage } from "@/lib/errors";
 import { toast } from "@/store/toastStore";
 import { useAuthStore } from "@/store/authStore";
@@ -37,8 +38,8 @@ function resolveSafeReturnPath(rawFrom: unknown, isTutor: boolean): string {
     !rawFrom.startsWith("//") &&
     !rawFrom.startsWith(ROUTES.pricing) &&
     !rawFrom.startsWith("/billing") &&
-    !rawFrom.startsWith(ROUTES.login) &&
-    !rawFrom.startsWith(ROUTES.register)
+    !rawFrom.startsWith("/giris") &&
+    !rawFrom.startsWith("/kayit")
   ) {
     return rawFrom;
   }
@@ -84,7 +85,7 @@ export default function PricingPage() {
 
   const handleUpgrade = () => {
     if (!token) {
-      navigate(`${ROUTES.login}?next=${encodeURIComponent(ROUTES.pricing)}`);
+      navigate(girisAdresi(new URLSearchParams(location.search), "login", "tutor"));
       return;
     }
     if (!isTutor) {

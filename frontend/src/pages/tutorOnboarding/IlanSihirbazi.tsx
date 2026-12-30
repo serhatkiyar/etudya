@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { Seo } from "@/components/Seo";
 import { PlainButton } from "@/components/ui/PlainButton";
@@ -103,6 +103,9 @@ export default function IlanSihirbazi() {
   const yayinla = useTutorListingAction("submit");
 
   const [durum, setDurum] = useState<Durum>(BOS_DURUM);
+  const [kaydedilenYamalar, setKaydedilenYamalar] = useState<
+    Record<string, string>
+  >({});
   const [hata, setHata] = useState<Hata | null>(null);
   const [bitti, setBitti] = useState(false);
   // Adım haritasında yalnız ULAŞILMIŞ adımlar açılabilir: ileri atlamak,
@@ -116,11 +119,35 @@ export default function IlanSihirbazi() {
   useEffect(() => {
     if (yuklendi.current || !profil.data) return;
     yuklendi.current = true;
-    setDurum(sunucudanDurum(profil.data));
+    const baslangic = sunucudanDurum(profil.data);
+    setDurum(baslangic);
+    const yamalar: Record<string, string> = {};
+    for (const a of ADIMLAR) {
+      if (a.yama) yamalar[a.anahtar] = JSON.stringify(a.yama(baslangic));
+    }
+    setKaydedilenYamalar(yamalar);
   }, [profil.data]);
 
   const adimNo = adimiSinirla(Number(arama.get("adim") ?? 0));
   const adim = ADIMLAR[adimNo];
+
+  const kirli = useMemo(() => {
+    if (bitti || !adim.yama) return false;
+    const onceki = kaydedilenYamalar[adim.anahtar];
+    if (onceki === undefined) return false;
+    return JSON.stringify(adim.yama(durum)) !== onceki;
+  }, [adim, bitti, durum, kaydedilenYamalar]);
+
+  // Kaydedilmemiş değişiklik varken yanlışlıkla yenileme/kapatmayı uyar.
+  useEffect(() => {
+    if (!kirli) return;
+    const uyar = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", uyar);
+    return () => window.removeEventListener("beforeunload", uyar);
+  }, [kirli]);
 
   // Sayfa yenilendiğinde ya da doğrudan `?adim=` ile gelindiğinde de o adım
   // ulaşılmış sayılır; aksi hâlde harita kullanıcının bulunduğu adımı bile
@@ -182,8 +209,13 @@ export default function IlanSihirbazi() {
   /** Adımın gövdesini sunucuya yazar; hata olursa adımda kalınır. */
   const adimiKaydet = async (): Promise<boolean> => {
     if (!adim.yama) return true;
+    const yama = adim.yama(durum);
     try {
-      await kaydet.mutateAsync(adim.yama(durum));
+      await kaydet.mutateAsync(yama);
+      setKaydedilenYamalar((p) => ({
+        ...p,
+        [adim.anahtar]: JSON.stringify(yama),
+      }));
       return true;
     } catch (e) {
       setHata({ mesaj: getErrorMessage(e, "Kaydedilemedi, tekrar dene.") });
@@ -204,22 +236,47 @@ export default function IlanSihirbazi() {
     if (adimNo < SON_ADIM) gitAdim(adimNo + 1);
   };
 
-  const atla = async () => {
-    if (!(await adimiKaydet())) return;
+  // İsteğe bağlı adımı atlarken kayıt çalıştırılmaz ve hata temizlenir:
+  // örneğin bozuk bir tanıtım videosu bağlantısı kullanıcıyı adımda kilitlemez.
+  const atla = () => {
+    setHata(null);
     gitAdim(adimNo + 1);
   };
 
   /**
-   * "Kaydet ve çık" gerçekten KAYDEDER.
+   * "Kaydet ve çık" geçerli adımı kaydedip panoya (`/genel-bakis`) döner.
    *
-   * Etiketin sözü tutulmazsa kullanıcı o adımda yazdığı metni kaybeder ve
-   * bunu ancak geri döndüğünde fark eder. Kayıt başarısız olursa (ör. başlık
-   * sunucunun kelime eşiğinin altındaysa) çıkılmaz: hata gösterilir, metin
-   * ekranda kalır.
+   * Eksik doğrulama veya isteğe bağlı alandaki geçersiz taslak kullanıcıyı
+   * çıkışta ASLA kilitlemez: isteğe bağlı geçersiz video bağlantısı temizlenip
+   * kalan alanlar kaydedilmeye çalışılır ve panoya temiz çıkış yapılır.
    */
   const kaydetVeCik = async () => {
-    if (!(await adimiKaydet())) return;
-    navigate(ROUTES.tutorListing);
+    const dogrulamaHatasi = adim.dogrula?.(durum, dis) ?? null;
+    if (adim.yama && !dogrulamaHatasi) {
+      const yama = adim.yama(durum);
+      try {
+        await kaydet.mutateAsync(yama);
+        setKaydedilenYamalar((p) => ({
+          ...p,
+          [adim.anahtar]: JSON.stringify(yama),
+        }));
+      } catch {
+        if (adim.anahtar === "fotograf" && durum.introVideoUrl.trim()) {
+          try {
+            const temizYama = { ...yama, intro_video_url: null };
+            await kaydet.mutateAsync(temizYama);
+            setDurum((p) => ({ ...p, introVideoUrl: "" }));
+            setKaydedilenYamalar((p) => ({
+              ...p,
+              [adim.anahtar]: JSON.stringify(temizYama),
+            }));
+          } catch {
+            // Ağ hatasında bile kullanıcıyı sihirbazda kilitleme.
+          }
+        }
+      }
+    }
+    navigate(ROUTES.bookings);
   };
 
   const gonder = async () => {
@@ -239,9 +296,24 @@ export default function IlanSihirbazi() {
   if (profil.isError || !profil.data) {
     return (
       <div className="mx-auto max-w-md px-5 py-24 text-center">
-        <p className="text-[15px] text-slate-600">
-          İlan bilgilerin yüklenemedi. Sayfayı yenilemeyi dene.
+        <p className="text-[15px] leading-relaxed text-slate-600">
+          İlan bilgilerin yüklenemedi. Bağlantını kontrol edip tekrar
+          deneyebilirsin.
         </p>
+        <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+          <PlainButton
+            onClick={() => void profil.refetch()}
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-marka px-5 text-[14px] font-semibold text-marka-fg transition hover:bg-marka-hover sm:w-auto"
+          >
+            Tekrar dene
+          </PlainButton>
+          <Link
+            to={ROUTES.bookings}
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-slate-200 px-5 text-[14px] font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 sm:w-auto"
+          >
+            Panoya dön
+          </Link>
+        </div>
       </div>
     );
   }
@@ -273,6 +345,17 @@ export default function IlanSihirbazi() {
   const odakla =
     typeof window !== "undefined" &&
     window.matchMedia?.("(pointer: fine)").matches === true;
+
+  // FormFields kullanan adımlar hatayı doğrudan ilgili alanın altında
+  // `role="alert"` ile gösterir; aynı metni altta ikinci kez basmıyoruz.
+  const alanIciHata =
+    Boolean(hata) &&
+    (adim.anahtar === "baslik" ||
+      adim.anahtar === "yontem" ||
+      adim.anahtar === "hakkinda" ||
+      adim.anahtar === "ucret" ||
+      adim.anahtar === "fotograf" ||
+      (adim.anahtar === "yer" && hata?.alan === "ilce"));
 
   return (
     <div className="min-h-screen bg-white">
@@ -317,10 +400,12 @@ export default function IlanSihirbazi() {
               dis={dis}
               odakla={odakla}
               gitAdim={gitAdim}
+              hata={hata?.mesaj ?? null}
+              hataAlani={hata?.alan}
             />
           </AdimGovde>
 
-          {hata && <AdimHatasi mesaj={hata.mesaj} />}
+          {hata && !alanIciHata && <AdimHatasi mesaj={hata.mesaj} />}
 
           {/*
             TEK kopya. Çubuk mobilde ekranın altına sabitlenir, sm'den itibaren

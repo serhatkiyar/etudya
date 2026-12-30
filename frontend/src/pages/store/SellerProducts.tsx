@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { DashboardShell } from "@/components/DashboardShell";
+import { OutlinedInput, OutlinedTextarea } from "@/components/ui/FormFields";
 import { TUTOR_NAV } from "@/lib/nav";
 import { Seo } from "@/components/Seo";
 import { formatTL } from "@/lib/money";
+import { getErrorMessage } from "@/lib/errors";
 import {
   createSellerProduct,
   deleteSellerProduct,
@@ -55,7 +57,11 @@ export default function SellerProducts() {
           <button
             type="button"
             onClick={() => setShowForm((v) => !v)}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white "
+            className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              showForm
+                ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                : "bg-marka text-marka-fg hover:bg-marka-hover"
+            }`}
           >
             {showForm ? "Kapat" : "Yeni ürün"}
           </button>
@@ -116,76 +122,155 @@ function EarningStat({
   );
 }
 
+interface ProductFieldErrors {
+  title?: string;
+  price?: string;
+  taxPercent?: string;
+}
+
 function NewProductForm({ onDone }: { onDone: () => void }) {
+  const uid = useId();
+  const titleId = `${uid}-title`;
+  const descId = `${uid}-description`;
+  const priceId = `${uid}-price`;
+  const taxId = `${uid}-tax`;
+
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
   // KDV oranı: formda yüzde, istekte oran (bkz. lib/tax.ts). Dijital ürün de
   // fatura satırıdır; varsayılan oran YOKTUR, satıcı kendi ürününü beyan eder.
   const [taxPercent, setTaxPercent] = useState("");
+  const [errors, setErrors] = useState<ProductFieldErrors>({});
+
   const create = useMutation({
-    mutationFn: () => {
-      const oran = yuzdedenOran(taxPercent);
-      if (!oran.ok) throw new Error(oran.hata ?? "KDV oranı geçersiz");
-      return createSellerProduct({
-        title,
-        description: description || null,
-        price,
-        tax_rate: oran.oran,
-      });
-    },
+    mutationFn: (payload: {
+      title: string;
+      description: string | null;
+      price: string;
+      tax_rate: string;
+    }) => createSellerProduct(payload),
     onSuccess: () => {
       toast.success("Ürün oluşturuldu. Kapak + dosya yükleyip yayına gönder.");
       onDone();
     },
     onError: (err: unknown) =>
-      toast.error(
-        err instanceof Error && err.message ? err.message : "Ürün oluşturulamadı"
-      ),
+      toast.error(getErrorMessage(err, "Ürün oluşturulamadı.")),
   });
 
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const nextErrors: ProductFieldErrors = {};
+    let firstFocusId: string | null = null;
+
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      nextErrors.title = "Ürün adı zorunludur.";
+      firstFocusId ??= titleId;
+    }
+
+    const normalizedPrice = price.trim().replace(",", ".");
+    const numericPrice = Number(normalizedPrice);
+    if (!normalizedPrice) {
+      nextErrors.price = "Fiyat zorunludur.";
+      firstFocusId ??= priceId;
+    } else if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
+      nextErrors.price = "Geçerli bir pozitif fiyat girin (ör. 149,90).";
+      firstFocusId ??= priceId;
+    }
+
+    const oran = yuzdedenOran(taxPercent);
+    if (!oran.ok) {
+      nextErrors.taxPercent = oran.hata ?? "KDV oranı geçersiz.";
+      firstFocusId ??= taxId;
+    }
+
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      if (firstFocusId) document.getElementById(firstFocusId)?.focus();
+      return;
+    }
+
+    create.mutate({
+      title: trimmedTitle,
+      description: description.trim() || null,
+      price: normalizedPrice,
+      tax_rate: oran.oran,
+    });
+  };
+
   return (
-    <div className="mt-4 rounded-xl border border-slate-200 p-4 ">
-      <input
+    <form
+      onSubmit={handleSubmit}
+      noValidate
+      className="mt-4 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+    >
+      <OutlinedInput
+        id={titleId}
+        label="Ürün adı"
+        required
+        maxLength={200}
         value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        placeholder="Ürün adı"
-        className="input"
+        onChange={(e) => {
+          setTitle(e.target.value);
+          if (errors.title) setErrors((prev) => ({ ...prev, title: undefined }));
+        }}
+        placeholder="Örn. TYT Matematik Ders Notları PDF"
+        error={errors.title}
       />
-      <textarea
+
+      <OutlinedTextarea
+        id={descId}
+        label="Açıklama"
+        rows={3}
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        placeholder="Açıklama"
-        rows={3}
-        className="input mt-3"
+        placeholder="İçerik kapsamı, sayfa sayısı ve hedef kitle (opsiyonel)"
       />
-      <input
-        value={price}
-        onChange={(e) => setPrice(e.target.value)}
-        placeholder="Fiyat (TL)"
-        inputMode="decimal"
-        className="input mt-3"
-      />
-      <input
-        value={taxPercent}
-        onChange={(e) => setTaxPercent(e.target.value)}
-        placeholder="KDV oranı (%)"
-        inputMode="decimal"
-        aria-label="KDV oranı (%)"
-        className="input mt-3"
-      />
-      <p className="mt-1 text-[11px] text-slate-400 ">
-        Yüzde olarak yazın (ör. 20). Fiyatın KDV dahil olduğu varsayılır.
-      </p>
-      <button
-        type="button"
-        disabled={create.isPending || !title || !price || !taxPercent}
-        onClick={() => create.mutate()}
-        className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 "
-      >
-        Oluştur
-      </button>
-    </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <OutlinedInput
+          id={priceId}
+          label="Fiyat (TL)"
+          required
+          inputMode="decimal"
+          value={price}
+          onChange={(e) => {
+            setPrice(e.target.value);
+            if (errors.price) setErrors((prev) => ({ ...prev, price: undefined }));
+          }}
+          placeholder="Örn. 149,90"
+          helper="Fiyatın KDV dahil olduğu varsayılır."
+          error={errors.price}
+        />
+
+        <OutlinedInput
+          id={taxId}
+          label="KDV oranı (%)"
+          required
+          inputMode="decimal"
+          value={taxPercent}
+          onChange={(e) => {
+            setTaxPercent(e.target.value);
+            if (errors.taxPercent)
+              setErrors((prev) => ({ ...prev, taxPercent: undefined }));
+          }}
+          placeholder="Örn. 20"
+          helper="Yüzde olarak yazın (0–99). Varsayılan oran yoktur."
+          error={errors.taxPercent}
+        />
+      </div>
+
+      <div className="flex justify-end pt-1">
+        <button
+          type="submit"
+          disabled={create.isPending}
+          className="rounded-xl bg-marka px-5 py-2.5 text-sm font-semibold text-marka-fg transition hover:bg-marka-hover disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {create.isPending ? "Oluşturuluyor…" : "Oluştur"}
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -254,20 +339,20 @@ function SellerRow({
         )}
       </div>
       <div className="flex flex-col items-end gap-1.5 text-xs">
-        <label className="cursor-pointer font-medium text-slate-600 hover:underline ">
+        <label className="cursor-pointer rounded px-1 font-medium text-slate-600 hover:underline focus-within:ring-2 focus-within:ring-marka-focus">
           Kapak
           <input
             type="file"
             accept="image/*"
-            className="hidden"
+            className="sr-only"
             onChange={(e) => e.target.files?.[0] && cover.mutate(e.target.files[0])}
           />
         </label>
-        <label className="cursor-pointer font-medium text-slate-600 hover:underline ">
+        <label className="cursor-pointer rounded px-1 font-medium text-slate-600 hover:underline focus-within:ring-2 focus-within:ring-marka-focus">
           Dosya
           <input
             type="file"
-            className="hidden"
+            className="sr-only"
             onChange={(e) => e.target.files?.[0] && asset.mutate(e.target.files[0])}
           />
         </label>

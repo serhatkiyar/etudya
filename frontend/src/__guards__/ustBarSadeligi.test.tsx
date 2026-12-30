@@ -32,7 +32,7 @@
  * ölçülmez; ölçülen şey SAYI ve ERİŞİLEBİLİRLİKtir.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -83,12 +83,17 @@ afterEach(() => cleanup());
  * duyarlı düzenin ayrıntısı, "nereye gidiliyor" ise kararın kendisi.
  */
 function ustBardakiHedefler(): string[] {
-  // Logo bağlantısı KİMLİĞİYLE (`aria-label="Ana sayfa"`) dışarıda tutulur,
+  // Logo bağlantısı KİMLİĞİYLE (`aria-label`) dışarıda tutulur,
   // adresiyle değil (24 Eyl 2026): öğretmenin logosu artık kendi panosuna
   // (`/genel-bakis`) gider (`roleHome`, kullanıcı kararı 22 Eyl 2026). Adresi
   // süzgece yazmak, aynı adrese giden GERÇEK bir kısayolu da gizlerdi.
+  const LOGO_ETIKETLERI = new Set([
+    "Ana sayfa",
+    "Etudya ana sayfa",
+    "Etudya genel bakış",
+  ]);
   const hepsi = Array.from(document.body.querySelectorAll("a[href]"))
-    .filter((a) => a.getAttribute("aria-label") !== "Ana sayfa")
+    .filter((a) => !LOGO_ETIKETLERI.has(a.getAttribute("aria-label") ?? ""))
     .map((a) => a.getAttribute("href") ?? "")
     .filter((h) => h !== "/" && h !== ROUTES.home);
   return [...new Set(hepsi)].sort();
@@ -154,6 +159,10 @@ describe("üst bar · mesaj + bildirim + favori (ÜK-2)", () => {
     sar(TUTOR_NAV);
     expect(ustBardakiHedefler()).toEqual([...UST_BAR_SABIT].sort());
     dugmelerVar([...UST_BAR_DUGMELERI, "Cüzdan"]);
+    expect(screen.getByRole("link", { name: "Keşfet ana sayfası" })).toHaveAttribute(
+      "href",
+      ROUTES.home
+    );
     // Menüden düşmedi: favoriler hesap menüsünden hâlâ açılır.
     expect(TUTOR_NAV.some((i) => i.to === ROUTES.favorites)).toBe(true);
   });
@@ -223,11 +232,9 @@ describe("üst bar · KALDIRILAN kısayolların hedefi hâlâ erişilebilir", ()
     );
   });
 
-  // Eğitmen bu listede YOK (22 Eyl 2026, kullanıcı kararı): masaüstü avatar
-  // menüsü sabit bir listedir (aşağıdaki "eğitmen avatar menüsü" düğümü);
-  // `TUTOR_NAV` yalnız mobil çekmecede çizilir.
   it.each([
     ["öğrenci", ROLE_IDS.CLIENT, UYE_NAV],
+    ["öğretmen", ROLE_IDS.TUTOR, TUTOR_NAV],
     ["operatör", ROLE_IDS.LIBRARY_OPERATOR, OPERATOR_NAV],
   ])("%s: rol menüsündeki HER hedef hesap menüsünde bağlantı", (_ad, rol, nav) => {
     useAuthStore.setState({
@@ -312,64 +319,64 @@ describe("üst bar · bildirim paneli açılıyor VE tam sayfa hâlâ erişilebi
   });
 });
 
-describe("öğretmen avatar menüsü (kullanıcı kararı, 22 Eyl 2026)", () => {
-  it("sıra: Mesajlar · Öğrenciler · Takvim · Analizler · Profilim · Ayarlar · Yardım · Oturumu kapat", () => {
+describe("öğretmen avatar menüsü (NN/g Parça 1 · sade hesap & keşif menüsü)", () => {
+  it("sıra: Genel Bakış · Keşfet · Favorilerim · Bildirimler · Ayarlar · Yardım · Oturumu kapat", () => {
     useAuthStore.setState({
       user: { id: 5, role_id: ROLE_IDS.TUTOR, display_name: "E", email: "e@example.com" },
     } as never);
     sar(TUTOR_NAV as NavItem[]);
     fireEvent.click(screen.getByRole("button", { name: "Hesap menüsü" }));
 
-    const menu = screen.getByRole("button", { name: "Oturumu kapat" }).parentElement!;
+    const menu = screen.getByRole("menu");
     const satirlar = Array.from(menu.querySelectorAll("a, button")).map((el) =>
       (el.textContent ?? "").trim()
     );
     expect(satirlar).toEqual([
-      "Mesajlar",
-      "Öğrenciler",
-      "Takvim",
-      "Analizler",
-      "Profilim",
+      "Genel Bakış",
+      "Keşfet",
+      "Favorilerim",
+      "Bildirimler",
       "Ayarlar",
       "Yardım",
       "Oturumu kapat",
     ]);
+    expect(screen.getByRole("link", { name: "Keşfet" })).toHaveAttribute("href", ROUTES.tutors);
+    expect(screen.getByRole("link", { name: "Favorilerim" })).toHaveAttribute(
+      "href",
+      ROUTES.favorites
+    );
     expect(screen.getByRole("link", { name: "Yardım" })).toHaveAttribute("href", ROUTES.faq);
-    expect(screen.getByRole("link", { name: "Öğrenciler" })).toHaveAttribute(
-      "href",
-      ROUTES.tutorStudents
-    );
-    expect(screen.getByRole("link", { name: "Profilim" })).toHaveAttribute(
-      "href",
-      ROUTES.tutorListing
-    );
   });
 });
 
-describe("öğrenci avatar menüsü (kullanıcı kararı, 22 Eyl 2026)", () => {
-  it("sıra: Genel Bakış · Mesajlar · Derslerim · Favorilerim · Ayarlar · Yardım · Oturumu kapat", () => {
+describe("öğrenci avatar menüsü (NN/g Parça 1 · sade hesap & keşif menüsü)", () => {
+  it("sıra: Genel Bakış · Keşfet · Favorilerim · Bildirimler · Ayarlar · Yardım · Oturumu kapat", () => {
     useAuthStore.setState({
       user: { id: 6, role_id: ROLE_IDS.CLIENT, display_name: "Ö", email: "o@example.com" },
     } as never);
     sar(UYE_NAV as NavItem[]);
     fireEvent.click(screen.getByRole("button", { name: "Hesap menüsü" }));
 
-    const menu = screen.getByRole("button", { name: "Oturumu kapat" }).parentElement!;
+    const menu = screen.getByRole("menu");
     const satirlar = Array.from(menu.querySelectorAll("a, button")).map((el) =>
       (el.textContent ?? "").trim()
     );
     expect(satirlar).toEqual([
       "Genel Bakış",
-      "Mesajlar",
-      "Derslerim",
+      "Keşfet",
       "Favorilerim",
+      "Bildirimler",
       "Ayarlar",
       "Yardım",
       "Oturumu kapat",
     ]);
-    expect(screen.getByRole("link", { name: "Derslerim" })).toHaveAttribute(
+    expect(within(menu).getByRole("link", { name: "Keşfet" })).toHaveAttribute(
       "href",
-      ROUTES.reservations
+      ROUTES.home
+    );
+    expect(within(menu).getByRole("link", { name: "Favorilerim" })).toHaveAttribute(
+      "href",
+      ROUTES.favorites
     );
   });
 });

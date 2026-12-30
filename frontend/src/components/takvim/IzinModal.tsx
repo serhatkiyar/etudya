@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 
 import {
   ACIKLAMA,
@@ -8,9 +8,18 @@ import {
   ETIKET,
   KUCUK_ACIKLAMA,
 } from "@/components/pano/stil";
+import {
+  CheckboxField,
+  OutlinedInput,
+  OutlinedTextarea,
+} from "@/components/ui/FormFields";
 import { Modal } from "@/components/ui/Modal";
 import { useCreateTimeOff, usePreviewTimeOff } from "@/hooks/useTimeOff";
-import { formatDateTime, formatRange, istanbulInputToIso } from "@/lib/datetime";
+import {
+  formatIstanbulDateTime,
+  formatIstanbulRange,
+  istanbulInputToIso,
+} from "@/lib/datetime";
 import { getErrorDetail } from "@/lib/errors";
 import { ADSIZ_UYE } from "@/lib/roles";
 import { toast } from "@/store/toastStore";
@@ -22,13 +31,13 @@ export interface IzinAraligi {
   tumGun: boolean;
 }
 
-/** Aynı gün: "17 Eyl 2026 14:00 – 18:00"; günler farklıysa iki uç da tarihli. */
+/** Aynı gün: "17 Eyl 2026 14:00 – 18:00"; günler farklıysa iki uç da tarihli (TSİ). */
 export function izinAraligiMetni(startIso: string, endIso: string): string {
   const a = new Date(startIso);
   const b = new Date(endIso);
   return a.toDateString() === b.toDateString()
-    ? formatRange(startIso, endIso)
-    : `${formatDateTime(startIso)} – ${formatDateTime(endIso)}`;
+    ? `${formatIstanbulRange(startIso, endIso)} (TSİ)`
+    : `${formatIstanbulDateTime(startIso)} – ${formatIstanbulDateTime(endIso)} (TSİ)`;
 }
 
 const iki = (n: number) => String(n).padStart(2, "0");
@@ -60,7 +69,6 @@ const NOT_EN_AZ = 3;
  * Karar ve iade sunucudadır; burası yalnız sonucu gösterir.
  */
 export function IzinModal({ aralik, onClose }: { aralik: IzinAraligi; onClose: () => void }) {
-  const kimlik = useId();
   const [tumGun, setTumGun] = useState(aralik.tumGun);
   const [baslangic, setBaslangic] = useState(() =>
     aralik.tumGun ? gunDegeri(aralik.baslangic) : anDegeri(aralik.baslangic)
@@ -76,6 +84,9 @@ export function IzinModal({ aralik, onClose }: { aralik: IzinAraligi; onClose: (
   const [onizleme, setOnizleme] = useState<TimeOffPreview | null>(null);
   const [hepsiAcik, setHepsiAcik] = useState(false);
   const [hata, setHata] = useState<string | null>(null);
+  const [baslangicHatasi, setBaslangicHatasi] = useState<string | null>(null);
+  const [bitisHatasi, setBitisHatasi] = useState<string | null>(null);
+  const [notHatasi, setNotHatasi] = useState<string | null>(null);
 
   const onizle = usePreviewTimeOff();
   const olustur = useCreateTimeOff();
@@ -85,12 +96,18 @@ export function IzinModal({ aralik, onClose }: { aralik: IzinAraligi; onClose: (
     setTumGun(acik);
     setBaslangic((v) => (acik ? v.slice(0, 10) : `${v.slice(0, 10)}T09:00`));
     setBitis((v) => (acik ? v.slice(0, 10) : `${v.slice(0, 10)}T18:00`));
+    setHata(null);
+    setBaslangicHatasi(null);
+    setBitisHatasi(null);
   };
 
-  /** Alanlardan ISO aralık; geçersizse null ve hata metni. */
+  /** Alanlardan ISO aralık; geçersizse null ve alan içi hata metni. */
   const isoAralik = (): { start_at: string; end_at: string } | null => {
+    setBaslangicHatasi(null);
+    setBitisHatasi(null);
     if (!baslangic || !bitis) {
-      setHata("Başlangıç ve bitişi seç.");
+      if (!baslangic) setBaslangicHatasi("Başlangıç seçin.");
+      if (!bitis) setBitisHatasi(tumGun ? "Son günü seçin." : "Bitiş seçin.");
       return null;
     }
     let bas: Date;
@@ -100,15 +117,16 @@ export function IzinModal({ aralik, onClose }: { aralik: IzinAraligi; onClose: (
       // Son günün ertesi İstanbul gece yarısı (sabit UTC+3, DST yok: +24 sa).
       son = new Date(gunBasi(bitis).getTime() + 24 * 60 * 60 * 1000);
     } else {
-      bas = new Date(baslangic);
-      son = new Date(bitis);
+      bas = new Date(istanbulInputToIso(baslangic));
+      son = new Date(istanbulInputToIso(bitis));
     }
     if (Number.isNaN(bas.getTime()) || Number.isNaN(son.getTime())) {
-      setHata("Tarihleri kontrol et.");
+      if (Number.isNaN(bas.getTime())) setBaslangicHatasi("Geçerli bir tarih girin.");
+      if (Number.isNaN(son.getTime())) setBitisHatasi("Geçerli bir tarih girin.");
       return null;
     }
     if (son <= bas) {
-      setHata("Bitiş başlangıçtan sonra olmalı.");
+      setBitisHatasi("Bitiş başlangıçtan sonra olmalı.");
       return null;
     }
     return { start_at: bas.toISOString(), end_at: son.toISOString() };
@@ -173,8 +191,10 @@ export function IzinModal({ aralik, onClose }: { aralik: IzinAraligi; onClose: (
 
   const iptalliKaydet = (e: FormEvent) => {
     e.preventDefault();
+    setHata(null);
+    setNotHatasi(null);
     if (not.trim().length < NOT_EN_AZ) {
-      setHata("İptal edilecek dersler için öğrencilere kısa bir not yaz.");
+      setNotHatasi("İptal edilecek dersler için öğrencilere kısa bir not yazın (en az 3 karakter).");
       return;
     }
     const range = isoAralik();
@@ -182,9 +202,24 @@ export function IzinModal({ aralik, onClose }: { aralik: IzinAraligi; onClose: (
   };
 
   const hataKutusu = hata && (
-    <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-base text-red-700">
-      {hata}
-    </p>
+    <div
+      role="alert"
+      className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-medium text-rose-700"
+    >
+      <svg
+        viewBox="0 0 20 20"
+        fill="currentColor"
+        className="mt-0.5 h-4 w-4 shrink-0 text-rose-500"
+        aria-hidden="true"
+      >
+        <path
+          fillRule="evenodd"
+          d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"
+          clipRule="evenodd"
+        />
+      </svg>
+      <span>{hata}</span>
+    </div>
   );
 
   // ── Dal 0: aralık mevcut bir izinle çakışıyor ──
@@ -234,7 +269,7 @@ export function IzinModal({ aralik, onClose }: { aralik: IzinAraligi; onClose: (
     const gorunen = hepsiAcik ? tum : tum.slice(0, ILK_GORUNEN);
     return (
       <Modal open onClose={onClose} title="Dersler iptal edilecek" maxWidth="max-w-lg">
-        <form onSubmit={iptalliKaydet}>
+        <form onSubmit={iptalliKaydet} noValidate>
           <p className={ACIKLAMA}>
             Bu izin {tum.length} dersi iptal eder; ödenmiş ücretler öğrencilere iade edilir. Onay
             bekleyen istekler reddedilir.
@@ -250,19 +285,21 @@ export function IzinModal({ aralik, onClose }: { aralik: IzinAraligi; onClose: (
               {hepsiAcik ? "Daha az göster" : `Daha fazla göster (${tum.length - ILK_GORUNEN})`}
             </button>
           )}
-          <label htmlFor={`${kimlik}-not`} className={`mt-5 block ${ETIKET}`}>
-            Öğrencilere not
-          </label>
-          <textarea
-            id={`${kimlik}-not`}
-            className="input mt-2 min-h-24 text-base"
+          <OutlinedTextarea
+            wrapperClassName="mt-5"
+            label="Öğrencilere not"
+            rows={3}
             maxLength={500}
             value={not}
-            onChange={(e) => setNot(e.target.value)}
+            onChange={(e) => {
+              setNot(e.target.value);
+              setNotHatasi(null);
+            }}
             placeholder="Ör. Bu tarihlerde şehir dışındayım, yeni saat için mesaj atabilirsin."
+            helper="Not, iptal bildirimiyle öğrencilere gider."
+            error={notHatasi ?? undefined}
             required
           />
-          <p className={`mt-1 ${KUCUK_ACIKLAMA}`}>Not, iptal bildirimiyle öğrencilere gider.</p>
           {hataKutusu}
           <div className="mt-6 flex flex-wrap justify-end gap-3">
             <button type="button" className={DUGME_SATIR_IKINCIL} onClick={() => setOnizleme(null)}>
@@ -281,65 +318,52 @@ export function IzinModal({ aralik, onClose }: { aralik: IzinAraligi; onClose: (
   const alanTuru = tumGun ? "date" : "datetime-local";
   return (
     <Modal open onClose={onClose} title="İzin ekle" maxWidth="max-w-lg">
-      <form onSubmit={devam} className="space-y-4">
-        <label className="flex items-center gap-3 text-base leading-6 text-slate-900">
-          <input
-            type="checkbox"
-            className="h-5 w-5 accent-marka"
-            checked={tumGun}
-            onChange={(e) => tumGunDegisti(e.target.checked)}
-          />
-          Tüm gün
-        </label>
+      <form onSubmit={devam} className="space-y-4" noValidate>
+        <CheckboxField
+          label="Tüm gün"
+          checked={tumGun}
+          onChange={(e) => tumGunDegisti(e.target.checked)}
+        />
         <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor={`${kimlik}-bas`} className={ETIKET}>
-              Başlangıç
-            </label>
-            <input
-              id={`${kimlik}-bas`}
-              key={`bas-${alanTuru}`}
-              type={alanTuru}
-              step={tumGun ? undefined : 900}
-              className="input mt-2 text-base"
-              value={baslangic}
-              onChange={(e) => setBaslangic(e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor={`${kimlik}-son`} className={ETIKET}>
-              {tumGun ? "Son gün" : "Bitiş"}
-            </label>
-            <input
-              id={`${kimlik}-son`}
-              key={`son-${alanTuru}`}
-              type={alanTuru}
-              step={tumGun ? undefined : 900}
-              className="input mt-2 text-base"
-              value={bitis}
-              onChange={(e) => setBitis(e.target.value)}
-              required
-            />
-          </div>
-        </div>
-        <div>
-          <label htmlFor={`${kimlik}-baslik`} className={ETIKET}>
-            Başlık <span className="font-normal text-slate-500">(isteğe bağlı)</span>
-          </label>
-          <input
-            id={`${kimlik}-baslik`}
-            type="text"
-            className="input mt-2 text-base"
-            maxLength={100}
-            value={baslik}
-            onChange={(e) => setBaslik(e.target.value)}
-            placeholder="Ör. Tatil"
+          <OutlinedInput
+            key={`bas-${alanTuru}`}
+            label="Başlangıç"
+            type={alanTuru}
+            step={tumGun ? undefined : 900}
+            value={baslangic}
+            error={baslangicHatasi ?? undefined}
+            onChange={(e) => {
+              setBaslangic(e.target.value);
+              setBaslangicHatasi(null);
+              setBitisHatasi(null);
+              setHata(null);
+            }}
+            required
           />
-          <p className={`mt-1 ${KUCUK_ACIKLAMA}`}>
-            Saatler 15 dakikalık adımlarla seçilir; en fazla 60 gün.
-          </p>
+          <OutlinedInput
+            key={`son-${alanTuru}`}
+            label={tumGun ? "Son gün" : "Bitiş"}
+            type={alanTuru}
+            step={tumGun ? undefined : 900}
+            value={bitis}
+            error={bitisHatasi ?? undefined}
+            onChange={(e) => {
+              setBitis(e.target.value);
+              setBitisHatasi(null);
+              setHata(null);
+            }}
+            required
+          />
         </div>
+        <OutlinedInput
+          label="Başlık (isteğe bağlı)"
+          type="text"
+          maxLength={100}
+          value={baslik}
+          onChange={(e) => setBaslik(e.target.value)}
+          placeholder="Ör. Tatil"
+          helper="Saatler Türkiye saatiyle (TSİ), 15 dakikalık adımlarla seçilir; en fazla 60 gün."
+        />
         {hataKutusu}
         <div className="flex flex-wrap justify-end gap-3 pt-2">
           <button type="button" className={DUGME_SATIR_IKINCIL} onClick={onClose}>
@@ -360,7 +384,7 @@ function DersListesi({ dersler }: { dersler: BookingOut[] }) {
       {dersler.map((b) => (
         <li key={b.id} className="px-4 py-3">
           <p className={ETIKET}>{b.client_name || ADSIZ_UYE}</p>
-          <p className={KUCUK_ACIKLAMA}>{formatRange(b.start_at, b.end_at)}</p>
+          <p className={KUCUK_ACIKLAMA}>{formatIstanbulRange(b.start_at, b.end_at)} (TSİ)</p>
         </li>
       ))}
     </ul>

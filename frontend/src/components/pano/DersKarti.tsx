@@ -13,7 +13,7 @@ import {
 } from "@/components/pano/stil";
 import { useBookingAction } from "@/hooks/useBookings";
 import { BOOKING_STATUS_LABEL, BOOKING_STATUS_STYLE } from "@/lib/bookingStatus";
-import { formatRange } from "@/lib/datetime";
+import { formatIstanbulRange } from "@/lib/datetime";
 import { getErrorMessage } from "@/lib/errors";
 import { isLessonJoinable } from "@/lib/lesson";
 import { formatTRY, parseMoney } from "@/lib/money";
@@ -69,7 +69,7 @@ export function DersKarti({
         <div className="min-w-0">
           <p className={`truncate ${ETIKET}`}>{clientName}</p>
           <p className={`mt-1 ${ACIKLAMA}`}>
-            {formatRange(booking.start_at, booking.end_at)}
+            {formatIstanbulRange(booking.start_at, booking.end_at)} (TSİ)
             {" · "}
             {yuzYuze ? "Yüz yüze" : "Online"}
             {price !== null && ` · ${formatTRY(booking.price)}`}
@@ -148,14 +148,16 @@ export function DersKarti({
                 {complete.isPending ? "Kaydediliyor…" : "Tamamla"}
               </button>
             )}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setShowCancel(true)}
-              className={DUGME_SATIR_IKINCIL}
-            >
-              İptal
-            </button>
+            {!booking.late_for_changes && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setShowCancel(true)}
+                className={DUGME_SATIR_IKINCIL}
+              >
+                İptal
+              </button>
+            )}
           </>
         ) : (
           <span

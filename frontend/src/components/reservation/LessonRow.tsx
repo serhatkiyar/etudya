@@ -54,10 +54,12 @@ export function BookingRow({
   onJoinMeeting: (booking: BookingOut) => void;
 }) {
   const payMutation = usePayBooking();
-  // Onaylanmış ama ödenmemiş ders → öğrenci ödeyebilir (escrow).
+  // Onaylanmış ama ödenmemiş veya ödemesi başarısız olmuş ders → öğrenci ödeyebilir (escrow).
+  const isPaymentFailed = booking.payment?.status === PaymentStatus.FAILED;
   const needsPayment =
     booking.status === BookingStatus.ACCEPTED &&
-    booking.payment?.status === PaymentStatus.PENDING;
+    booking.payment_channel !== "DIRECT" &&
+    (booking.payment?.status === PaymentStatus.PENDING || isPaymentFailed);
   const canJoin =
     booking.status === BookingStatus.ACCEPTED && !!booking.meeting_room;
   const joinable = canJoin && isLessonJoinable(booking.start_at, booking.end_at);
@@ -88,7 +90,9 @@ export function BookingRow({
               <button onClick={handlePay} disabled={payMutation.isPending} className={DUGME_SATIR_BIRINCIL}>
                 {payMutation.isPending
                   ? "İşleniyor…"
-                  : `Öde · ${formatTRY(booking.payment?.amount)}`}
+                  : isPaymentFailed
+                    ? `Ödemeyi tekrar dene · ${formatTRY(booking.payment?.amount)}`
+                    : `Öde · ${formatTRY(booking.payment?.amount)}`}
               </button>
             ) : (
               // Sebep LİSTE BAŞINDA bir kez söyleniyor; satırda nötr bir durum

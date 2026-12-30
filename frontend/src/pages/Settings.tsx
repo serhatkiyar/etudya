@@ -2,15 +2,16 @@ import { FormEvent, ReactNode, useEffect, useState, useId } from "react";
 import { SAYFA_BASLIGI } from "@/lib/tipografi";
 import { useMutation } from "@tanstack/react-query";
 import { AxiosError } from "axios";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { DashboardShell } from "@/components/DashboardShell";
 import { AddressSection } from "@/components/AddressSection";
 import { BillingSection } from "@/components/BillingSection";
 import { PayoutSection } from "@/components/PayoutSection";
 import { LibraryPayoutForm } from "@/components/LibraryPayoutForm";
 import { PersonalizePanel } from "@/components/PersonalizeModal";
-import { KISISELLESTIRME_ACIK } from "@/lib/ozellikBayraklari";
+import { KISISELLESTIRME_ACIK, PRO_ABONELIK_ACIK } from "@/lib/ozellikBayraklari";
 import { navForRole } from "@/lib/nav";
+import { ROUTES } from "@/lib/routes";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { requestAccountDeletion } from "@/api/users";
 import {
@@ -62,12 +63,12 @@ const SLUG_BOLUM = Object.fromEntries(
 ) as Record<string, CategoryKey>;
 
 import { PhoneEditor } from "@/components/PhoneEditor";
-
-const inputCls =
-  "w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-marka-mid focus:ring-2 focus:ring-marka/20 ";
-
-const fieldLabelCls =
-  "mb-1.5 block text-xs font-medium text-slate-500 ";
+import {
+  OutlinedInput,
+  OutlinedSelect,
+  OutlinedTextarea,
+  PasswordField,
+} from "@/components/ui/FormFields";
 
 const GENDERS = [
   { value: Gender.MALE, label: "Erkek" },
@@ -139,7 +140,7 @@ export default function Settings() {
 
   const roleNav = navForRole(user?.role_id);
 
-  const showBilling = user?.role_id === ROLE_IDS.TUTOR;
+  const showBilling = PRO_ABONELIK_ACIK && user?.role_id === ROLE_IDS.TUTOR;
   const showPayments =
     user?.role_id === ROLE_IDS.TUTOR ||
     user?.role_id === ROLE_IDS.LIBRARY_OPERATOR;
@@ -148,7 +149,7 @@ export default function Settings() {
     { key: "personal", label: "Kişisel bilgiler", icon: PersonIcon },
     { key: "security", label: "Oturum açma ve güvenlik", icon: ShieldIcon },
     ...(showBilling
-      ? [{ key: "billing" as const, label: "Billing", icon: WalletIcon }]
+      ? [{ key: "billing" as const, label: "Abonelik ve plan", icon: SlidersIcon }]
       : []),
     ...(showPayments
       ? [{ key: "payments" as const, label: "Ödeme bilgileri", icon: WalletIcon }]
@@ -198,7 +199,7 @@ export default function Settings() {
             {/* ── Sol kategori rayı ── */}
             <nav
               aria-label="Ayarlar kategorileri"
-              className="flex gap-2 overflow-x-auto pb-1 md:sticky md:top-24 md:h-fit md:flex-col md:gap-3 md:overflow-visible md:pb-0"
+              className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:sticky md:top-24 md:h-fit md:flex-col md:gap-3 md:overflow-visible md:pb-0"
             >
               {categories.map((c) => {
                 const isActive = c.key === active;
@@ -211,7 +212,7 @@ export default function Settings() {
                     // Ölçüler Preply ayarlar menüsünden (17 Eyl 2026): 16px/24px
                     // 600; aktif satır koyu + 4px marka çizgisi (masaüstünde
                     // solda, telefonda yatay kaydığı için altta), dolgu yok.
-                    className={`relative flex shrink-0 items-center gap-3 whitespace-nowrap px-4 py-2 text-left md:py-0 text-base font-semibold leading-6 transition md:w-full ${
+                    className={`relative flex min-h-[44px] shrink-0 items-center gap-3 whitespace-nowrap px-4 py-2 text-left text-base font-semibold leading-6 transition md:min-h-0 md:w-full md:py-1 ${
                       isActive
                         ? "text-slate-900 after:absolute after:inset-x-4 after:bottom-0 after:h-1 after:bg-marka after:content-[''] md:after:inset-x-auto md:after:inset-y-0 md:after:left-0 md:after:h-auto md:after:w-1"
                         : "text-slate-600 hover:text-slate-900"
@@ -225,7 +226,9 @@ export default function Settings() {
 
             {/* ── Sağ içerik ── */}
             <div className="min-w-0">
-              {active === "personal" && <PersonalSection />}
+              {active === "personal" && (
+                <PersonalSection onGoSecurity={() => setActive("security")} />
+              )}
               {active === "security" && <SecuritySection />}
               {active === "billing" && showBilling && <BillingSection />}
               {active === "payments" && showPayments && <PaymentsSection />}
@@ -305,7 +308,7 @@ function SettingRow({
           <button
             type="button"
             onClick={onToggle}
-            className="shrink-0 rounded-lg text-sm font-semibold text-slate-900 underline decoration-1 underline-offset-2 transition hover:text-slate-600 "
+            className="-mr-2 inline-flex min-h-[44px] shrink-0 items-center rounded-lg px-2 text-sm font-semibold text-slate-900 underline decoration-1 underline-offset-2 transition hover:text-slate-600"
           >
             {label}
           </button>
@@ -365,7 +368,7 @@ function PendingChangeNote({ children }: { children: React.ReactNode }) {
 }
 
 // ── Kişisel bilgiler ──
-function PersonalSection() {
+function PersonalSection({ onGoSecurity }: { onGoSecurity: () => void }) {
   const uid = useId();
   const { data: user } = useCurrentUser();
   const updateProfile = useUpdateProfile();
@@ -390,13 +393,6 @@ function PersonalSection() {
   const pendingName = nameRequests?.find(
     (r) => r.kind === "NAME" && r.status === "PENDING"
   );
-
-  const resend = useMutation({
-    mutationFn: resendEmailVerification,
-    onSuccess: (res) =>
-      toast.success(res.detail ?? "Doğrulama bağlantısı e-postana gönderildi."),
-    onError: () => toast.error("Bağlantı gönderilemedi. Biraz sonra dene."),
-  });
 
   if (!user) return null;
 
@@ -429,7 +425,7 @@ function PersonalSection() {
   // KENDİ ayar ekranı: boş durumda "Belirtilmemiş" YAZILIR — burada yokluk
   // eyleme dönüştürülebilir bir bilgidir (yanındaki alandan doldurulabilir).
   // Başkasına gösterilen yüzeylerde tam tersi geçerlidir (bkz. gorunurCinsiyet).
-  const genderLabel = gorunurCinsiyet(user.gender) ?? "Belirtilmemiş";
+  const genderLabel = gorunurCinsiyet(user.gender);
 
   return (
     <section>
@@ -437,8 +433,17 @@ function PersonalSection() {
         Kişisel bilgiler
       </h2>
       <p className="mb-3 text-sm text-slate-500 ">
-        Hesabına ait temel bilgiler. Profil fotoğrafı, hakkımda ve eğitim
-        bilgilerini Profil sayfandan düzenleyebilirsin.
+        {user.role_id === ROLE_IDS.TUTOR ? (
+          <>
+            Hesabına ait temel kimlik bilgileri. İlan fotoğrafı, biyografi ve eğitim bilgilerini{" "}
+            <Link to={ROUTES.tutorListing} className="font-semibold text-marka-metin hover:underline">
+              Profilim
+            </Link>{" "}
+            sekmesinden düzenleyebilirsin.
+          </>
+        ) : (
+          "Hesabına ait temel kimlik ve iletişim bilgileri."
+        )}
       </p>
 
       <div className="rounded-2xl bg-white px-5 shadow-sm ring-1 ring-slate-100 sm:px-6">
@@ -482,33 +487,29 @@ function PersonalSection() {
               )
             )}
             <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor={`${uid}-ad`} className={fieldLabelCls}>Ad</label>
-                <input id={`${uid}-ad`}
-                  className={inputCls}
-                  value={firstName}
-                  maxLength={75}
-                  autoFocus
-                  disabled={!!pendingName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                />
-              </div>
-              <div>
-                <label htmlFor={`${uid}-soyad`} className={fieldLabelCls}>Soyad</label>
-                <input id={`${uid}-soyad`}
-                  className={inputCls}
-                  value={lastName}
-                  maxLength={75}
-                  disabled={!!pendingName}
-                  onChange={(e) => setLastName(e.target.value)}
-                />
-              </div>
+              <OutlinedInput
+                id={`${uid}-ad`}
+                label="Ad"
+                value={firstName}
+                maxLength={75}
+                autoFocus
+                disabled={!!pendingName}
+                onChange={(e) => setFirstName(e.target.value)}
+              />
+              <OutlinedInput
+                id={`${uid}-soyad`}
+                label="Soyad"
+                value={lastName}
+                maxLength={75}
+                disabled={!!pendingName}
+                onChange={(e) => setLastName(e.target.value)}
+              />
             </div>
             {nameLocked && !pendingName && (
               <div className="mt-3">
-                <label htmlFor={`${uid}-degisiklik-gerekcesi`} className={fieldLabelCls}>Değişiklik gerekçesi</label>
-                <textarea id={`${uid}-degisiklik-gerekcesi`}
-                  className={inputCls}
+                <OutlinedTextarea
+                  id={`${uid}-degisiklik-gerekcesi`}
+                  label="Değişiklik gerekçesi"
                   rows={2}
                   maxLength={500}
                   value={nameReason}
@@ -524,10 +525,12 @@ function PersonalSection() {
         </SettingRow>
 
 
-        {/* E-posta (salt-okunur + doğrulama) */}
+        {/* E-posta (salt-okunur + doğrulama durumu; yeniden gönderim Güvenlik sekmesinde tek yerde) */}
         <SettingRow
           title="E-posta adresi"
-          editable={false}
+          editable={!user.email_verified}
+          actionLabel="Doğrula"
+          onToggle={onGoSecurity}
           value={
             <span className="flex flex-wrap items-center gap-2">
               {user.email}
@@ -536,14 +539,9 @@ function PersonalSection() {
                   Doğrulandı
                 </span>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => resend.mutate()}
-                  disabled={resend.isPending}
-                  className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700 transition hover:bg-amber-100 disabled:opacity-60 "
-                >
-                  {resend.isPending ? "Gönderiliyor…" : "Doğrulanmadı · yeniden gönder"}
-                </button>
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">
+                  Doğrulanmadı
+                </span>
               )}
             </span>
           }
@@ -585,6 +583,12 @@ function PersonalSection() {
         >
           <PhoneEditor
             initialPhone={user.phone ?? ""}
+            isAlreadyVerified={Boolean(user.phone_verified)}
+            helperText={
+              user.role_id === ROLE_IDS.TUTOR
+                ? "Profil doğrulaması ve ders talebi bildirimleri için gereklidir."
+                : "Yalnızca ders onayı ve acil bilgilendirmeler için kullanılır."
+            }
             onDone={() => setOpen(null)}
           />
         </SettingRow>
@@ -603,13 +607,14 @@ function PersonalSection() {
               save({ birth_date: birthDate || null });
             }}
           >
-            <label htmlFor={`${uid}-dogum-tarihi`} className={fieldLabelCls}>Doğum tarihi</label>
-            <input id={`${uid}-dogum-tarihi`}
+            <OutlinedInput
+              id={`${uid}-dogum-tarihi`}
+              label="Doğum tarihi"
               type="date"
               max={todayStr}
-              className={inputCls}
               value={birthDate}
               autoFocus
+              wrapperClassName="max-w-xs"
               onChange={(e) => setBirthDate(e.target.value)}
             />
             <EditActions saving={updateProfile.isPending} onCancel={() => setOpen(null)} />
@@ -630,11 +635,12 @@ function PersonalSection() {
               save({ gender: gender || null });
             }}
           >
-            <label htmlFor={`${uid}-cinsiyet`} className={fieldLabelCls}>Cinsiyet</label>
-            <select id={`${uid}-cinsiyet`}
-              className={inputCls}
+            <OutlinedSelect
+              id={`${uid}-cinsiyet`}
+              label="Cinsiyet"
               value={gender}
               autoFocus
+              wrapperClassName="max-w-xs"
               onChange={(e) => setGender(e.target.value as Gender | "")}
             >
               <option value="">Belirtilmemiş</option>
@@ -643,7 +649,7 @@ function PersonalSection() {
                   {g.label}
                 </option>
               ))}
-            </select>
+            </OutlinedSelect>
             <EditActions saving={updateProfile.isPending} onCancel={() => setOpen(null)} />
           </form>
         </SettingRow>
@@ -662,8 +668,17 @@ function PaymentsSection() {
         Ödeme bilgileri
       </h2>
       <p className="mb-5 text-sm text-slate-500 ">
-        Hakedişin, kayıtlı IBAN'ına banka havalesiyle ödenir; ödeme kaydı
-        platformda tutulur. Tutarlar ve işlem dökümü <strong>Bakiyem</strong> sayfasında.
+        {user.role_id === ROLE_IDS.TUTOR ? (
+          <>
+            Hakedişin kayıtlı IBAN'ına banka havalesiyle ödenir; güncel bakiyeni üst çubuktaki{" "}
+            <strong>Cüzdan</strong> bölümünden takip edebilirsin.
+          </>
+        ) : (
+          <>
+            Hakedişin, kayıtlı IBAN'ına banka havalesiyle ödenir; ödeme kaydı platformda
+            tutulur. Tutarlar ve işlem dökümü <strong>Bakiyem</strong> sayfasında.
+          </>
+        )}
       </p>
       {user.role_id === ROLE_IDS.TUTOR ? <PayoutSection /> : <OperatorPayout />}
     </section>
@@ -755,18 +770,24 @@ function SecuritySection() {
       </p>
 
       <div className="rounded-2xl bg-white px-5 shadow-sm ring-1 ring-slate-100 sm:px-6">
-        {/* Şifre. Parolasız (Google ile açılmış) hesapta bu form HİÇBİR ZAMAN
-            çalışmazdı: "mevcut şifre" sorulur, oysa yoktur. Bu yüzden satır
-            forma değil, parola belirlemeyi sağlayan "Şifremi unuttum" akışına
-            yönlendirir; `reset_password` mevcut parolayı zaten sormuyor. */}
+        {/* Şifre. Şifresiz (Google ile açılmış) hesapta mevcut şifre sorulmaz;
+            "Şifremi unuttum" akışıyla yeni şifre belirleme bağlantısı sunulur. */}
         {user?.has_password === false ? (
           <SettingRow
             title="Şifre"
-            value="Bu hesap Google ile açıldı, parolası yok."
+            value={
+              <div className="space-y-2">
+                <p>Bu hesap Google ile açıldı; şifre tanımlanmamış.</p>
+                <Link
+                  to={ROUTES.forgotPassword}
+                  className="inline-flex min-h-[36px] items-center text-sm font-semibold text-marka-metin hover:underline"
+                >
+                  Şifre belirle →
+                </Link>
+              </div>
+            }
             editable={false}
-          >
-            <div />
-          </SettingRow>
+          />
         ) : (
         <SettingRow
           title="Şifre"
@@ -782,48 +803,36 @@ function SecuritySection() {
         >
           <form onSubmit={submitPassword} className="max-w-md">
             <div className="space-y-3">
-              <div>
-                <label htmlFor={`${uid}-mevcut-sifre`} className={fieldLabelCls}>Mevcut şifre</label>
-                <input id={`${uid}-mevcut-sifre`}
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  autoFocus
-                  className={inputCls}
-                  value={current}
-                  onChange={(e) => setCurrent(e.target.value)}
-                />
-              </div>
-              <div>
-                <label htmlFor={`${uid}-yeni-sifre`} className={fieldLabelCls}>Yeni şifre</label>
-                <input id={`${uid}-yeni-sifre`}
-                  type="password"
-                  required
-                  minLength={8}
-                  maxLength={128}
-                  autoComplete="new-password"
-                  placeholder="En az 8 karakter"
-                  className={inputCls}
-                  value={next}
-                  onChange={(e) => setNext(e.target.value)}
-                />
-              </div>
-              <div>
-                <label htmlFor={`${uid}-yeni-sifre-tekrar`} className={fieldLabelCls}>Yeni şifre (tekrar)</label>
-                <input id={`${uid}-yeni-sifre-tekrar`}
-                  type="password"
-                  required
-                  autoComplete="new-password"
-                  className={`${inputCls} ${
-                    pwMismatch ? "border-red-300 focus:border-red-400 focus:ring-red-100" : ""
-                  }`}
-                  value={confirm}
-                  onChange={(e) => setConfirm(e.target.value)}
-                />
-                {pwMismatch && (
-                  <p className="mt-1 text-xs text-red-500">Şifreler eşleşmiyor.</p>
-                )}
-              </div>
+              <PasswordField
+                id={`${uid}-mevcut-sifre`}
+                label="Mevcut şifre"
+                required
+                autoComplete="current-password"
+                autoFocus
+                value={current}
+                onChange={(e) => setCurrent(e.target.value)}
+              />
+              <PasswordField
+                id={`${uid}-yeni-sifre`}
+                label="Yeni şifre"
+                required
+                minLength={8}
+                maxLength={128}
+                autoComplete="new-password"
+                placeholder="En az 8 karakter"
+                value={next}
+                onChange={(e) => setNext(e.target.value)}
+              />
+              <PasswordField
+                id={`${uid}-yeni-sifre-tekrar`}
+                label="Yeni şifre (tekrar)"
+                required
+                autoComplete="new-password"
+                value={confirm}
+                error={pwMismatch ? "Şifreler eşleşmiyor." : undefined}
+                validated={confirm.length >= 8 && !pwMismatch && next === confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+              />
             </div>
             <EditActions
               saving={changePassword.isPending}
@@ -872,7 +881,11 @@ function DataAndAccountSection() {
   const uid = useId();
   const { data: user } = useCurrentUser();
   const download = useDownloadMyData();
-  const { data: eligibility } = useDeletionEligibility();
+  const {
+    data: eligibility,
+    isError: eligibilityError,
+    refetch: refetchEligibility,
+  } = useDeletionEligibility();
   const deleteAccount = useDeleteMyAccount();
   // Parolasiz hesabin silme onayi: e-postaya tek kullanimlik baglanti gider.
   const silmeOnayiIste = useMutation({
@@ -943,7 +956,18 @@ function DataAndAccountSection() {
         <SettingRow
           title="Hesabımı sil"
           value={
-            eligibility?.can_delete === false ? (
+            eligibilityError ? (
+              <span className="flex flex-wrap items-center gap-2 text-rose-700" role="alert">
+                Silme uygunluğu kontrol edilemedi.
+                <button
+                  type="button"
+                  onClick={() => void refetchEligibility()}
+                  className="font-semibold underline underline-offset-2"
+                >
+                  Tekrar dene
+                </button>
+              </span>
+            ) : eligibility?.can_delete === false ? (
               <span className="text-amber-600 ">
                 {eligibility.reason}
               </span>
@@ -951,7 +975,7 @@ function DataAndAccountSection() {
               "Kimlik ve iletişim bilgilerin geri alınamaz biçimde silinir."
             )
           }
-          editable={eligibility?.can_delete !== false}
+          editable={!eligibilityError && eligibility?.can_delete !== false}
           actionLabel={open ? "Vazgeç" : "Hesabımı sil"}
           isOpen={open}
           onToggle={() => {
@@ -973,48 +997,46 @@ function DataAndAccountSection() {
             <div className="space-y-3">
               {parolasiz ? (
                 <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
-                  Bu hesap Google ile açıldı ve parolası yok. Onaylayınca
+                  Bu hesap Google ile açıldı ve şifresi yok. Onaylayınca
                   e-posta adresine tek kullanımlık bir silme bağlantısı
                   göndereceğiz.
                 </p>
               ) : (
-                <div>
-                  <label htmlFor={`${uid}-parolan`} className={fieldLabelCls}>Parolan</label>
-                  <input id={`${uid}-parolan`}
-                    type="password"
-                    required
-                    autoComplete="current-password"
-                    className={inputCls}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </div>
-              )}
-              <div>
-                <label className={fieldLabelCls}>
-                  Onaylamak için <code>{CONFIRM_WORD}</code> yaz
-                </label>
-                <input
-                  type="text"
+                <PasswordField
+                  id={`${uid}-sifre`}
+                  label="Şifren"
                   required
-                  className={inputCls}
-                  value={confirmText}
-                  onChange={(e) => setConfirmText(e.target.value)}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                 />
-              </div>
+              )}
+              <OutlinedInput
+                id={`${uid}-onay`}
+                label={`Onaylamak için ${CONFIRM_WORD} yaz`}
+                type="text"
+                required
+                placeholder={CONFIRM_WORD}
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+              />
             </div>
             <div className="flex justify-end gap-2 py-4">
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="rounded-xl px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 "
+                className="min-h-[44px] rounded-xl px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
               >
                 Vazgeç
               </button>
               <button
                 type="submit"
-                disabled={!canSubmit || deleteAccount.isPending}
-                className="rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={
+                  !canSubmit ||
+                  deleteAccount.isPending ||
+                  silmeOnayiIste.isPending
+                }
+                className="min-h-[44px] rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {parolasiz
                   ? silmeOnayiIste.isPending

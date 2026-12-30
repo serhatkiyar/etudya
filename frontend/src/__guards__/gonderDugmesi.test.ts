@@ -83,8 +83,8 @@ import { disabledDugmeleri, tabanSayimi, tabanTaramasi } from "../../scripts/gon
  *                 paketin işi; burada isimle duruyor ki büyümesin.
  */
 const KAYIT: Record<string, "islem" | "sinir" | "secim" | "onkosul" | "gecerlilik-borc"> = {
-  // ── islem: gönderim uçuşta ──
-  "src/components/DashboardShell.tsx <button> resendVerify.isPending": "islem",
+  // ── islem: gönderim uçuşta / 60sn geri sayım ──
+  "src/components/DashboardShell.tsx <button> resendVerify.isPending || verifyCooldown > 0": "islem",
   "src/components/ImageCropModal.tsx <button> isUploading": "islem",
   "src/components/LibraryBookmarkButton.tsx <button> toggle.isPending": "islem",
   "src/components/LibraryMediaManager.tsx <button> busy": "islem",

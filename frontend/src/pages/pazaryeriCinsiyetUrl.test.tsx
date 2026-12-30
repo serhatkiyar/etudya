@@ -22,6 +22,7 @@
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { HelmetProvider } from "react-helmet-async";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -96,12 +97,14 @@ function ciz(adres: string) {
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
   return render(
-    <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[adres]}>
-        <Marketplace />
-        <AdresGozcusu />
-      </MemoryRouter>
-    </QueryClientProvider>
+    <HelmetProvider>
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[adres]}>
+          <Marketplace />
+          <AdresGozcusu />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </HelmetProvider>
   );
 }
 

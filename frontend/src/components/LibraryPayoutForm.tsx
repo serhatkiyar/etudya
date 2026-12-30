@@ -1,3 +1,4 @@
+import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -9,9 +10,19 @@ import {
   useYuzeyKirliFormBekcisi,
 } from "@/components/admin/ui2/duzenlemeYuzeyi";
 import { Form, sunucuHatasiniUygula } from "@/components/admin/ui2/form";
+import { OutlinedInput, PhoneNumberField } from "@/components/ui/FormFields";
 import { getErrorMessage } from "@/lib/errors";
 import { toast } from "@/store/toastStore";
 import type { PayoutStatus } from "@/types";
+
+function buildPhonePayload(dial: string, national: string): string | null {
+  const digits = national.replace(/\D/g, "");
+  if (!digits) return null;
+  if (dial === "+90" && digits.startsWith("0")) {
+    return `${dial}${digits.slice(1)}`;
+  }
+  return `${dial}${digits}`;
+}
 
 const STATUS_META: Record<PayoutStatus, { label: string; cls: string }> = {
   NONE: { label: "Bilgi yok", cls: "bg-slate-100 text-slate-600 " },
@@ -69,6 +80,8 @@ const SIRA = ["contact_name", "contact_email", "iban", "tckn", "gsm"] as const;
  * bilmemeli.
  */
 export function LibraryPayoutForm({ libraryId }: { libraryId: number }) {
+  const uid = useId();
+  const [gsmDial, setGsmDial] = useState("+90");
   const qc = useQueryClient();
   const { data: payout } = useQuery({
     queryKey: ["library-payout", libraryId],
@@ -109,7 +122,7 @@ export function LibraryPayoutForm({ libraryId }: { libraryId: number }) {
         {
           iban: deger.iban.replace(/\s+/g, "").toUpperCase(),
           tckn: deger.tckn.trim(),
-          gsm: deger.gsm.trim() || null,
+          gsm: buildPhonePayload(gsmDial, deger.gsm),
           contact_name: deger.contact_name.trim(),
           contact_email: deger.contact_email.trim(),
         },
@@ -125,7 +138,10 @@ export function LibraryPayoutForm({ libraryId }: { libraryId: number }) {
     },
     (hatalar) => {
       const alan = SIRA.find((a) => hatalar[a]);
-      if (alan) form.setFocus(alan);
+      if (alan) {
+        form.setFocus(alan);
+        document.getElementById(`${uid}-${alan}`)?.focus();
+      }
     }
   );
 
@@ -162,27 +178,34 @@ export function LibraryPayoutForm({ libraryId }: { libraryId: number }) {
           <Form.Field
             control={form.control}
             name="contact_name"
-            render={({ field }) => (
-              <Form.Item>
-                <Form.Label>Sorumlu kişi adı soyadı</Form.Label>
-                <Form.Control>
-                  <input className="input" autoComplete="name" {...field} />
-                </Form.Control>
-                <Form.ErrorMessage />
-              </Form.Item>
+            render={({ field, fieldState }) => (
+              <OutlinedInput
+                id={`${uid}-contact_name`}
+                label="Sorumlu kişi adı soyadı"
+                autoComplete="name"
+                name={field.name}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                error={fieldState.error?.message}
+              />
             )}
           />
           <Form.Field
             control={form.control}
             name="contact_email"
-            render={({ field }) => (
-              <Form.Item>
-                <Form.Label>E-posta</Form.Label>
-                <Form.Control>
-                  <input className="input" type="email" autoComplete="email" {...field} />
-                </Form.Control>
-                <Form.ErrorMessage />
-              </Form.Item>
+            render={({ field, fieldState }) => (
+              <OutlinedInput
+                id={`${uid}-contact_email`}
+                label="E-posta"
+                type="email"
+                autoComplete="email"
+                name={field.name}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                error={fieldState.error?.message}
+              />
             )}
           />
         </div>
@@ -190,51 +213,54 @@ export function LibraryPayoutForm({ libraryId }: { libraryId: number }) {
         <Form.Field
           control={form.control}
           name="iban"
-          render={({ field }) => (
-            <Form.Item>
-              <Form.Label>IBAN</Form.Label>
-              <Form.Control>
-                <input className="input font-mono" placeholder="TR00 0000 …" {...field} />
-              </Form.Control>
-              <Form.ErrorMessage />
-            </Form.Item>
+          render={({ field, fieldState }) => (
+            <OutlinedInput
+              id={`${uid}-iban`}
+              label="IBAN"
+              className="font-mono"
+              placeholder="TR00 0000 …"
+              name={field.name}
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              error={fieldState.error?.message}
+            />
           )}
         />
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Form.Field
-            control={form.control}
-            name="tckn"
-            render={({ field }) => (
-              <Form.Item>
-                <Form.Label>Sorumlu TCKN (11 hane)</Form.Label>
-                <Form.Control>
-                  <input
-                    className="input"
-                    maxLength={11}
-                    inputMode="numeric"
-                    {...field}
-                    onChange={(e) => field.onChange(e.target.value.replace(/\D/g, ""))}
-                  />
-                </Form.Control>
-                <Form.ErrorMessage />
-              </Form.Item>
-            )}
-          />
-          <Form.Field
-            control={form.control}
-            name="gsm"
-            render={({ field }) => (
-              <Form.Item>
-                <Form.Label optional>Telefon</Form.Label>
-                <Form.Control>
-                  <input className="input" maxLength={20} inputMode="tel" {...field} />
-                </Form.Control>
-                <Form.ErrorMessage />
-              </Form.Item>
-            )}
-          />
-        </div>
+        <Form.Field
+          control={form.control}
+          name="tckn"
+          render={({ field, fieldState }) => (
+            <OutlinedInput
+              id={`${uid}-tckn`}
+              label="Sorumlu TCKN (11 hane)"
+              maxLength={11}
+              inputMode="numeric"
+              name={field.name}
+              value={field.value}
+              onChange={(e) => field.onChange(e.target.value.replace(/\D/g, ""))}
+              onBlur={field.onBlur}
+              error={fieldState.error?.message}
+            />
+          )}
+        />
+
+        <Form.Field
+          control={form.control}
+          name="gsm"
+          render={({ field, fieldState }) => (
+            <PhoneNumberField
+              id={`${uid}-gsm`}
+              label="Telefon (opsiyonel)"
+              dialCode={gsmDial}
+              onDialCodeChange={setGsmDial}
+              nationalNumber={field.value}
+              onNationalNumberChange={field.onChange}
+              error={fieldState.error?.message}
+            />
+          )}
+        />
 
         <div className="flex justify-end">
           {/* Düğme geçerlilikle KAPANMAZ (kilitli karar). */}

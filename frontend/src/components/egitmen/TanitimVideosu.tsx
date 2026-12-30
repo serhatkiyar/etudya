@@ -53,7 +53,7 @@ export function TanitimVideosu({
           autoPlay
           muted
           playsInline
-          preload="auto"
+          preload="metadata"
           poster={video.poster_url ?? undefined}
           aria-label={baslik}
           controlsList="nodownload"

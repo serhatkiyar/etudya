@@ -10,7 +10,7 @@
 //
 // Geçmiş kayıtlar varsayılan olarak KAPALI: ekranın işi "sırada ne var",
 // arşiv değil.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { SAYFA_BASLIGI } from "@/lib/tipografi";
 import {
   ACIKLAMA,
@@ -43,6 +43,7 @@ import { ROUTES } from "@/lib/routes";
 import { useDerseKatil } from "@/hooks/useDerseKatil";
 import { BookingStatus, PaymentStatus } from "@/types";
 import { BookingRow, PAY_CLOSED_NOTICE_ID } from "@/components/reservation/LessonRow";
+import { onayDurumu } from "@/lib/dersOnayi";
 import type { ReservationItem } from "@/lib/reservationModel";
 import type { BookingOut, RegistrationOut, StudyReservationOut } from "@/types";
 import { ADSIZ_UYE } from "@/lib/roles";
@@ -139,19 +140,42 @@ export function ReservationsList({
 } = {}) {
   const denemeAcik = turler.includes("deneme");
   const calismaAcik = turler.includes("calisma");
-  const { data: dersler, isLoading: dersYukleniyor } = useBookings({ limit: 100 });
-  const { data: kayitlar, isLoading: kayitYukleniyor } = useMyRegistrations(denemeAcik);
-  const { data: calismalar, isLoading: calismaYukleniyor } =
-    useMyStudyReservations(calismaAcik);
+  const derslerAcik = turler.includes("ders");
+  const {
+    data: dersler,
+    isLoading: dersYukleniyor,
+    isError: dersHata,
+    refetch: dersYenile,
+  } = useBookings({ limit: 100 });
+  const {
+    data: kayitlar,
+    isLoading: kayitYukleniyor,
+    isError: kayitHata,
+    refetch: kayitYenile,
+  } = useMyRegistrations(denemeAcik);
+  const {
+    data: calismalar,
+    isLoading: calismaYukleniyor,
+    isError: calismaHata,
+    refetch: calismaYenile,
+  } = useMyStudyReservations(calismaAcik);
   const derseKatil = useDerseKatil();
   const { data: availability } = usePaymentAvailability();
   const [gecmisAcik, setGecmisAcik] = useState(false);
+  // Canlı derse katılma penceresi (T-15dk) sayfa yenilemeden aktifleşsin.
+  const [, setSaatTik] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setSaatTik((v) => v + 1), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const yukleniyor = dersYukleniyor || kayitYukleniyor || calismaYukleniyor;
+  const hataVar =
+    (derslerAcik && dersHata) || (denemeAcik && kayitHata) || (calismaAcik && calismaHata);
 
   const tumu = useMemo<Satir[]>(() => {
     const liste: Satir[] = [
-      ...(turler.includes("ders") ? dersler ?? [] : []).map((b) => ({
+      ...(derslerAcik ? dersler ?? [] : []).map((b) => ({
         tur: "ders" as const,
         item: toReservationItem(b),
         ham: b,
@@ -173,10 +197,22 @@ export function ReservationsList({
       const bt = b.item.baslangic ? new Date(b.item.baslangic).getTime() : 0;
       return at - bt;
     });
-  }, [dersler, kayitlar, calismalar, turler, denemeAcik, calismaAcik]);
+  }, [dersler, kayitlar, calismalar, derslerAcik, denemeAcik, calismaAcik]);
 
-  const yaklasan = tumu.filter((s) => !GECMIS.has(s.item.durum));
-  const gecmis = tumu.filter((s) => GECMIS.has(s.item.durum));
+  // Öğrenci onayı bekleyen dersler tamamlanmış olsa bile aktif aksiyon taşıdığı için
+  // kapalı geçmişe gömülmez.
+  const aksiyonluGecmis = (s: Satir) =>
+    s.tur === "ders" && onayDurumu(s.ham) === "bekliyor";
+  const yaklasan = tumu.filter((s) => !GECMIS.has(s.item.durum) || aksiyonluGecmis(s));
+  // Geçmiş kayıtlar en yeniden en eskiye sıralanır.
+  const gecmis = tumu
+    .filter((s) => GECMIS.has(s.item.durum) && !aksiyonluGecmis(s))
+    .slice()
+    .sort((a, b) => {
+      const at = a.item.baslangic ? new Date(a.item.baslangic).getTime() : 0;
+      const bt = b.item.baslangic ? new Date(b.item.baslangic).getTime() : 0;
+      return bt - at;
+    });
 
   // Uyarı şeritleri yalnız GERÇEKTEN ödeme bekleyen kayıt varsa çıkar; aksi
   // hâlde ilgisiz bir uyarı olurdu.
@@ -184,7 +220,9 @@ export function ReservationsList({
     (s) =>
       s.tur === "ders" &&
       s.ham.status === BookingStatus.ACCEPTED &&
-      s.ham.payment?.status === PaymentStatus.PENDING,
+      s.ham.payment_channel !== "DIRECT" &&
+      (s.ham.payment?.status === PaymentStatus.PENDING ||
+        s.ham.payment?.status === PaymentStatus.FAILED),
   );
   const kutuphaneOdemesiBekliyor = yaklasan.some(
     (s) => s.tur !== "ders" && s.item.durum === "BEKLIYOR",
@@ -197,6 +235,31 @@ export function ReservationsList({
         {Array.from({ length: 3 }).map((_, i) => (
           <div key={i} className="h-20 animate-pulse rounded-lg bg-slate-100" />
         ))}
+      </div>
+    );
+  }
+
+  if (hataVar && tumu.length === 0) {
+    return (
+      <div
+        role="alert"
+        className="rounded-lg border border-slate-200 bg-white px-6 py-12 text-center"
+      >
+        <p className={ETIKET}>Derslerin yüklenemedi</p>
+        <p className={`mt-1 ${ACIKLAMA}`}>
+          Bağlantını kontrol edip tekrar dene.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            if (derslerAcik && dersHata) void dersYenile();
+            if (denemeAcik && kayitHata) void kayitYenile();
+            if (calismaAcik && calismaHata) void calismaYenile();
+          }}
+          className={`mt-5 ${DUGME_BIRINCIL}`}
+        >
+          Tekrar dene
+        </button>
       </div>
     );
   }

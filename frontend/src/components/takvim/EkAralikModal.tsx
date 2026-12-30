@@ -5,10 +5,10 @@ import {
   DUGME_SATIR_BIRINCIL,
   DUGME_SATIR_IKINCIL,
   DUGME_SATIR_TEHLIKE,
-  ETIKET,
   KUCUK_ACIKLAMA,
 } from "@/components/pano/stil";
 import { izinAraligiMetni } from "@/components/takvim/IzinModal";
+import { OutlinedInput, OutlinedSelect } from "@/components/ui/FormFields";
 import { Modal } from "@/components/ui/Modal";
 import { useCreateEkAralik, useDeleteEkAralik, useEkAraliklar } from "@/hooks/useEkAralik";
 import { istanbulInputToIso } from "@/lib/datetime";
@@ -107,7 +107,6 @@ export function EkAralikModal({
 }
 
 function EkleFormu({ aralik, onClose }: { aralik?: EkAralik; onClose: () => void }) {
-  const kimlik = useId();
   const [ilk] = useState(() => {
     const bas = aralik?.baslangic ?? new Date();
     const son = aralik?.bitis ?? new Date(bas.getTime() + 2 * 60 * 60 * 1000);
@@ -118,20 +117,25 @@ function EkleFormu({ aralik, onClose }: { aralik?: EkAralik; onClose: () => void
   const [sonGun, setSonGun] = useState(ilk.son.gun);
   const [sonSaat, setSonSaat] = useState(ilk.son.saat);
   const [hata, setHata] = useState<string | null>(null);
+  const [basGunHatasi, setBasGunHatasi] = useState<string | null>(null);
+  const [sonGunHatasi, setSonGunHatasi] = useState<string | null>(null);
 
   const olustur = useCreateEkAralik();
 
   const kaydet = (e: FormEvent) => {
     e.preventDefault();
     setHata(null);
+    setBasGunHatasi(null);
+    setSonGunHatasi(null);
     if (!basGun || !sonGun) {
-      setHata("Başlangıç ve bitiş tarihini seç.");
+      if (!basGun) setBasGunHatasi("Başlangıç tarihini seçin.");
+      if (!sonGun) setSonGunHatasi("Bitiş tarihini seçin.");
       return;
     }
     const start_at = istanbulInputToIso(`${basGun}T${basSaat}`);
     const end_at = istanbulInputToIso(`${sonGun}T${sonSaat}`);
     if (new Date(end_at) <= new Date(start_at)) {
-      setHata("Bitiş başlangıçtan sonra olmalı.");
+      setHata("Bitiş zamanı başlangıçtan sonra olmalı.");
       return;
     }
     olustur.mutate(
@@ -151,57 +155,65 @@ function EkleFormu({ aralik, onClose }: { aralik?: EkAralik; onClose: () => void
     );
   };
 
-  const saatSecimi = (id: string, deger: string, degis: (v: string) => void, etiket: string) => (
-    <select
-      id={id}
-      aria-label={etiket}
-      className="input text-base"
-      value={deger}
-      onChange={(e) => degis(e.target.value)}
-    >
-      {SAATLER.map((s) => (
-        <option key={s} value={s}>
-          {s}
-        </option>
-      ))}
-    </select>
-  );
-
   return (
-    <form onSubmit={kaydet} className="space-y-4">
+    <form onSubmit={kaydet} className="space-y-4" noValidate>
       <p className={ACIKLAMA}>En fazla 24 saatlik aralık seç. Haftalık müsaitliğin değişmez.</p>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label htmlFor={`${kimlik}-bas`} className={ETIKET}>
-            Başlangıç
-          </label>
-          <div className="mt-2 grid grid-cols-[minmax(0,1fr)_6.5rem] gap-2">
-            <input
-              id={`${kimlik}-bas`}
-              type="date"
-              className="input text-base"
-              value={basGun}
-              onChange={(e) => setBasGun(e.target.value)}
-              required
-            />
-            {saatSecimi(`${kimlik}-bas-saat`, basSaat, setBasSaat, "Başlangıç saati")}
-          </div>
+      <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_9.5rem]">
+          <OutlinedInput
+            label="Başlangıç tarihi"
+            type="date"
+            value={basGun}
+            error={basGunHatasi ?? undefined}
+            onChange={(e) => {
+              setBasGun(e.target.value);
+              setBasGunHatasi(null);
+              setHata(null);
+            }}
+            required
+          />
+          <OutlinedSelect
+            label="Başlangıç saati"
+            value={basSaat}
+            onChange={(e) => {
+              setBasSaat(e.target.value);
+              setHata(null);
+            }}
+          >
+            {SAATLER.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </OutlinedSelect>
         </div>
-        <div>
-          <label htmlFor={`${kimlik}-son`} className={ETIKET}>
-            Bitiş
-          </label>
-          <div className="mt-2 grid grid-cols-[minmax(0,1fr)_6.5rem] gap-2">
-            <input
-              id={`${kimlik}-son`}
-              type="date"
-              className="input text-base"
-              value={sonGun}
-              onChange={(e) => setSonGun(e.target.value)}
-              required
-            />
-            {saatSecimi(`${kimlik}-son-saat`, sonSaat, setSonSaat, "Bitiş saati")}
-          </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_9.5rem]">
+          <OutlinedInput
+            label="Bitiş tarihi"
+            type="date"
+            value={sonGun}
+            error={sonGunHatasi ?? undefined}
+            onChange={(e) => {
+              setSonGun(e.target.value);
+              setSonGunHatasi(null);
+              setHata(null);
+            }}
+            required
+          />
+          <OutlinedSelect
+            label="Bitiş saati"
+            value={sonSaat}
+            onChange={(e) => {
+              setSonSaat(e.target.value);
+              setHata(null);
+            }}
+          >
+            {SAATLER.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </OutlinedSelect>
         </div>
       </div>
       <p className={KUCUK_ACIKLAMA}>
@@ -209,9 +221,24 @@ function EkleFormu({ aralik, onClose }: { aralik?: EkAralik; onClose: () => void
         açılabilir.
       </p>
       {hata && (
-        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-base text-red-700">
-          {hata}
-        </p>
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-medium text-rose-700"
+        >
+          <svg
+            viewBox="0 0 20 20"
+            fill="currentColor"
+            className="mt-0.5 h-4 w-4 shrink-0 text-rose-500"
+            aria-hidden="true"
+          >
+            <path
+              fillRule="evenodd"
+              d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"
+              clipRule="evenodd"
+            />
+          </svg>
+          <span>{hata}</span>
+        </div>
       )}
       <div className="flex flex-wrap justify-end gap-3 pt-2">
         <button type="button" className={DUGME_SATIR_IKINCIL} onClick={onClose}>

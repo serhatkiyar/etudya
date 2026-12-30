@@ -32,7 +32,7 @@ export function OzgecmisBolumu({ educations }: { educations: Education[] | undef
   );
 
   return (
-    <section aria-labelledby="ozgecmis-baslik">
+    <section id="egitim" aria-labelledby="ozgecmis-baslik" className="scroll-mt-24">
       <h2 id="ozgecmis-baslik" className="text-xl font-bold text-slate-900">
         Özgeçmiş
       </h2>

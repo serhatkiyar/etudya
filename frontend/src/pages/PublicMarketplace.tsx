@@ -1,5 +1,5 @@
 import { KART_IZGARASI } from "@/components/kartIzgarasi";
-import { type CSSProperties, useEffect, useMemo, useState, useCallback } from "react";
+import { type CSSProperties, useMemo, useState, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   limitForPage,
@@ -10,8 +10,9 @@ import { Seo } from "@/components/Seo";
 import { TutorCard } from "@/components/TutorCard";
 import { FeaturedTutorBlock } from "@/components/FeaturedTutorBlock";
 import { useTutorSearch } from "@/hooks/useTutorSearch";
-import { useDebounce } from "@/hooks/useDebounce";
+import { useGeriDonus } from "@/hooks/useGeriDonus";
 import { getErrorMessage } from "@/lib/errors";
+import { ROUTES } from "@/lib/routes";
 import { TeachingMode } from "@/types";
 import type { FeaturedTutorParams, TutorSearchParams } from "@/api/tutors";
 import { CategoryBar, type CategoryKey } from "@/components/CategoryBar";
@@ -30,9 +31,21 @@ import { FiltreAcilir } from "@/components/FiltreAcilir";
 import { FiyatAraligi } from "@/components/FiyatAraligi";
 import { MesafeSecici } from "@/components/MesafeSecici";
 import { SeviyeSecici } from "@/components/SeviyeSecici";
+import {
+  BosAramaKurtarma,
+  SiralaSecici,
+  cinsiyetEtiketi,
+  fiyatEtiketi,
+  seviyeEtiketi,
+  siralaEtiketi,
+  sonrakiSirala,
+} from "@/components/EgitmenAramaParcalari";
 import { useSeviyeSecenekleri } from "@/hooks/useSubjects";
 import { egitmenHapBasligi, uzaklikCipi } from "@/lib/aramaBasligi";
 import { ilceListesindenYer, konumOzeti, yerinIlceleri, type YerSecimi } from "@/lib/yerArama";
+import { DENEMELER_ACIK, KUTUPHANELER_ACIK } from "@/lib/ozellikBayraklari";
+
+const COK_KATEGORI = KUTUPHANELER_ACIK || DENEMELER_ACIK;
 
 /* ─── options ─────────────────────────────────────────── */
 
@@ -87,7 +100,7 @@ export default function PublicMarketplace() {
   // yenilemede sıfırlanıyor ve geri tuşu onu geri almıyordu — incelenen yedi
   const [showFilters, setShowFilters] = useState(false);
   /* Şeritteki açılır çipler: tek seferde tek pencere. */
-  const [acikFiltre, setAcikFiltre] = useState<"fiyat" | "uzaklik" | "seviye" | null>(null);
+  const [acikFiltre, setAcikFiltre] = useState<"fiyat" | "uzaklik" | "seviye" | "sirala" | null>(null);
   const kapatAcilir = useCallback(() => setAcikFiltre(null), []);
   // Filtre ÇUBUĞUNDAKİ "Seviye" çipiyle filtre penceresi ORTAK hook kullanır.
   const seviyeMerdivenleri = useSeviyeSecenekleri(subjects);
@@ -103,31 +116,12 @@ export default function PublicMarketplace() {
   const [mobilAramaAcik, setMobilAramaAcik] = useState(false);
   const mobil = useMobil();
   const navigate = useNavigate();
+  const geriDon = useGeriDonus(ROUTES.home);
+  const q = degerler.q;
 
-  // Serbest metin YEREL: her tuş vuruşunda adres yazmak geçmişi kirletir.
-  const [q, setQ] = useState(degerler.q);
-  useEffect(() => {
-    setQ((onceki: string) => (degerler.q !== onceki ? degerler.q : onceki));
-  }, [degerler.q]);
-
-  const debouncedQ = useDebounce(q);
-  useEffect(() => {
-    if (debouncedQ.trim() !== degerler.q) ayarla({ q: debouncedQ }, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedQ]);
-
-
-  /*
-   * Şema değeri → API isteği: `Marketplace` ile AYNI fonksiyon.
-   *
-   * Bu çeviri burada elle yazılıyken bir kusur barındırıyordu: eski `remote:
-   * boolean` alanı seçilen ders şeklini sessizce buharlaştırıyordu. Aynı
-   * çevirinin dört kopyası olmasının bedeli buydu.
-   */
   const params = useMemo<TutorSearchParams>(
-    () =>
-      egitmenIstegi({ ...degerler, q: debouncedQ }, { limit, offset: 0, konumum }),
-    [degerler, debouncedQ, limit, konumum]
+    () => egitmenIstegi(degerler, { limit, offset: 0, konumum }),
+    [degerler, limit, konumum]
   );
 
   const { data, isLoading, isFetching, isError, error, refetch } = useTutorSearch(params);
@@ -163,16 +157,21 @@ export default function PublicMarketplace() {
   /* Filtre PENCERESİNDEKİ etkin grup sayısı (rozet). Hapta zaten görünen
      ders/yer/şekil sayılmaz; fiyat ve yaş aralığı birer grup. */
   const mobilFiltreSayisi =
-    (degerler.minFiyat || degerler.maxFiyat ? 1 : 0) +
+    (degerler.minFiyat !== undefined || degerler.maxFiyat !== undefined ? 1 : 0) +
     (degerler.cinsiyet ? 1 : 0) +
-    (degerler.minYas || degerler.maxYas ? 1 : 0) +
+    (degerler.minYas !== undefined || degerler.maxYas !== undefined ? 1 : 0) +
     (degerler.yakinimda ? 1 : 0) +
     (degerler.seviye !== undefined ? 1 : 0);
 
+  const clearAll = () => {
+    useKonumStore.getState().unut();
+    ayarla(bosDeger(EGITMEN_ARAMA));
+  };
+
   const seoTitle = subjects.length
     ? `${subjects.join(", ")} Öğretmenleri`
-    : debouncedQ.trim()
-      ? `"${debouncedQ.trim()}" için öğretmenler`
+    : q.trim()
+      ? `"${q.trim()}" için öğretmenler`
       : "Öğretmen Ara";
   const seoDesc = subjects.length
     ? `Türkiye'de ${subjects.join(", ")} dersi veren onaylı özel ders öğretmenlerini keşfet.`
@@ -254,17 +253,28 @@ export default function PublicMarketplace() {
   const navCenter = (
     <div key={searchOpen ? "cats" : "compact"} className="w-full animate-in fade-in duration-300">
       {searchOpen ? (
-        <CategoryBar active={aramaKategori} onSec={setAramaKategori} />
+        COK_KATEGORI ? (
+          <CategoryBar active={aramaKategori} onSec={setAramaKategori} />
+        ) : (
+          <div className="flex items-center justify-center gap-2 py-1 text-sm font-semibold text-slate-700">
+            <span>Öğretmen ara</span>
+            <button
+              type="button"
+              onClick={() => setSearchOpen(false)}
+              aria-label="Aramayı kapat"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-900"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        )
       ) : (
         <div className="flex w-full justify-center">
           <CompactSearch
             active="egitmenler"
-            placeholder="Aramaya başlayın"
-            /* Seçili ders de görünür (kullanıcı, 16 Eyl 2026: "Matematik
-               seçiyorum, çubukta yazmıyor"): `q` yalnız serbest metindi,
-               katalogdan seçilen `ders` hapa hiç gitmiyordu. */
-            /* Telefon başlığıyla aynı kaynaktan; masaüstünde "|" ile
-               ayrılmış parçalar: "Çukurova | Matematik | Yüz yüze". */
+            placeholder="Ders veya öğretmen ara"
             parcalar={mobilHap.parcalar}
             onOpen={() => setSearchOpen(true)}
           />
@@ -327,7 +337,7 @@ export default function PublicMarketplace() {
       <button
         onClick={() => setShowFilters(true)}
         className={`relative flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold shadow-sm transition hover:shadow ${
-          hasActiveFilters
+          mobilFiltreSayisi > 0
             ? "border-slate-900 bg-white text-slate-900 "
             : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 "
         }`}
@@ -344,14 +354,30 @@ export default function PublicMarketplace() {
         )}
       </button>
 
-      {/* SIRALAMA YOK (kullanıcı kararı, 16 Eyl 2026): şerit "Filtreler |
-          uygulanan filtreler" — tek ayraç. */}
       <div className="h-5 w-px shrink-0 bg-slate-200 " />
 
-      {/* AÇILIR ÇİPLER — Airbnb "Fiyat ⌄ / Yerin türü ⌄" (kullanıcı kararı,
-          16 Eyl 2026). Gövdeler filtre penceresiyle ORTAK bileşen. */}
+      {/* Sıralama açılır çipi (NN/g: fiyat ve puana göre karşılaştırma) */}
       <FiltreAcilir
-        etiket="Fiyat"
+        etiket={siralaEtiketi(degerler.sirala)}
+        aktif={Boolean(degerler.sirala)}
+        acik={acikFiltre === "sirala"}
+        onAc={() => setAcikFiltre("sirala")}
+        onKapat={kapatAcilir}
+        onTemizle={() => ayarla({ sirala: "" })}
+        genislik="w-[280px]"
+      >
+        <SiralaSecici
+          secili={degerler.sirala}
+          onSec={(v) => {
+            ayarla({ sirala: v });
+            kapatAcilir();
+          }}
+        />
+      </FiltreAcilir>
+
+      {/* AÇILIR ÇİPLER — Airbnb "Fiyat ⌄ / Yerin türü ⌄" */}
+      <FiltreAcilir
+        etiket={fiyatEtiketi(degerler.minFiyat, degerler.maxFiyat)}
         aktif={degerler.minFiyat !== undefined || degerler.maxFiyat !== undefined}
         acik={acikFiltre === "fiyat"}
         onAc={() => setAcikFiltre("fiyat")}
@@ -360,14 +386,9 @@ export default function PublicMarketplace() {
       >
         <FiyatAraligi acik={acikFiltre === "fiyat"} />
       </FiltreAcilir>
-      {/* Seviye çipi — yalnız tek ders seçiliyken (aksi halde hangi dersin
-          seviyesi olduğu belirsiz). Fiyat ile Cinsiyet arasında (kullanıcı
-          kararı, 20 Eyl 2026: "fiyat, seviye, cinsiyet şeklinde
-          sıralanabilir"); Cinsiyet'in zaten masaüstü çipi yok, yalnız
-          pencerede. */}
       {seviyeMerdivenleri.length > 0 && (
         <FiltreAcilir
-          etiket="Seviye"
+          etiket={seviyeEtiketi(degerler.seviye, seviyeMerdivenleri)}
           aktif={degerler.seviye !== undefined}
           acik={acikFiltre === "seviye"}
           onAc={() => setAcikFiltre("seviye")}
@@ -399,14 +420,39 @@ export default function PublicMarketplace() {
         </FiltreAcilir>
       )}
 
+      {/* Seçili cinsiyet chip'i (modaldan seçildiğinde çubukta da görünür) */}
+      {degerler.cinsiyet && (
+        <button
+          type="button"
+          onClick={() => ayarla({ cinsiyet: "" })}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-900 bg-white px-3.5 py-1.5 text-sm font-medium text-slate-900 transition hover:bg-slate-50"
+        >
+          {cinsiyetEtiketi(degerler.cinsiyet)}
+          <span aria-hidden className="ml-0.5 text-xs text-slate-500">✕</span>
+          <span className="sr-only">filtresini kaldır</span>
+        </button>
+      )}
+
       {/* Aktif sınav chip'i */}
       {exam && (
         <button
+          type="button"
           onClick={() => setExam("")}
           className="shrink-0 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-3.5 py-1.5 text-sm font-medium text-amber-700 transition hover:bg-amber-100 "
         >
           {exam}
           <span aria-hidden className="ml-0.5 text-xs">✕</span>
+        </button>
+      )}
+
+      {/* Tek tık temizleme — en az bir filtre etkinken */}
+      {hasActiveFilters && (
+        <button
+          type="button"
+          onClick={clearAll}
+          className="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-500 underline-offset-2 transition hover:text-slate-900 hover:underline"
+        >
+          Temizle
         </button>
       )}
 
@@ -442,11 +488,20 @@ export default function PublicMarketplace() {
      şeritte tekrarı gürültüydü. Değiştirmek için hap dokunulur. Sınav çipi
      kalıyor — hap onu taşımıyor. */
   const mobilCipler: FiltreCipi[] = [
+    {
+      id: "sirala",
+      etiket: siralaEtiketi(degerler.sirala),
+      aktif: Boolean(degerler.sirala),
+      onClick: () => ayarla({ sirala: sonrakiSirala(degerler.sirala) }),
+    },
     ...(degerler.minFiyat !== undefined || degerler.maxFiyat !== undefined
-      ? [{ id: "fiyat", etiket: "Fiyat", aktif: true, onClick: () => setShowFilters(true) }]
+      ? [{ id: "fiyat", etiket: fiyatEtiketi(degerler.minFiyat, degerler.maxFiyat), aktif: true, onClick: () => setShowFilters(true) }]
       : []),
     ...(degerler.seviye !== undefined
-      ? [{ id: "seviye", etiket: "Seviye", aktif: true, onClick: () => setShowFilters(true) }]
+      ? [{ id: "seviye", etiket: seviyeEtiketi(degerler.seviye, seviyeMerdivenleri), aktif: true, onClick: () => setShowFilters(true) }]
+      : []),
+    ...(degerler.cinsiyet
+      ? [{ id: "cinsiyet", etiket: `${cinsiyetEtiketi(degerler.cinsiyet)} ✕`, aktif: true, onClick: () => ayarla({ cinsiyet: "" }) }]
       : []),
     ...(degerler.yakinimda
       ? [{ id: "uzaklik", etiket: uzaklikCipi(degerler.yaricap), aktif: true, onClick: () => setShowFilters(true) }]
@@ -461,7 +516,7 @@ export default function PublicMarketplace() {
       baslik={mobilHap.baslik}
       ozet={mobilHap.ozet}
       onHap={() => setMobilAramaAcik(true)}
-      onGeri={() => navigate(-1)}
+      onGeri={geriDon}
       onFiltre={() => setShowFilters(true)}
       filtreSayisi={mobilFiltreSayisi}
       cipler={mobilCipler}
@@ -541,29 +596,13 @@ export default function PublicMarketplace() {
               </button>
             </div>
           ) : organicTutors.length === 0 && featuredIds.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 py-20 text-center ">
-              <div aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-2xl ">
-                🔍
-              </div>
-              <p className="mt-4 text-sm font-medium text-slate-700 ">
-                Kriterlere uyan öğretmen bulunamadı
-              </p>
-              {/* Boş sonuç çıkmaz sokak olmasın: filtreler tek dokunuşla sıfırlanır. */}
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    // Oturumlu listenin `clearAll`ı ile aynı sıfırlama.
-                    setQ("");
-                    useKonumStore.getState().unut();
-                    ayarla(bosDeger(EGITMEN_ARAMA));
-                  }}
-                  className="mt-4 min-h-[44px] rounded-xl bg-white px-5 text-sm font-semibold text-slate-900 ring-1 ring-slate-200 transition hover:bg-slate-50"
-                >
-                  Tüm filtreleri temizle
-                </button>
-              )}
-            </div>
+            <BosAramaKurtarma
+              degerler={degerler}
+              merdivenler={seviyeMerdivenleri}
+              ayarla={ayarla}
+              hasActiveFilters={hasActiveFilters}
+              onClearAll={clearAll}
+            />
           ) : (
             <>
               <FeaturedTutorBlock
@@ -571,15 +610,17 @@ export default function PublicMarketplace() {
                 enabled={featuredOnFirstPage}
                 onIds={setFeaturedIds}
               />
-              <div className="mb-3 flex items-center gap-2 text-xs text-slate-500 ">
-                <span>{organicTutors.length} öğretmen listeleniyor</span>
-                {isFetching && (
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-marka-mid" />
-                    Güncelleniyor
-                  </span>
-                )}
-              </div>
+              {organicTutors.length > 0 && (
+                <div className="mb-3 flex items-center gap-2 text-xs text-slate-500 ">
+                  <span>{organicTutors.length} öğretmen listeleniyor</span>
+                  {isFetching && (
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-marka-mid" />
+                      Güncelleniyor
+                    </span>
+                  )}
+                </div>
+              )}
               {/* Anonim de kalbi görür — tıklayınca giriş modalı, giriş sonrası niyet uygulanır */}
               <div className={KART_IZGARASI}>
                 {organicTutors.map((tutor) => (

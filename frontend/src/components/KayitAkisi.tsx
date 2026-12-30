@@ -1,15 +1,16 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useId, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { fetchMe, login, register, type RegisterRole } from "@/api/auth";
 import { EgitmenMisinSatiri } from "@/components/EgitmenMisinSatiri";
-import { Field } from "@/components/ui/Field";
+import { OutlinedInput, PasswordField } from "@/components/ui/FormFields";
 import {
   GirisAyirici,
   GoogleGirisDugmesi,
 } from "@/components/GoogleGirisDugmesi";
 import { getErrorMessage } from "@/lib/errors";
+import { guvenliDonusYolu } from "@/lib/guvenliDonus";
 import { currentConsentVersion } from "@/lib/legalContent";
 import { roleHome } from "@/lib/roles";
 import { ROUTES } from "@/lib/routes";
@@ -46,11 +47,21 @@ type Adim = "eposta" | "isim" | "parola";
 
 const ADIM_SIRASI: Adim[] = ["eposta", "isim", "parola"];
 
+const ADIM_BILGISI: Record<Adim, { no: number; etiket: string }> = {
+  eposta: { no: 1, etiket: "E-posta" },
+  isim: { no: 2, etiket: "Ad Soyad" },
+  parola: { no: 3, etiket: "Şifre" },
+};
+
+const EPOSTA_DESENI = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 interface Props {
   /** Başlangıç rolü — modal `?role=` ile ön seçim yapabiliyor. */
   baslangicRolu?: RegisterRole;
-  /** Modal için: kayıt bitince pencereyi kapat. */
+  /** Modal için: kayıt bitince pencereyi kapat (üye bulunduğu sayfada kalır). */
   onSuccess?: () => void;
+  /** 409 e-posta çakışmasında "Bu e-posta ile giriş yap" eylemi. */
+  onGirisYap?: (email: string) => void;
   /** Modal içinde başlık ve "giriş yap" bağlantısı farklı render ediliyor. */
   girisBaglantisi: React.ReactNode;
 }
@@ -58,8 +69,15 @@ interface Props {
 export function KayitAkisi({
   baslangicRolu = "client",
   onSuccess,
+  onGirisYap,
   girisBaglantisi,
 }: Props) {
+  const uid = useId();
+  const emailId = `${uid}-email`;
+  const firstNameId = `${uid}-first-name`;
+  const lastNameId = `${uid}-last-name`;
+  const passwordId = `${uid}-password`;
+
   const [adim, setAdim] = useState<Adim>("eposta");
   /* Rol kullanıcının geldiği yoldan belli olur ("Ders Ver" düğmesi
      `?role=tutor` gönderir, diğer her yol üye) — ama artık EKRANDA GÖRÜNÜR ve
@@ -79,14 +97,20 @@ export function KayitAkisi({
   const role = baslangicRolu;
   const [searchParams, setSearchParams] = useSearchParams();
   const rolDegistir = (yeni: RegisterRole) => {
-    if (yeni === "tutor") searchParams.set("role", "tutor");
-    else searchParams.delete("role");
-    setSearchParams(searchParams, { replace: true });
+    const next = new URLSearchParams(searchParams);
+    if (yeni === "tutor") next.set("role", "tutor");
+    else next.delete("role");
+    setSearchParams(next, { replace: true });
   };
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [password, setPassword] = useState("");
+
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [firstNameError, setFirstNameError] = useState<string | null>(null);
+  const [lastNameError, setLastNameError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -95,15 +119,16 @@ export function KayitAkisi({
 
   const mutation = useMutation({
     mutationFn: async () => {
+      const temizEposta = email.trim();
       await register(role, {
-        email,
+        email: temizEposta,
         password,
         first_name: firstName.trim(),
         last_name: lastName.trim(),
         // KVKK ispat kaydı: onaylanan metinlerin sürümü sunucuya yazılır.
         consent_version: currentConsentVersion(),
       });
-      const token = await login(email, password);
+      const token = await login(temizEposta, password);
       setToken(token.access_token);
       const user = await fetchMe();
       setUser(user);
@@ -111,49 +136,131 @@ export function KayitAkisi({
       return user;
     },
     onSuccess: (user) => {
-      onSuccess?.();
-      navigate(
-        role === "tutor" ? ROUTES.tutorOnboarding : roleHome(user.role_id),
-        { replace: true }
-      );
+      if (role === "tutor") {
+        // Eğitmen kaydı doğrudan ilan sihirbazına geçer; hedef adreste
+        // `?modal=` olmadığı için modal çift `replace` yarışı olmadan kapanır.
+        navigate(ROUTES.tutorOnboarding, { replace: true });
+        return;
+      }
+      if (onSuccess) {
+        // Modal içinde üye kaydı: pencere kapanır, üye bulunduğu sayfada
+        // (eğitmen profili, kütüphane, filtreli arama) KALIR; bekleyen niyet
+        // (`NiyetUygulayici` / `useBekleyenNiyet`) yerinde çalışır.
+        onSuccess();
+        return;
+      }
+      const git = guvenliDonusYolu(searchParams.get("git"));
+      navigate(git ?? roleHome(user.role_id), { replace: true });
     },
     onError: (err) => {
       // E-posta çakışması ilk adımda YAKALANMIYOR, bilerek: "bu e-posta kayıtlı
       // mı" sorusunu public bir uçtan cevaplamak, hangi adreslerin sisteme
       // kayıtlı olduğunu herkese açardı (hesap sayımı). Bedeli, hatanın son
       // adımda görülmesi; kullanıcıyı boş yere üç adım geri göndermemek için
-      // e-posta adımına dönüp mesajı orada gösteriyoruz.
+      // e-posta adımına dönüp mesajı doğrudan e-posta alanında gösteriyoruz.
       const durum = (err as { response?: { status?: number } })?.response?.status;
-      if (durum === 409) setAdim("eposta");
+      if (durum === 409) {
+        setEmailError(getErrorMessage(err, "Bu e-posta adresi zaten kayıtlı."));
+        setAdim("eposta");
+      }
     },
   });
+
+  // 409 e-posta çakışmasıyla 1. adıma dönülünce odak doğrudan e-posta kutusuna gider.
+  useEffect(() => {
+    if (adim === "eposta" && emailError) {
+      document.getElementById(emailId)?.focus();
+    }
+  }, [adim, emailError, emailId]);
 
   const ilerle = (e: FormEvent) => {
     e.preventDefault();
     if (mutation.isPending) return;
-    const sonraki = ADIM_SIRASI[ADIM_SIRASI.indexOf(adim) + 1];
-    // Önceki gönderimin hatası (ör. 409 "e-posta kayıtlı") adım değişince
-    // silinir; aksi hâlde düzeltilmiş e-postayla ilerleyen kullanıcı sonraki
-    // adımlarda hâlâ eski hatayı görüyordu.
-    if (sonraki) {
+
+    if (adim === "eposta") {
+      const temiz = email.trim();
+      if (!temiz) {
+        setEmailError("Lütfen e-posta adresinizi girin.");
+        document.getElementById(emailId)?.focus();
+        return;
+      }
+      if (!EPOSTA_DESENI.test(temiz)) {
+        setEmailError("Geçerli bir e-posta adresi girin.");
+        document.getElementById(emailId)?.focus();
+        return;
+      }
+      setEmailError(null);
       mutation.reset();
-      setAdim(sonraki);
-    } else mutation.mutate();
+      setAdim("isim");
+      return;
+    }
+
+    if (adim === "isim") {
+      const ad = firstName.trim();
+      const soyad = lastName.trim();
+      const adHatasi = !ad
+        ? "Lütfen adınızı girin."
+        : ad.length > 75
+          ? "Adınız en fazla 75 karakter olabilir."
+          : null;
+      const soyadHatasi = !soyad
+        ? "Lütfen soyadınızı girin."
+        : soyad.length > 75
+          ? "Soyadınız en fazla 75 karakter olabilir."
+          : null;
+      setFirstNameError(adHatasi);
+      setLastNameError(soyadHatasi);
+      if (adHatasi) {
+        document.getElementById(firstNameId)?.focus();
+        return;
+      }
+      if (soyadHatasi) {
+        document.getElementById(lastNameId)?.focus();
+        return;
+      }
+      mutation.reset();
+      setAdim("parola");
+      return;
+    }
+
+    // adim === "parola"
+    if (!password) {
+      setPasswordError("Lütfen bir şifre belirleyin.");
+      document.getElementById(passwordId)?.focus();
+      return;
+    }
+    if (password.length < 8) {
+      setPasswordError("Şifreniz en az 8 karakter olmalıdır.");
+      document.getElementById(passwordId)?.focus();
+      return;
+    }
+    if (password.length > 128) {
+      setPasswordError("Şifreniz en fazla 128 karakter olabilir.");
+      document.getElementById(passwordId)?.focus();
+      return;
+    }
+    setPasswordError(null);
+    mutation.mutate();
   };
 
   const geri = () => {
     const onceki = ADIM_SIRASI[ADIM_SIRASI.indexOf(adim) - 1];
     if (onceki) {
+      setEmailError(null);
+      setFirstNameError(null);
+      setLastNameError(null);
+      setPasswordError(null);
       mutation.reset();
       setAdim(onceki);
     }
   };
 
-  // Kutular bilerek YÜKSEK (py-3.5). İnce alanlar yan yana gelince ekran
-  // "sandviç" gibi sıkışık görünüyordu; dokunma hedefi de küçüktü. Yükseklik
-  // düğmelerle (Google dahil) aynı tutuluyor, yoksa hizasız bir kolon çıkar.
-  const inputCls =
-    "mt-1 w-full rounded-xl border border-slate-300 bg-white px-4 py-3.5 text-sm text-slate-900 outline-none focus:border-marka-mid focus:ring-2 focus:ring-marka/20 ";
+  const aktifAdim = ADIM_BILGISI[adim];
+  const parolaGecerli = password.length >= 8;
+  const epostaCakismasi =
+    mutation.isError &&
+    (mutation.error as { response?: { status?: number } })?.response?.status === 409;
+  const gitParam = guvenliDonusYolu(searchParams.get("git"));
 
   return (
     <>
@@ -179,95 +286,192 @@ export function KayitAkisi({
         )}
         {/* Başlık HER ADIMDA rolü söyler. İlerlemeyi başlığın taşıması
             (adım 1'de rol, adım 2-3'te "Üyelik") bağlamı yok ediyordu; geri
-            oku zaten hangi adımda olduğumuzu gösteriyor. */}
+            oku ve adım çubuğu hangi adımda olduğumuzu net gösterir. */}
         <h1 className="text-2xl font-bold text-slate-900">
           {role === "tutor" ? "Öğretmen kaydı" : "Üye kaydı"}
         </h1>
       </div>
 
+      {/* NN/g Sistem Durumunun Görünürlüğü: kalan adımlar her ekranda görünür. */}
+      <div className="mt-3">
+        <p className="text-xs font-medium text-slate-500">
+          Adım {aktifAdim.no} / 3 · {aktifAdim.etiket}
+        </p>
+        <div
+          role="progressbar"
+          aria-label="Kayıt ilerlemesi"
+          aria-valuemin={1}
+          aria-valuemax={3}
+          aria-valuenow={aktifAdim.no}
+          className="mt-1.5 grid grid-cols-3 gap-1.5"
+        >
+          {ADIM_SIRASI.map((s, idx) => (
+            <span
+              key={s}
+              className={`h-1.5 rounded-full transition-colors ${
+                idx < aktifAdim.no ? "bg-marka" : "bg-slate-200"
+              }`}
+            />
+          ))}
+        </div>
+      </div>
+
       {/* ROL METİN SATIRI YOK (kullanıcı kararı, 16 Eyl 2026): "Üye olarak
           kaydoluyorsun · Öğretmen olarak kaydol" kalktı. Öğretmen yolu formun
           ALTINDA, giriş penceresiyle aynı resimli "Öğretmen misin?" satırı. */}
-      <form onSubmit={ilerle} className="mt-6 space-y-4">
+      <form onSubmit={ilerle} noValidate className="mt-5 space-y-4">
         {adim === "eposta" && (
-          <>
-            <Field label="E-posta" required>
-              {(id) => (
-                <input
-                  id={id}
-                  type="email"
-                  required
-                  autoFocus
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className={inputCls}
-                  placeholder="ornek@eposta.com"
-                />
-              )}
-            </Field>
-          </>
+          <div>
+            <OutlinedInput
+              id={emailId}
+              label="E-posta"
+              type="email"
+              required
+              autoFocus
+              autoComplete="email"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (emailError) setEmailError(null);
+              }}
+              error={emailError ?? undefined}
+              placeholder="ornek@eposta.com"
+            />
+            {epostaCakismasi && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                {onGirisYap ? (
+                  <button
+                    type="button"
+                    onClick={() => onGirisYap(email.trim())}
+                    className="font-semibold text-marka-metin underline underline-offset-2 hover:text-marka-metin-hover"
+                  >
+                    Bu e-posta ile giriş yap
+                  </button>
+                ) : (
+                  <Link
+                    to={
+                      gitParam
+                        ? `/giris?git=${encodeURIComponent(gitParam)}`
+                        : "/giris"
+                    }
+                    state={{ email: email.trim() }}
+                    className="font-semibold text-marka-metin underline underline-offset-2 hover:text-marka-metin-hover"
+                  >
+                    Bu e-posta ile giriş yap
+                  </Link>
+                )}
+                <span aria-hidden="true" className="text-slate-300">
+                  ·
+                </span>
+                <Link
+                  to={
+                    gitParam
+                      ? `${ROUTES.forgotPassword}?git=${encodeURIComponent(gitParam)}`
+                      : ROUTES.forgotPassword
+                  }
+                  className="font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                >
+                  Şifremi unuttum
+                </Link>
+              </div>
+            )}
+          </div>
         )}
 
         {adim === "isim" && (
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Adınız" required>
-              {(id) => (
-                <input
-                  id={id}
-                  type="text"
-                  required
-                  autoFocus
-                  minLength={1}
-                  maxLength={75}
-                  autoComplete="given-name"
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  className={inputCls}
-                />
-              )}
-            </Field>
-            <Field label="Soyadınız" required>
-              {(id) => (
-                <input
-                  id={id}
-                  type="text"
-                  required
-                  minLength={1}
-                  maxLength={75}
-                  autoComplete="family-name"
-                  value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  className={inputCls}
-                />
-              )}
-            </Field>
+            <OutlinedInput
+              id={firstNameId}
+              label="Adınız"
+              type="text"
+              required
+              autoFocus
+              minLength={1}
+              maxLength={75}
+              autoComplete="given-name"
+              value={firstName}
+              onChange={(e) => {
+                setFirstName(e.target.value);
+                if (firstNameError) setFirstNameError(null);
+              }}
+              error={firstNameError ?? undefined}
+            />
+            <OutlinedInput
+              id={lastNameId}
+              label="Soyadınız"
+              type="text"
+              required
+              minLength={1}
+              maxLength={75}
+              autoComplete="family-name"
+              value={lastName}
+              onChange={(e) => {
+                setLastName(e.target.value);
+                if (lastNameError) setLastNameError(null);
+              }}
+              error={lastNameError ?? undefined}
+            />
           </div>
         )}
 
         {adim === "parola" && (
-          <Field label="Parola" required>
-            {(id) => (
-              <input
-                id={id}
-                type="password"
-                required
-                autoFocus
-                minLength={8}
-                maxLength={128}
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className={inputCls}
-                placeholder="En az 8 karakter"
-              />
+          <div>
+            <PasswordField
+              id={passwordId}
+              label="Şifre"
+              required
+              autoFocus
+              minLength={8}
+              maxLength={128}
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (passwordError) setPasswordError(null);
+              }}
+              placeholder="••••••••"
+              helper={parolaGecerli ? undefined : "En az 8 karakter"}
+              error={passwordError ?? undefined}
+              validated={!passwordError && parolaGecerli}
+            />
+            {!passwordError && parolaGecerli && (
+              <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium leading-4 text-emerald-600">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                  className="h-4 w-4 shrink-0 text-emerald-500"
+                  aria-hidden="true"
+                >
+                  <path
+                    fillRule="evenodd"
+                    d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+                <span>En az 8 karakter</span>
+              </p>
             )}
-          </Field>
+          </div>
         )}
 
-        {mutation.isError && (
-          <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-            {getErrorMessage(mutation.error, "Kayıt başarısız.")}
+        {mutation.isError && !epostaCakismasi && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="currentColor"
+              className="mt-0.5 h-4 w-4 shrink-0 text-rose-500"
+              aria-hidden="true"
+            >
+              <path
+                fillRule="evenodd"
+                d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"
+                clipRule="evenodd"
+              />
+            </svg>
+            <span>{getErrorMessage(mutation.error, "Kayıt başarısız.")}</span>
           </div>
         )}
 
@@ -315,6 +519,21 @@ export function KayitAkisi({
           giriş bağlantısı ve üst bar. */}
       {adim === "eposta" && role === "client" && (
         <EgitmenMisinSatiri onSec={() => rolDegistir("tutor")} />
+      )}
+
+      {adim === "eposta" && role === "tutor" && (
+        <div className="mt-5 border-t border-slate-200 pt-4 text-center">
+          <button
+            type="button"
+            onClick={() => rolDegistir("client")}
+            className="rounded-lg px-2 py-1 text-sm font-medium text-slate-600 transition hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-marka-focus"
+          >
+            Ders mi almak istiyorsun?{" "}
+            <span className="font-semibold text-marka-metin hover:text-marka-metin-hover">
+              Üye kaydına geç
+            </span>
+          </button>
+        </div>
       )}
     </>
   );
