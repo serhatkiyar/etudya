@@ -1,13 +1,18 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useKayitAcik } from "@/hooks/useKayitAcik";
 import { useGirisAdresi } from "@/hooks/useGirisKapisi";
+import {
+  DENEMELER_ACIK,
+  KUTUPHANELER_ACIK,
+} from "@/lib/ozellikBayraklari";
+import { ROUTES } from "@/lib/routes";
 
-// Anonim (oturumsuz) yüzeyin ortak üst barı — landing'de beğenilen navbar.
-// Hem Landing hem PublicShell (public arama/profil) kullanır; böylece sitenin
-// tüm oturumsuz sayfalarında aynı büyük logolu sticky navbar görünür.
-// `center`: navbar'ın ortasına yerleşen içerik (Landing'de kategori sekmeleri).
-// `bottom`: navbar'ın altına yerleşen ikinci satır (Landing'de arama çubuğu).
+const COK_KATEGORI = KUTUPHANELER_ACIK || DENEMELER_ACIK;
+
+// Anonim (oturumsuz) yüzeyin ortak üst barı.
+// `center`: navbar'ın ortasına yerleşen içerik (çoklu kategori veya arama sayfası).
+// `bottom`: navbar'ın altına yerleşen ikinci satır.
 export function PublicNavbar({
   center,
   bottom,
@@ -18,135 +23,176 @@ export function PublicNavbar({
 }: {
   center?: ReactNode;
   bottom?: ReactNode;
-  /**
-   * Telefonda (yalnız `<md`) EN ÜSTTE, kategori şeridinin de üstünde duran
-   * içerik — ana sayfada tek satırlık arama tetikleyicisi.
-   */
   mobilUst?: ReactNode;
-  /**
-   * Telefonda logo ve giriş/kayıt düğmelerini üst bardan KALDIR.
-   *
-   * Yalnız ana sayfa verir. Gerekçe ölçülmüştür: 390px'te kelime logosu
-   * (229px) ile sağdaki iki düğme 42px çakışıyordu ve üst bar ekranın
-   * %27'sini yiyordu. Referans Airbnb mobil webi — orada da üst barda ne
-   * logo ne giriş vardır; kimlik alt sekme çubuğundadır
-   * (`MobilAltSekmeler`). Bu yüzden bayrak yalnız alt çubuğun bulunduğu
-   * yüzeylerde açılabilir: aksi hâlde girişe giden yol kapanır.
-   *
-   * Diğer public sayfalar bunu VERMEZ — orada arama hapı yok, üst bar
-   * tamamen boşalırdı.
-   */
   mobilSade?: boolean;
-  /** false iken alt arama satırı yumuşakça katlanır (Landing scroll daralması). */
   expanded?: boolean;
-  /**
-   * Gri (`#f4f4f4`) üst bar — YALNIZ keşfet/arama ekranları açar (ana sayfa,
-   * öğretmen listesi, kütüphane listesi). Kullanıcı kararı, 23 Eyl 2026: diğer
-   * bütün ekranlarda üst bar sayfa zeminiyle (`slate-50`) aynı renktedir,
-   * yalnız alt çizgi kalır.
-   */
   navGri?: boolean;
 }) {
+  const { pathname } = useLocation();
   const kayitAcik = useKayitAcik();
-  // Gercek gezinme (niyet YOK) -> `<Link>` mesru. Adres mevcut sorguyu
-  // KORUYARAK uretilir: mağaza/arama sayfasindan "Giris Yap"a basmak
-  // kategoriyi ve filtreleri ucurmasin.
   const girisAdresiDegeri = useGirisAdresi();
   const egitmenKayitAdresi = useGirisAdresi("register", "tutor");
+
+  // Tek dikey modunda ve ortada arama/kategori yokken soldan hizalı yatay
+  // navigasyon menüsü (Preply çizgisi: ana sayfada #78A9F5 hero ile tek parça).
+  const yatayMenu = !COK_KATEGORI && !center;
+  const heroUstunde = yatayMenu && pathname === "/";
+
+  const linkSinifi = (aktif: boolean) =>
+    `inline-flex min-h-[40px] items-center whitespace-nowrap text-[15px] text-slate-950 ${
+      aktif ? "font-bold" : "font-semibold"
+    }`;
+
+  const ustBarYuzeyi = heroUstunde
+    ? "border-b border-transparent bg-[#78A9F5] text-slate-950"
+    : yatayMenu
+      ? "border-b border-slate-200/80 bg-white/95 backdrop-blur-md"
+      : `border-b border-slate-200 ${
+          navGri ? "bg-[#f4f4f4]/95" : "bg-slate-50/95"
+        } backdrop-blur-md`;
+
   return (
-    // Zemin: keşfet ekranlarında gri #f4f4f4 (16 Eyl 2026), diğerlerinde sayfa
-    // zemini slate-50 (23 Eyl 2026) — bkz. `navGri`.
-    <header
-      className={`sticky top-0 z-40 border-b border-slate-200 ${
-        navGri ? "bg-[#f4f4f4]/95" : "bg-slate-50/95"
-      } backdrop-blur-md`}
-    >
-      <div className="mx-auto max-w-screen-2xl px-4 md:px-8">
+    <header className={`relative z-40 transition-colors duration-200 ${ustBarYuzeyi}`}>
+      <div className="mx-auto max-w-screen-2xl px-4 md:px-10 lg:px-14">
         <div
-          className={`w-full items-start justify-between gap-4 pt-5 pb-2 ${
+          className={`h-[72px] w-full items-center justify-between gap-4 ${
             mobilSade ? "hidden md:flex" : "flex"
           }`}
         >
-          <div className="flex-1 flex justify-start">
+          {/* Sol: Logo + (yatayMenu aktifse) soldan hizalı yatay navigasyon */}
+          <div className={`flex items-center ${center ? "flex-1 justify-start" : "gap-7"}`}>
             <Link
               to="/"
               aria-label="Etudya ana sayfa"
-              className="flex shrink-0 items-center gap-2 transition hover:opacity-90 group"
+              className="group flex shrink-0 items-center gap-2 transition hover:opacity-90"
             >
-              {/* Küçük ekranda yazısız (yalnız simge) logo — kategori şeridine yer açar.
-                  Eşik `md:` DEĞİL `xl:`: kelime logosu 257.7 px genişliğinde doğuyor ve
-                  768-1279 arasında orta sütundaki kategori şeridinin ÜSTÜNE biniyordu
-                  (ölçüm: 768'de 146.1 px, 1024'te hâlâ 88.6 px kesişim, yani `lg:`
-                  eşiği de çakışmanın içine düşüyor). Kesişimin sıfır olduğu ilk üst
-                  nokta 1280'dir.
-
-                  Bu eşik KALICI BİR TASARIM KARARIDIR, kozmetik bir tercih değil:
-                  navbar'ın üç sütunlu flex modeli (flex-1 · shrink-0 · flex-1)
-                  değişirse eşik yeniden ÖLÇÜLMELİDİR, varsayılmaz. Ölçüm aracı
-                  hazır: `node scripts/marka_logo_turu.mjs` (11 genişlik; kabul
-                  ölçütü her genişlikte kesişim 0 ve yatay taşma 0).
-                  Ayrıntı: docs/magaza-merge-dogrulama-raporu.md */}
-              {/* 30 Ağu: telefonda da TAM (yazılı) logo — kategori şeridi <md'de
-                  ikinci satıra indiği için üstte çakışacak orta sütun yok.
-                  Simge logo yalnız md..xl bandında kalır (yukarıdaki ölçüm). */}
-              {/* 16 Eyl 2026: telefonun "masaüstü sitesi" kipi ~980px açar ve
-                  orada simge logo çıkıyordu (kullanıcı: "başka logo yükleniyor").
-                  Ölçüldü: sekme şeridi 950'de 246px, 980'de 261px'ten başlıyor;
-                  28px yüksekliğindeki yazılı logo 32+200=232'de bitiyor → 950'den
-                  itibaren çakışmadan sığar. Simge logo yalnız 768–949 bandı. */}
-              <img src="/logo-compact.svg" alt="" aria-hidden className="hidden h-8 w-auto object-contain md:block min-[950px]:hidden" />
               <img
-                src="/logo.svg"
+                src="/logo-compact.svg"
                 alt=""
                 aria-hidden
-                className="block h-8 w-auto object-contain md:hidden min-[950px]:block min-[950px]:h-7 xl:h-9"
+                className={`hidden h-8 w-auto object-contain md:block min-[950px]:hidden ${
+                  heroUstunde ? "brightness-0" : ""
+                }`}
+              />
+              <img
+                src={heroUstunde ? "/logo-yatay-siyah.svg" : "/logo.svg"}
+                alt=""
+                aria-hidden
+                className="block h-7 w-auto object-contain md:hidden min-[950px]:block min-[950px]:h-7 xl:h-8"
               />
             </Link>
+
+            {yatayMenu && (
+              <nav
+                aria-label="Ana menü"
+                className="hidden items-center gap-6 md:flex lg:gap-7"
+              >
+                <Link
+                  to={ROUTES.tutors}
+                  className={linkSinifi(pathname.startsWith("/egitmenler"))}
+                >
+                  Öğretmen Bul
+                </Link>
+                {kayitAcik && (
+                  <Link
+                    to={egitmenKayitAdresi}
+                    className={linkSinifi(false)}
+                  >
+                    Ders Ver
+                  </Link>
+                )}
+              </nav>
+            )}
           </div>
+
           {center && (
             <div className="hidden shrink-0 justify-center md:flex">
               {center}
             </div>
           )}
-          <div className="flex-1 flex shrink-0 items-center justify-end gap-2">
-            {/* ARZ TARAFININ TEK KAPISI — her genişlikte görünür.
-                Sitede öğretmen kaydına giden hiçbir bağlantı yoktu; kayıt
-                ekranındaki "Öğretmen" sekmesini ancak oraya kendi yolunu bulan
-                görüyordu.
 
-                Buraya üçüncü bir düğme sığmıyor: ÖLÇÜLDÜ, varsayılmadı —
-                `node scripts/marka_logo_turu.mjs` üç düğmeyle 768px'te 3px
-                yatay taşma raporladı (navbar üç sütunlu flex; orta sütundaki
-                kategori şeridi 768'de 441px yer kaplıyor). Bu yüzden ayrı
-                "Kayıt Ol" düğmesi KALDIRILDI — giriş modalı zaten "Hesabın yok
-                mu? Kayıt ol" bağlantısını taşıyor, yani öğrenci kaydı tek
-                dokunuş uzakta. Öğretmen kaydının ise başka hiçbir yolu yoktu.
-                Düğme sayısı değişirse taşma yeniden ölçülmelidir. */}
-            {kayitAcik && (
+          {/* Sağ: Yardım (?) ikonu + keskin çerçeveli Giriş Yap */}
+          <div className={`flex shrink-0 items-center justify-end gap-2 sm:gap-3 ${center ? "flex-1" : ""}`}>
+            {!yatayMenu && kayitAcik && (
               <Link
                 to={egitmenKayitAdresi}
-                className="btn-neon-hover rounded-full px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:text-marka-metin-hover active:scale-95 sm:px-5"
+                className="inline-flex min-h-[40px] items-center whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-200/60 hover:text-slate-900 active:scale-95"
               >
                 Ders Ver
               </Link>
             )}
             <Link
-              to={girisAdresiDegeri}
-              className="btn-neon-hover rounded-full px-3 py-2.5 text-sm sm:px-5 font-semibold text-slate-700 transition hover:text-marka-metin-hover active:scale-95 "
+              to={ROUTES.faq}
+              aria-label="Yardım ve Sık Sorulan Sorular"
+              title="Sık Sorulan Sorular"
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-full transition ${
+                heroUstunde
+                  ? "text-slate-950 hover:bg-slate-950/10"
+                  : pathname === ROUTES.faq
+                    ? "text-marka-metin hover:bg-slate-100"
+                    : "text-slate-800 hover:bg-slate-100 hover:text-slate-950"
+              }`}
             >
-              Giriş Yap
+              <svg
+                className="h-[21px] w-[21px]"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.9}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9.5" />
+                <path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.8c0 1.6-2.4 2.1-2.4 3.4" />
+                <circle cx="12" cy="16.8" r="0.6" fill="currentColor" stroke="none" />
+              </svg>
+            </Link>
+            <Link
+              to={girisAdresiDegeri}
+              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border-[1.75px] border-slate-950 bg-transparent px-4 text-sm font-semibold text-slate-950 transition hover:bg-slate-950 hover:text-white active:scale-[0.98]"
+            >
+              <svg
+                className="h-4 w-4 shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                <path d="M10 17l5-5-5-5" />
+                <path d="M15 12H3" />
+              </svg>
+              <span>Giriş Yap</span>
             </Link>
           </div>
         </div>
       </div>
-      {/* Telefonda arama, kategorilerin ÜSTÜNDE (Airbnb sırası). Masaüstünde
-          bu blok hiç çizilmez; oradaki arama `bottom` yuvasındadır. */}
-      {mobilUst && <div className="px-4 pb-2 pt-3 md:hidden">{mobilUst}</div>}
-      {/* Kaydırma kabı: `justify-center` ve ikinci bir `px-4` KALDIRILDI.
-          İlki, içerik ekrandan genişse sol ucu erişilemez kırpar (CategoryBar
-          kendi yorumunda bu tuzağı anlatıyor); ikincisi dıştaki `px-4` ile
-          üst üste binip 390px'te şeridi 32px içeriden başlatıyordu. */}
-      {center && (
+      {/* Telefonda (yalnız `<md`) kompakt marka logosu + arama tetikleyicisi
+          tek satırda (NN/g: marka kimliği ilk ekranda görünür kalmalı). */}
+      {mobilUst && (
+        <div className="flex items-center gap-3 px-4 py-2.5 md:hidden">
+          {mobilSade && (
+            <Link
+              to="/"
+              aria-label="Etudya ana sayfa"
+              className="flex shrink-0 items-center transition hover:opacity-90"
+            >
+              <img
+                src="/logo.svg"
+                alt=""
+                aria-hidden
+                className="h-6 w-auto object-contain"
+              />
+            </Link>
+          )}
+          <div className="min-w-0 flex-1">{mobilUst}</div>
+        </div>
+      )}
+      {center && COK_KATEGORI && (
         <div className="pb-3 md:hidden">
           {center}
         </div>

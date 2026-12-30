@@ -30,6 +30,7 @@ export function PublicShell({
   icerikSiki = false,
   navGri = false,
   basaDon = false,
+  yapiskanUstBar = true,
 }: {
   children: ReactNode;
   /** Navbar ortasına yerleşen içerik (ör. arama pill'i). */
@@ -113,6 +114,8 @@ export function PublicShell({
    * Sayı TEK yerde: iki yüzey de bu bayrağı geçtiği için ayrışamazlar.
    */
   icerikSiki?: boolean;
+  /** `false` iken üst bar aşağı kaydırınca kullanıcıyla birlikte gelmez. */
+  yapiskanUstBar?: boolean;
 }) {
   /* Yapışkan üst boşluk — `DashboardShell` ile AYNI sözleşme. Yapışkan yan
    * kartlar (ör. eğitmen ilanı) üst boşluklarını sabit bir sayı yerine bu
@@ -151,9 +154,15 @@ export function PublicShell({
         } as CSSProperties
       }
     >
+      <a
+        href="#ana-icerik"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-xl focus:bg-marka focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-marka-fg focus:shadow-lg"
+      >
+        İçeriğe atla
+      </a>
       <div
         ref={yiginRef}
-        className={`sticky top-0 z-40 ${
+        className={`${yapiskanUstBar ? "sticky top-0" : "relative"} z-40 ${
           mobilDetayEkrani || mobilUstGizle ? "hidden md:block" : ""
         }`}
       >
@@ -167,6 +176,7 @@ export function PublicShell({
         />
       </div>
       <main
+        id="ana-icerik"
         className={
           mobilDetayEkrani
             ? "flex-1 p-0 md:p-6"

@@ -1,7 +1,10 @@
-import { FormEvent, useState } from "react";
-import { Field } from "@/components/ui/Field";
+import { FormEvent, useEffect, useState } from "react";
+import {
+  CheckboxField,
+  OutlinedInput,
+  PasswordField,
+} from "@/components/ui/FormFields";
 import { Modal } from "@/components/ui/Modal";
-import { EgitmenMisinSatiri } from "@/components/EgitmenMisinSatiri";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchMe, login, type RegisterRole } from "@/api/auth";
@@ -26,15 +29,18 @@ export function AuthModal() {
   const googleHatasi = googleHataMetni(searchParams.get("hata"));
   const kayitAcik = useKayitAcik();
   const isOpen = modal === "login" || modal === "register";
+  const [onDoluEposta, setOnDoluEposta] = useState("");
 
   const close = () => {
-    searchParams.delete("modal");
-    searchParams.delete("role");
+    setOnDoluEposta("");
+    const next = new URLSearchParams(searchParams);
+    next.delete("modal");
+    next.delete("role");
     // Google akışından hata ile dönüldüğünde `hata` parametresi eklenir;
     // temizlenmezse pencere kapatılıp yeniden açıldığında eski hata mesajı
     // hâlâ orada durur.
-    searchParams.delete("hata");
-    setSearchParams(searchParams, { replace: true });
+    next.delete("hata");
+    setSearchParams(next, { replace: true });
   };
 
   // ESC, ortak `Modal`ın yığın farkında dinleyicisindedir. Burada ikinci bir
@@ -103,15 +109,50 @@ export function AuthModal() {
         </button>
 
         <div className="flex-1 overflow-y-auto p-6 pt-16 sm:max-h-[90vh] sm:p-8">
-          {modal === "login" ? <LoginForm onSuccess={close} googleHatasi={googleHatasi} /> : <RegisterForm initialRole={roleParam || "client"} onSuccess={close} googleHatasi={googleHatasi} />}
+          {modal === "login" ? (
+            <LoginForm
+              onSuccess={close}
+              googleHatasi={googleHatasi}
+              initialEmail={onDoluEposta}
+            />
+          ) : (
+            <RegisterForm
+              initialRole={roleParam || "client"}
+              onSuccess={close}
+              onGirisYap={(eposta) => {
+                setOnDoluEposta(eposta);
+                const next = new URLSearchParams(searchParams);
+                next.set("modal", "login");
+                next.delete("role");
+                next.delete("hata");
+                setSearchParams(next, { replace: true });
+              }}
+              googleHatasi={googleHatasi}
+            />
+          )}
         </div>
     </Modal>
   );
 }
 
-function LoginForm({ onSuccess, googleHatasi }: { onSuccess: () => void; googleHatasi?: string | null }) {
-  const [email, setEmail] = useState("");
+function LoginForm({
+  onSuccess,
+  googleHatasi,
+  initialEmail = "",
+}: {
+  onSuccess: () => void;
+  googleHatasi?: string | null;
+  initialEmail?: string;
+}) {
+  const [email, setEmail] = useState(initialEmail);
+  useEffect(() => {
+    if (initialEmail) setEmail(initialEmail);
+  }, [initialEmail]);
   const [password, setPassword] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{
+    email?: string;
+    password?: string;
+  }>({});
   const [rememberMe, setRememberMe] = useState(true);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -121,7 +162,7 @@ function LoginForm({ onSuccess, googleHatasi }: { onSuccess: () => void; googleH
 
   const mutation = useMutation({
     mutationFn: async () => {
-      const token = await login(email, password, rememberMe);
+      const token = await login(email.trim(), password, rememberMe);
       persistRemember(rememberMe);
       setToken(token.access_token);
       const user = await fetchMe();
@@ -139,6 +180,22 @@ function LoginForm({ onSuccess, googleHatasi }: { onSuccess: () => void; googleH
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    const next: { email?: string; password?: string } = {};
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) next.email = "Lütfen e-posta adresini gir.";
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail))
+      next.email = "Geçerli bir e-posta adresi gir.";
+    if (!password) next.password = "Lütfen şifreni gir.";
+
+    setFieldErrors(next);
+    if (next.email) {
+      document.getElementById("modal-login-email")?.focus();
+      return;
+    }
+    if (next.password) {
+      document.getElementById("modal-login-password")?.focus();
+      return;
+    }
     mutation.mutate();
   };
 
@@ -148,50 +205,51 @@ function LoginForm({ onSuccess, googleHatasi }: { onSuccess: () => void; googleH
     <>
       <h2 className="text-2xl font-bold text-slate-900 ">Giriş Yap</h2>
 
-      <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-        <Field label="E-posta" required>
-          {(id) => (
-              <input
-                    id={id}
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-4 py-3.5 text-sm text-slate-900 outline-none focus:border-marka-mid focus:ring-2 focus:ring-marka/20 "
-                placeholder="ornek@eposta.com"
-              />
-          )}
-        </Field>
+      <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+        <OutlinedInput
+          id="modal-login-email"
+          label="E-posta"
+          type="email"
+          required
+          autoFocus
+          autoComplete="email"
+          value={email}
+          error={fieldErrors.email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (fieldErrors.email)
+              setFieldErrors((prev) => ({ ...prev, email: undefined }));
+          }}
+          placeholder="ornek@eposta.com"
+        />
 
-        <Field label="Parola" required>
-          {(id) => (
-              <input
-                    id={id}
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-4 py-3.5 text-sm text-slate-900 outline-none focus:border-marka-mid focus:ring-2 focus:ring-marka/20 "
-                placeholder="••••••••"
-              />
-          )}
-        </Field>
+        <PasswordField
+          id="modal-login-password"
+          label="Şifre"
+          required
+          autoComplete="current-password"
+          value={password}
+          error={fieldErrors.password}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (fieldErrors.password)
+              setFieldErrors((prev) => ({ ...prev, password: undefined }));
+          }}
+          placeholder="••••••••"
+        />
 
-        <div className="flex items-center justify-between">
-          <label className="flex select-none items-center gap-2 text-sm text-slate-600 ">
-            <input
-              type="checkbox"
-              checked={rememberMe}
-              onChange={(e) => setRememberMe(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-marka-metin focus:ring-2 focus:ring-marka/20 accent-marka"
-            />
-            Beni hatırla
-          </label>
+        <div className="flex items-center justify-between gap-3">
+          <CheckboxField
+            label="Beni hatırla"
+            checked={rememberMe}
+            onChange={(e) => setRememberMe(e.target.checked)}
+          />
           <button
             type="button"
             onClick={() => {
-              // Not implementing forgot password modal for now, just navigate to it.
-              navigate(ROUTES.forgotPassword);
+              // Modalı temiz kapatıp ?modal= gibi eski sorgu parametrelerini bırakmadan geç;
+              // tarayıcı Geri düğmesiyle dönülebilmesi için geçmişe yeni giriş ekle.
+              navigate({ pathname: ROUTES.forgotPassword, search: "" });
             }}
             className="text-sm font-medium text-marka-metin hover:text-marka-metin-hover "
           >
@@ -200,10 +258,27 @@ function LoginForm({ onSuccess, googleHatasi }: { onSuccess: () => void; googleH
         </div>
 
         {(mutation.isError || googleHatasi) && (
-          <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 ">
-            {mutation.isError
-              ? getErrorMessage(mutation.error, "E-posta veya parola hatalı.")
-              : googleHatasi}
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="currentColor"
+              className="mt-0.5 h-4 w-4 shrink-0 text-rose-500"
+              aria-hidden="true"
+            >
+              <path
+                fillRule="evenodd"
+                d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"
+                clipRule="evenodd"
+              />
+            </svg>
+            <span>
+              {mutation.isError
+                ? getErrorMessage(mutation.error, "E-posta veya şifre hatalı.")
+                : googleHatasi}
+            </span>
           </div>
         )}
 
@@ -263,13 +338,6 @@ function LoginForm({ onSuccess, googleHatasi }: { onSuccess: () => void; googleH
           telefonda çiziliyordu çünkü masaüstünde üst barda "Ders Ver" duruyor.
           Ama giriş penceresi açıkken üst bar arkada; pencerenin içinden
           öğretmen yoluna aynı resimli satırla gidilmesi iki yüzeyi eşitler. */}
-      <EgitmenMisinSatiri
-        onSec={() => {
-          searchParams.set("modal", "register");
-          searchParams.set("role", "tutor");
-          setSearchParams(searchParams, { replace: true });
-        }}
-      />
     </>
   );
 }
@@ -289,10 +357,12 @@ function LoginForm({ onSuccess, googleHatasi }: { onSuccess: () => void; googleH
 function RegisterForm({
   initialRole,
   onSuccess,
+  onGirisYap,
   googleHatasi,
 }: {
   initialRole: RegisterRole;
   onSuccess: () => void;
+  onGirisYap: (email: string) => void;
   googleHatasi?: string | null;
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -300,21 +370,40 @@ function RegisterForm({
   return (
     <>
       {googleHatasi && (
-        <div role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 ">
-          {googleHatasi}
+        <div
+          role="alert"
+          className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700"
+        >
+          <svg
+            viewBox="0 0 20 20"
+            fill="currentColor"
+            className="mt-0.5 h-4 w-4 shrink-0 text-rose-500"
+            aria-hidden="true"
+          >
+            <path
+              fillRule="evenodd"
+              d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"
+              clipRule="evenodd"
+            />
+          </svg>
+          <span>{googleHatasi}</span>
         </div>
       )}
       <KayitAkisi
         baslangicRolu={initialRole}
         onSuccess={onSuccess}
+        onGirisYap={onGirisYap}
         girisBaglantisi={
           <p className="mt-6 text-center text-sm text-slate-500 ">
             Zaten hesabın var mı?{" "}
             <button
+              type="button"
               onClick={() => {
-                searchParams.set("modal", "login");
-                searchParams.delete("hata");
-                setSearchParams(searchParams, { replace: true });
+                const next = new URLSearchParams(searchParams);
+                next.set("modal", "login");
+                next.delete("role");
+                next.delete("hata");
+                setSearchParams(next, { replace: true });
               }}
               className="font-semibold text-marka-metin hover:text-marka-metin-hover "
             >

@@ -106,32 +106,28 @@ describe("mobil alt sekme çubuğu", () => {
     expect(screen.queryByText("Mesajlar")).toBeNull();
   });
 
-  it("üye (CLIENT): kendi işini taşıyan beş sekme", () => {
-    // "Rezervasyon" → "Pano" (Modül 4, 18 Eyl 2026): `/pano` öğrencinin
-    // panosu oldu, liste şeridin "Rezervasyonlar" sekmesinden açılıyor.
+  it("üye (CLIENT): görev odaklı beş sekme — Derslerim tek dokunuşta", () => {
+    // NN/g Parça 1 kullanıcı kararı: Derslerim alt çubuğa girdi; Favoriler üst
+    // bar kalbi ve hesap menüsünde yaşar.
     girisYap(ROLE_IDS.CLIENT);
     sar();
     expect(sekmeAdlari()).toEqual([
       "Keşfet",
-      "Favoriler",
+      "Derslerim",
       "Mesajlar",
       "Genel Bakış",
       "Ayarlar",
     ]);
   });
 
-  it("öğretmen (TUTOR): Ana sayfa · Mesajlar · Takvim · Analizler — Keşfet/Favoriler/Hesabım hamburger'de", () => {
-    // Eğitmen çubuğu üyeden ayrıldı (kullanıcı kararı, 19 Eyl 2026):
-    // masaüstü şeridiyle (Pano→"Ana sayfa" · Mesajlar · Takvim · Analizler)
-    // birebir aynı sırayı taşır; Keşfet ve Favoriler `lib/nav.ts::TUTOR_NAV`
-    // üzerinden hamburger menüsünde yaşar.
+  it("öğretmen (TUTOR): masaüstü şerit sırasıyla birebir — Genel Bakış · Takvim · Mesajlar · Öğrenciler · Analizler", () => {
+    // NN/g Consistency & Standards: masaüstü TUTOR_PANO_SEKMELERI sırasıyla aynı.
     girisYap(ROLE_IDS.TUTOR);
     sar();
-    // "Öğrenciler" 22 Eyl 2026'da çubuğa girdi (kullanıcı kararı).
     expect(sekmeAdlari()).toEqual([
       "Genel Bakış",
-      "Mesajlar",
       "Takvim",
+      "Mesajlar",
       "Öğrenciler",
       "Analizler",
     ]);
@@ -153,13 +149,24 @@ describe("mobil alt sekme çubuğu", () => {
     );
   });
 
-  it.each([
-    ["LIBRARY_OPERATOR", ROLE_IDS.LIBRARY_OPERATOR],
-    ["COURIER", ROLE_IDS.COURIER],
-  ])("%s: Keşfet · Mesajlar · Ayarlar", (_ad, roleId) => {
-    girisYap(roleId);
+  it("LIBRARY_OPERATOR: Panelim · Oturumlar · Kütüphanem · Mesajlar · Ayarlar", () => {
+    girisYap(ROLE_IDS.LIBRARY_OPERATOR);
     sar();
-    expect(sekmeAdlari()).toEqual(["Keşfet", "Mesajlar", "Ayarlar"]);
+    expect(sekmeAdlari()).toEqual([
+      "Panelim",
+      "Oturumlar",
+      "Kütüphanem",
+      "Mesajlar",
+      "Ayarlar",
+    ]);
+  });
+
+  it("COURIER: Turlarım · Ayarlar (bozuk Mesajlar veya yanlış Keşfet YOK)", () => {
+    girisYap(ROLE_IDS.COURIER);
+    sar();
+    expect(sekmeAdlari()).toEqual(["Turlarım", "Ayarlar"]);
+    expect(screen.queryByText("Mesajlar")).toBeNull();
+    expect(screen.queryByText("Keşfet")).toBeNull();
   });
 
   it.each([
@@ -212,22 +219,15 @@ describe("mobil alt sekme çubuğu", () => {
     // Kaynak sözleşmesi olarak ölçülür: `AuthModal`ı burada render etmek
     // tüm auth ağacını (Google akışı, mutasyonlar) ayağa kaldırmayı
     // gerektirirdi; ölçülen şey bağlantının VARLIĞI ve hedefidir.
+    // Kullanıcı kararı: "Öğretmen misin?" giriş penceresinden kaldırıldı,
+    // kayıt akışında (`KayitAkisi.tsx`) yaşamaya devam ediyor.
     const kaynak = readFileSync(
-      join(KOK, "src", "components", "AuthModal.tsx"),
+      join(KOK, "src", "components", "KayitAkisi.tsx"),
       "utf8"
     );
-    // Çıpa PAZARLAMA METNİ DEĞİL, ROL: kapının etiketi değişebilir (11 Eyl
-    // 2026'da "Ders vermek istiyorum" → "Eğitmen misin?" oldu), değişemeyecek
-    // olan `role=tutor` ile açılan bir kayıt yolunun VARLIĞI.
-    expect(kaynak, "giriş ekranında öğretmen kaydı kapısı yok").toContain(
-      '"role", "tutor"'
+    expect(kaynak, "kayıt ekranında öğretmen kaydı kapısı yok").toContain(
+      "<EgitmenMisinSatiri"
     );
-    // Kapı 16 Eyl 2026'dan beri ORTAK bileşen (`EgitmenMisinSatiri`): giriş
-    // ve üye kayıt pencereleri aynı satırı çizer. AuthModal onu rolü
-    // `tutor` yapan bir `onSec` ile basar; düğme ve etiket bileşende ölçülür.
-    const i = kaynak.indexOf('"role", "tutor"');
-    const blok = kaynak.slice(Math.max(0, i - 400), i + 400);
-    expect(blok, "kapı ortak satır bileşeni değil").toContain("<EgitmenMisinSatiri");
     const satir = readFileSync(
       join(KOK, "src", "components", "EgitmenMisinSatiri.tsx"),
       "utf8"
@@ -236,14 +236,24 @@ describe("mobil alt sekme çubuğu", () => {
     expect(satir, "kapının görünür bir etiketi yok").toMatch(/Öğretmen/);
   });
 
-  it("favoriler ve mesajlar rota kaynağından gelir (elle yazılmış yol yok)", () => {
+  it("derslerim ve mesajlar rota kaynağından gelir (elle yazılmış yol yok)", () => {
     girisYap(ROLE_IDS.CLIENT);
     sar();
     const cubuk = screen.getByRole("navigation", { name: "Alt gezinme" });
     const hedefler = within(cubuk)
       .getAllByRole("link")
       .map((a) => a.getAttribute("href"));
-    expect(hedefler).toContain(ROUTES.favorites);
+    expect(hedefler).toContain(ROUTES.reservations);
     expect(hedefler).toContain(ROUTES.messages);
+  });
+
+  it("alt rotalarda ilgili üst sekme aria-current='page' taşır (Buradasın göstergesi)", () => {
+    girisYap(ROLE_IDS.CLIENT);
+    sar("/egitmenler");
+    const cubuk = screen.getByRole("navigation", { name: "Alt gezinme" });
+    expect(within(cubuk).getByRole("link", { name: "Keşfet" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
   });
 });

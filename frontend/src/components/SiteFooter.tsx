@@ -3,8 +3,9 @@ import { cerezBandiniAc } from "@/lib/cerezOnayi";
 import { PlainButton } from "@/components/ui/PlainButton";
 import { LEGAL_ROUTES, ROUTES } from "@/lib/routes";
 import { LEGAL_NAV } from "@/lib/legalNav";
-import { IYZICO_ACIK } from "@/lib/ozellikBayraklari";
+import { IYZICO_ACIK, KUTUPHANELER_ACIK } from "@/lib/ozellikBayraklari";
 import { usePopulerDersler } from "@/hooks/useSeo";
+import { useGirisAdresi } from "@/hooks/useGirisKapisi";
 
 /* ─── ortak site footer'ı ──────────────────────────────────
    Önceden iki ayrı footer vardı (Landing.tsx ve store/StoreLayout.tsx) ve
@@ -85,6 +86,7 @@ export function SiteFooter({ basaDon = false }: { basaDon?: boolean } = {}) {
   // Ders sayfalarına iç bağlantı sütunu (Modül 6) — yalnız veri varsa.
   const { data: populerDersler } = usePopulerDersler(6);
   const dersSutunu = !!populerDersler?.length;
+  const dersVerAdresi = useGirisAdresi("register", "tutor");
 
   // Telefonda `py-1.5` + `min-h-[36px]`: bu linkler 20px yükseklikte ve 10px
   // aralıkla duruyordu, parmakla yanlış satıra basmak kolaydı. Masaüstünde
@@ -199,9 +201,20 @@ export function SiteFooter({ basaDon = false }: { basaDon?: boolean } = {}) {
                   Biz Kimiz
                 </Link>
               )}
-              <Link to={ROUTES.blog} className={`block ${linkCls}`}>
-                Blog
+            </div>
+
+            {/* Arz tarafı giriş yolları (doormat footer): öğretmen ve
+                kütüphane/etüt merkezi sahipleri için ikincil katılım kapıları. */}
+            <div className="py-2 sm:space-y-2.5 sm:py-0">
+              <p className={baslikCls}>Katıl</p>
+              <Link to={dersVerAdresi} className={`block ${linkCls}`}>
+                Ders Ver
               </Link>
+              {KUTUPHANELER_ACIK && (
+                <Link to={ROUTES.libraryRegister} className={`block ${linkCls}`}>
+                  Kütüphaneni listele
+                </Link>
+              )}
             </div>
 
             {/* Ders sayfalarına iç bağlantı (Modül 6): en çok öğretmeni olan

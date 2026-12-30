@@ -7,7 +7,7 @@ import { PublicShell } from "@/components/PublicShell";
 import { CompactSearch, DersArama, KutuphaneArama } from "@/components/HeroSearch";
 import { MobilAramaAkisi } from "@/components/kesif/MobilAramaAkisi";
 import { kutuphaneHapBasligi } from "@/lib/aramaBasligi";
-import { FullScreenSpinner } from "@/components/Spinner";
+import { DelayedPageSkeleton, DelayedPanelSkeleton } from "@/components/Spinner";
 import type { DersSekli } from "@/components/AramaSecicileri";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMobil } from "@/hooks/useMedyaSorgusu";
@@ -19,6 +19,7 @@ import {
   kutuphaneAramaAdresi,
 } from "@/lib/aramaUrl";
 import { TUTOR_NAV, UYE_NAV } from "@/lib/nav";
+import { DENEMELER_ACIK, KUTUPHANELER_ACIK } from "@/lib/ozellikBayraklari";
 import { PATHS } from "@/lib/routes";
 import {
   type YerSecimi,
@@ -82,6 +83,8 @@ import { ROLE_IDS, TeachingMode } from "@/types";
 const UST_BAR_DARALMA_ESIGI = 120;
 /** …ve ancak bunun altına dönünce yeniden açılır (bkz. histerezis notu). */
 const UST_BAR_ACILMA_ESIGI = 20;
+/** Tek iç dikey varken (yalnız Öğretmenler) sözde sekme çubuğu çizilmez. */
+const COK_KATEGORI = KUTUPHANELER_ACIK || DENEMELER_ACIK;
 
 export function KesifKabugu() {
   const token = useAuthStore((s) => s.token);
@@ -218,7 +221,13 @@ export function KesifKabugu() {
      Açık hap orada 90px yer kaplayıp ilk kartı katlamanın altına itiyordu ve
      iki sonuç ekranı yan yana konunca ayrışıyordu. Dokununca yine açılır. */
   const sonucEkrani = kutuphaneMi && kFiltreli;
-  const expanded = searchOpen || (!scrolled && !sonucEkrani);
+  /* Tek dikey (yalnız Öğretmenler) modunda üst bar her zaman tek satır başlar
+     (~68px, NN/g Sticky Headers); geniş arama hapı yalnızca kullanıcı kompakt
+     hapa tıkladığında açılır. Çoklu kategori bayrağı açılırsa eski davranış
+     kendiliğinden geri gelir. */
+  const expanded = COK_KATEGORI
+    ? searchOpen || (!scrolled && !sonucEkrani)
+    : searchOpen;
 
   /* Kategori değişince başa dön. `location.search`e BAĞLANMAZ: her filtre
      değişimi ve `?sayfa=` sayfayı başa fırlatırdı. */
@@ -337,7 +346,7 @@ export function KesifKabugu() {
      her zaman kategori çiplerini taşır. İkisi birden basılsaydı aynı hapın iki
      kopyası mount edilir, `htmlFor` kimlikleri belgede ikilenirdi
      (bkz. `hooks/useMedyaSorgusu.ts`). */
-  const center = (
+  const center = COK_KATEGORI ? (
     <div
       key={expanded || mobil ? "cats" : "compact"}
       className="w-full animate-in fade-in duration-300"
@@ -353,7 +362,37 @@ export function KesifKabugu() {
         <div className="flex w-full justify-center">
           <CompactSearch
             active={kategori}
-            placeholder="Aramaya başlayın"
+            placeholder="Ders veya öğretmen ara"
+            parcalar={hapParcalari}
+            onOpen={() => setSearchOpen(true)}
+          />
+        </div>
+      )}
+    </div>
+  ) : (
+    <div
+      key={searchOpen ? "open" : "compact"}
+      className="w-full animate-in fade-in duration-200"
+    >
+      {searchOpen && !mobil ? (
+        <div className="flex items-center justify-center gap-2 py-1 text-sm font-semibold text-slate-700">
+          <span>Öğretmen ara</span>
+          <button
+            type="button"
+            onClick={() => setSearchOpen(false)}
+            aria-label="Aramayı kapat"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-900"
+          >
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      ) : (
+        <div className="flex w-full justify-center">
+          <CompactSearch
+            active={kategori}
+            placeholder="Ders veya öğretmen ara"
             parcalar={hapParcalari}
             onOpen={() => setSearchOpen(true)}
           />
@@ -369,9 +408,7 @@ export function KesifKabugu() {
   const mobilUst = mobil ? (
     <CompactSearch
       active={kategori}
-      // Telefonda hap kategoriye göre değişen bir metin taşımaz: kategori zaten
-      // hemen altındaki çip şeridinde seçili, hapın işi davet etmek.
-      placeholder="Aramaya başlayın"
+      placeholder="Ders veya öğretmen ara"
       parcalar={hapParcalari}
       onOpen={() => setMobilAramaAcik(true)}
     />
@@ -395,7 +432,7 @@ export function KesifKabugu() {
         />
       )}
       {/* `key={pathname}`: bkz. dosya başındaki 2. şart. */}
-      <Suspense key={pathname} fallback={<FullScreenSpinner />}>
+      <Suspense key={pathname} fallback={<DelayedPanelSkeleton />}>
         <Outlet />
       </Suspense>
       {/* Telefonda ADIMLI arama (Airbnb deseni) — masaüstündeki hap değil.
@@ -411,7 +448,7 @@ export function KesifKabugu() {
 
   if (kendiKabuguVar) {
     return (
-      <Suspense key={pathname} fallback={<FullScreenSpinner />}>
+      <Suspense key={pathname} fallback={<DelayedPageSkeleton />}>
         <Outlet />
       </Suspense>
     );
@@ -439,17 +476,18 @@ export function KesifKabugu() {
     </DashboardShell>
   ) : (
     <PublicShell
-      center={center}
-      bottom={bottom}
+      center={COK_KATEGORI ? center : undefined}
+      bottom={COK_KATEGORI ? bottom : undefined}
       mobilUst={mobilUst}
       mobilSade={mobil}
       /* Kütüphane SONUÇ ekranı telefonda kendi başlığını çiziyor (geri · hap ·
          filtre + filtre şeridi), bkz. `Libraries.tsx`. Kabuğun hapı ve
          kategori şeridi orada ikinci bir başlık olurdu. */
       mobilUstGizle={sonucEkrani}
-      expanded={expanded}
+      expanded={COK_KATEGORI ? expanded : false}
       icerikSiki
-      navGri
+      navGri={COK_KATEGORI}
+      yapiskanUstBar={COK_KATEGORI}
       basaDon
     >
       {govde}
