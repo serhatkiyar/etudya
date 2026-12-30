@@ -18,23 +18,32 @@ from fastapi import HTTPException, status
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core import sms, whatsapp
+from core import firebase_auth, sms, whatsapp
 from core.config import settings
+from core.firebase_auth import FirebaseTokenError
 from models.phone_otp import PhoneOtp
 from models.role import ROLE_IDS, RoleType
 
 # Doğrulama yalnız admin HARİCİ rollerde anlamlıdır.
 _ADMIN_ROLE = ROLE_IDS[RoleType.ADMIN]
+_E164_RE = re.compile(r"^\+[1-9]\d{6,14}$")
 
 
 def normalize_phone(raw: str) -> str | None:
     """Türk cep numarasını E.164'e (``+905XXXXXXXXX``) çevirir; geçersizse ``None``.
 
     Kabul: ``05XXXXXXXXX``, ``5XXXXXXXXX``, ``905...``, ``+905...`` (boşluk/(-)/() serbest).
+    Uluslararası ``+`` ile başlayan geçerli E.164 numaralar (örn. ``+49...``)
+    Firebase Phone Auth açıkken kabul edilir.
     """
     if not raw:
         return None
-    digits = re.sub(r"\D", "", raw)
+    stripped = re.sub(r"[\s\-()]+", "", raw.strip())
+    if stripped.startswith("+") and not stripped.startswith("+90"):
+        if _E164_RE.match(stripped):
+            return stripped
+        return None
+    digits = re.sub(r"\D", "", stripped)
     if digits.startswith("90"):
         digits = digits[2:]
     elif digits.startswith("0"):
@@ -82,6 +91,12 @@ async def request_otp(
             "Geçerli bir Türkiye cep numarası gir (ör. 0532 123 45 67).",
         )
 
+    if user.phone == phone and getattr(user, "phone_verified_at", None) is not None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Bu telefon numarası zaten doğrulanmış.",
+        )
+
     now = datetime.datetime.now(datetime.timezone.utc)
     # Numara değiştiyse doğrulamayı düşür; numarayı (yeniden) yaz.
     if user.phone != phone:
@@ -97,6 +112,42 @@ async def request_otp(
         )
         .values(used_at=now)
     )
+    if kanal != "sms" and settings.WHATSAPP_PROVIDER.strip().lower() != "off":
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        db.add(
+            PhoneOtp(
+                role_id=user.role_id,
+                user_id=user.id,
+                phone=phone,
+                code_hash=_hash(code),
+                expires_at=now
+                + datetime.timedelta(minutes=settings.PHONE_OTP_TTL_MINUTES),
+            )
+        )
+        await db.flush()
+        if await whatsapp.send_otp_whatsapp(to=phone, code=code):
+            return mask_phone(phone), "whatsapp"
+        # WhatsApp başarısız oldu: Firebase SMS seçiliyse sunucu OTP'sini kapatıp
+        # istemciye Firebase akışını başlatması için dön.
+        if settings.FIREBASE_PHONE_AUTH_ENABLED:
+            await db.execute(
+                update(PhoneOtp)
+                .where(
+                    PhoneOtp.role_id == user.role_id,
+                    PhoneOtp.user_id == user.id,
+                    PhoneOtp.used_at.is_(None),
+                )
+                .values(used_at=now)
+            )
+            await db.flush()
+            return mask_phone(phone), "firebase_sms"
+        await sms.send_otp_sms(to=phone, code=code)
+        return mask_phone(phone), "sms"
+
+    if settings.FIREBASE_PHONE_AUTH_ENABLED:
+        await db.flush()
+        return mask_phone(phone), "firebase_sms"
+
     code = f"{secrets.randbelow(1_000_000):06d}"
     db.add(
         PhoneOtp(
@@ -109,8 +160,6 @@ async def request_otp(
         )
     )
     await db.flush()
-    if kanal != "sms" and await whatsapp.send_otp_whatsapp(to=phone, code=code):
-        return mask_phone(phone), "whatsapp"
     await sms.send_otp_sms(to=phone, code=code)
     return mask_phone(phone), "sms"
 
@@ -164,6 +213,48 @@ async def verify_otp(db: AsyncSession, user, code: str) -> None:
 
     otp.used_at = now
     user.phone = otp.phone
+    user.phone_verified_at = now
+    await db.flush()
+
+
+async def verify_firebase_phone(
+    db: AsyncSession, user, id_token: str
+) -> None:
+    """Firebase Phone Auth ID Token'ını doğrulayıp kullanıcının telefonunu onaylar."""
+    if not _supports_phone(user):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Bu hesap için telefon doğrulama gerekmez."
+        )
+    if not settings.FIREBASE_PROJECT_ID:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Firebase SMS doğrulaması bu ortamda yapılandırılmamış.",
+        )
+
+    try:
+        raw_phone = await firebase_auth.verify_firebase_phone_token(id_token)
+    except FirebaseTokenError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    verified_phone = normalize_phone(raw_phone)
+    if verified_phone is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Doğrulanan telefon numarası geçersiz biçimde.",
+        )
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    # Bekleyen sunucu-tarafı OTP'leri kapat.
+    await db.execute(
+        update(PhoneOtp)
+        .where(
+            PhoneOtp.role_id == user.role_id,
+            PhoneOtp.user_id == user.id,
+            PhoneOtp.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+    user.phone = verified_phone
     user.phone_verified_at = now
     await db.flush()
 

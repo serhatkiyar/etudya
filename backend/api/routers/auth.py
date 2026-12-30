@@ -82,8 +82,11 @@ from schemas.auth import (
 )
 from schemas.tutor import TutorOut
 from schemas.user import (
+    FirebaseWebConfig,
     NameChangeRequestOut,
     PasswordChange,
+    PhoneConfigOut,
+    PhoneFirebaseVerify,
     PhoneOtpVerify,
     PhoneRequestResult,
     PhoneUpdate,
@@ -346,7 +349,13 @@ def _google_acik_mi() -> None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
 
 
-def _google_donus(kod: str, *, git: str | None, mod: str | None) -> RedirectResponse:
+def _google_donus(
+    kod: str,
+    *,
+    git: str | None,
+    mod: str | None,
+    rol: str | None = None,
+) -> RedirectResponse:
     """Kullanıcıyı frontend'in dönüş sayfasına gönderir.
 
     Hata da başarı da AYNI sayfaya döner ve yalnız bir KOD taşınır; kullanıcıya
@@ -362,6 +371,8 @@ def _google_donus(kod: str, *, git: str | None, mod: str | None) -> RedirectResp
         parametreler["git"] = git
     if mod:
         parametreler["mod"] = mod
+    if rol == "tutor":
+        parametreler["rol"] = rol
     hedef = (
         f"{settings.FRONTEND_BASE_URL.rstrip('/')}"
         f"/google-donus?{urlencode(parametreler)}"
@@ -420,12 +431,13 @@ async def google_start(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Onay sürümü geçersiz."
         )
-    # Kapı burada VE callback'te denetlenir. Buradaki denetim kullanıcıyı boşuna
-    # Google'a göndermemek için; asıl kilit callback'tekidir, çünkü aradaki
-    # pencere kullanıcının Google ekranında geçirdiği süre kadar geniştir ve
-    # admin o sırada kaydı kapatmış olabilir. Giriş modunda da denetlenir: kapı
-    # kapalıyken hiçbir yoldan yeni hesap açılmamalı.
-    await _kayit_kapisi(db)
+    # Kapı `mod == "kayit"` iken burada DA denetlenir ki kullanıcıyı boşuna
+    # Google'a göndermeyelim. `mod == "giris"` iken peşin engellenmez: yeni
+    # kayıtlar duraklatıldığında mevcut hesap sahipleri Google ile giriş
+    # yapabilmelidir; asıl kilit callback içindeki `cozumle()`da YALNIZ
+    # gerçekten yeni hesap açılacağı anda (`kayit_kapisi`) denetlenir.
+    if mod == "kayit":
+        await _kayit_kapisi(db)
 
     tasiyici = Response()
     try:
@@ -479,9 +491,10 @@ async def google_callback(
 
     git = durum.get("donus")
     mod = durum.get("mod")
+    rol = durum.get("rol")
 
     def _bitir(kod: str) -> RedirectResponse:
-        yanit = _google_donus(kod, git=git, mod=mod)
+        yanit = _google_donus(kod, git=git, mod=mod, rol=rol)
         # Çerez HER durumda silinir: tek kullanımlıktır ve aynı `state` ile
         # ikinci bir callback yeniden oynatma (replay) olurdu.
         google_oauth_service.state_sil(yanit)
@@ -669,6 +682,30 @@ async def my_name_change_requests(
     )
 
 
+@router.get("/phone/config", response_model=PhoneConfigOut)
+async def get_phone_config():
+    """İstemciye aktif telefon doğrulama kanallarını ve (açıksa) herkese açık
+    Firebase Web yapılandırmasını döner."""
+    fb = (
+        FirebaseWebConfig(
+            api_key=settings.FIREBASE_WEB_API_KEY,
+            auth_domain=settings.FIREBASE_AUTH_DOMAIN,
+            project_id=settings.FIREBASE_PROJECT_ID,
+            app_id=settings.FIREBASE_APP_ID,
+        )
+        if settings.FIREBASE_PHONE_AUTH_ENABLED
+        and settings.FIREBASE_WEB_API_KEY
+        and settings.FIREBASE_AUTH_DOMAIN
+        and settings.FIREBASE_PROJECT_ID
+        else None
+    )
+    return PhoneConfigOut(
+        whatsapp_enabled=settings.WHATSAPP_PROVIDER.strip().lower() != "off",
+        sms_provider=settings.SMS_PROVIDER.strip().lower(),
+        firebase=fb,
+    )
+
+
 @router.post(
     "/me/phone",
     response_model=PhoneRequestResult,
@@ -681,12 +718,16 @@ async def request_phone_otp(
 ):
     """Telefon numarasını kaydeder ve OTP gönderir: WhatsApp ayarlıysa önce
     WhatsApp, olmazsa SMS; `channel="sms"` ile doğrudan SMS ("SMS olarak al").
-    Yeniden gönderim için de bu uç çağrılır; sınır iki kanal için ortaktır.
-    Geliştirmede kod backend loglarında görünür."""
+    SMS_PROVIDER=firebase iken `channel="firebase_sms"` ve E.164 numara döner.
+    Yeniden gönderim için de bu uç çağrılır; sınır iki kanal için ortaktır."""
     masked, kanal = await phone_service.request_otp(
         db, user, payload.phone, kanal=payload.channel
     )
-    return PhoneRequestResult(phone_masked=masked, channel=kanal)
+    return PhoneRequestResult(
+        phone_masked=masked,
+        channel=kanal,
+        phone_e164=user.phone if kanal == "firebase_sms" else None,
+    )
 
 
 @router.post("/me/phone/verify", response_model=UserOut)
@@ -696,6 +737,21 @@ async def verify_phone_otp(
     db: AsyncSession = Depends(get_db),
 ):
     await phone_service.verify_otp(db, user, payload.code)
+    return user
+
+
+@router.post(
+    "/me/phone/verify-firebase",
+    response_model=UserOut,
+    dependencies=[Depends(_sms_limit)],
+)
+async def verify_phone_firebase(
+    payload: PhoneFirebaseVerify,
+    user: CurrentUser = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Firebase Phone Auth SDK'sından alınan ID Token'ı doğrular ve numarayı onaylar."""
+    await phone_service.verify_firebase_phone(db, user, payload.id_token)
     return user
 
 

@@ -11,7 +11,7 @@ import type { AdimProps } from "./ortak";
  * tutmak, ilanını yayına almak isteyen ama o an telefonu yanında olmayan
  * eğitmeni akışın sonunda tıkardı.
  */
-export function AdimTelefon({ dis }: AdimProps) {
+export function AdimTelefon({ dis, odakla }: AdimProps) {
   const { data: kullanici } = useCurrentUser();
 
   if (dis.telefonDogrulandi) {
@@ -37,9 +37,7 @@ export function AdimTelefon({ dis }: AdimProps) {
   return (
     <PhoneEditor
       initialPhone={kullanici?.phone ?? ""}
-      onDone={() => {
-        /* Doğrulama sonrası kullanıcı sorgusu tazelenir; adım kendini günceller. */
-      }}
+      autoFocus={odakla}
     />
   );
 }

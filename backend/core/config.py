@@ -326,7 +326,7 @@ class Settings(BaseSettings):
     PASSWORD_RESET_TOKEN_TTL_HOURS: int = 2
 
     # SMS / telefon doğrulama. SMS_PROVIDER: "console" (loglar; dış hesap gerekmez) |
-    # "netgsm" (üretim). Geliştirmede "console" yeterli — kod backend loglarında.
+    # "netgsm" (üretim, vergi levhası) | "firebase" (Firebase Phone Auth, tarayıcı SDK).
     SMS_PROVIDER: str = "console"
     PHONE_OTP_TTL_MINUTES: int = 10
     PHONE_OTP_MAX_ATTEMPTS: int = 5
@@ -334,6 +334,13 @@ class Settings(BaseSettings):
     NETGSM_USERCODE: str | None = None
     NETGSM_PASSWORD: str | None = None
     NETGSM_MSGHEADER: str | None = None
+    # Firebase Phone Auth (yalnızca SMS_PROVIDER=firebase iken gerekir).
+    # Web apiKey / authDomain / projectId herkese açık yapılandırmadır; doğrulama
+    # backend'de Google X.509 sertifikalarıyla kriptografik olarak yapılır.
+    FIREBASE_PROJECT_ID: str | None = None
+    FIREBASE_WEB_API_KEY: str | None = None
+    FIREBASE_AUTH_DOMAIN: str | None = None
+    FIREBASE_APP_ID: str | None = None
 
     # WhatsApp doğrulama kodu. WHATSAPP_PROVIDER: "off" (varsayılan; her şey
     # SMS) | "waha" (kendi sunucumuzdaki WAHA, bağlı cihaz) | "meta" (WhatsApp
@@ -781,6 +788,38 @@ class Settings(BaseSettings):
             elif parts.netloc.lower() in api_hosts | {base_host}:
                 out.append("S3_LEGACY_BASE_URLS host'u CDN ya da S3 API host'u olamaz")
         return out
+
+    @property
+    def FIREBASE_PHONE_AUTH_ENABLED(self) -> bool:
+        return (
+            self.SMS_PROVIDER.strip().lower() == "firebase"
+            and bool(self.FIREBASE_PROJECT_ID)
+            and bool(self.FIREBASE_WEB_API_KEY)
+            and bool(self.FIREBASE_AUTH_DOMAIN)
+        )
+
+    @model_validator(mode="after")
+    def _guard_firebase_phone(self) -> "Settings":
+        """SMS_PROVIDER=firebase iken veya Firebase alanları yarım bırakıldığında uyar."""
+        provider = self.SMS_PROVIDER.strip().lower()
+        fields = (
+            self.FIREBASE_PROJECT_ID,
+            self.FIREBASE_WEB_API_KEY,
+            self.FIREBASE_AUTH_DOMAIN,
+        )
+        if provider == "firebase" and not all(fields):
+            raise ValueError(
+                "SMS_PROVIDER='firebase' seçildi ancak FIREBASE_PROJECT_ID, "
+                "FIREBASE_WEB_API_KEY ve FIREBASE_AUTH_DOMAIN alanlarının "
+                "tümü dolu olmalıdır."
+            )
+        if provider != "firebase" and any(fields) and not all(fields):
+            raise ValueError(
+                "Firebase Phone Auth yarım yapılandırılmış: "
+                "FIREBASE_PROJECT_ID, FIREBASE_WEB_API_KEY ve "
+                "FIREBASE_AUTH_DOMAIN birlikte tanımlanmalıdır."
+            )
+        return self
 
     @model_validator(mode="after")
     def _guard_production(self) -> "Settings":

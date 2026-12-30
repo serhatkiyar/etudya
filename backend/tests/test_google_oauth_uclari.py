@@ -211,18 +211,11 @@ def test_kayit_kapaliyken_google_ARKA_KAPI_ACMAZ(client, google_acik, bayrak):
     assert "kapalı" in r.json()["detail"]
 
 
-def test_kayit_kapaliyken_GIRIS_MODU_da_durur(client, google_acik, bayrak):
-    """Giriş akışı da hesap açabildiği için kapı orada da geçerli.
-
-    İlk sürümde giriş modu kapıdan muaftı ve o zaman DOĞRUYDU: giriş hiç hesap
-    açmıyordu. Karar değişince (Google ile gelene "önce kayıt ol" denmemesi)
-    muafiyet bir ARKA KAPIYA dönüştü — `registration_open` kapalıyken Google
-    üzerinden hesap açılabilirdi.
-
-    Bedeli açık ve kabul edildi: kayıt kapalıyken mevcut hesap sahipleri de
-    Google ile giremez, parolalarıyla girerler. Kapı zaten "lansman öncesi
-    halka kapalı çalışma" içindir.
-    """
+def test_kayit_kapaliyken_GIRIS_MODU_mevcut_kullanici_icin_baslar(client, google_acik, bayrak):
+    """Kayıt kapısı kapalıyken `mod=kayit` peşin 403 ile durur (yukarıdaki test),
+    ama `mod=giris` mevcut Google kullanıcılarını kilitlememek için akışı
+    başlatabilir; yeni hesap açma koruması callback içindeki `cozumle()`da
+    `await kayit_kapisi(db)` ile fail-closed olarak uygulanır."""
     from core import flags
 
     bayrak[flags.FLAG_REGISTRATION_OPEN] = False
@@ -230,7 +223,7 @@ def test_kayit_kapaliyken_GIRIS_MODU_da_durur(client, google_acik, bayrak):
         "/api/v1/auth/google/start?mod=giris&onay_surumu=2026-09-07",
         follow_redirects=False,
     )
-    assert r.status_code == 403, r.text
+    assert r.status_code == 303, r.text
 
 
 def test_giris_modunda_da_onay_surumu_ZORUNLU(client, google_acik):

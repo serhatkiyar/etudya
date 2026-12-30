@@ -101,10 +101,29 @@ class PhoneOtpVerify(BaseModel):
     code: str = Field(min_length=4, max_length=8)
 
 
+class PhoneFirebaseVerify(BaseModel):
+    id_token: str = Field(min_length=20, max_length=4096)
+
+
 class PhoneRequestResult(BaseModel):
     phone_masked: str
-    #: Kodun fiilen gittiği kanal: "whatsapp" | "sms".
+    #: Kodun fiilen gittiği kanal: "whatsapp" | "sms" | "firebase_sms".
     channel: str = "sms"
+    #: Firebase SDK istemcisi için E.164 formatında numara (yalnız firebase_sms'te).
+    phone_e164: str | None = None
+
+
+class FirebaseWebConfig(BaseModel):
+    api_key: str
+    auth_domain: str
+    project_id: str
+    app_id: str | None = None
+
+
+class PhoneConfigOut(BaseModel):
+    whatsapp_enabled: bool
+    sms_provider: str
+    firebase: FirebaseWebConfig | None = None
 
 
 class UserStats(BaseModel):

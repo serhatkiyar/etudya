@@ -45,6 +45,7 @@
     "centrifuge": "^5.7.4",
     "cropperjs": "^1.6.2",
     "dayjs": "^1.11.23",
+    "firebase": "^13.5.1",
     "i18next": "^26.4.2",
     "jspdf": "^4.2.1",
     "leaflet": "^1.9.4",
