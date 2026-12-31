@@ -42,6 +42,8 @@ def kanallar(monkeypatch):
         kayit["sms"] += 1
         return True
 
+    monkeypatch.setattr(settings, "WHATSAPP_PROVIDER", "console")
+    monkeypatch.setattr(settings, "SMS_PROVIDER", "console")
     monkeypatch.setattr(phone_service.whatsapp, "send_otp_whatsapp", _wa)
     monkeypatch.setattr(phone_service.sms, "send_otp_sms", _sms)
     return kayit

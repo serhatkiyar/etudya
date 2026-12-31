@@ -149,7 +149,7 @@ def test_istatistik_ve_baslik() -> None:
     assert (ist.yuz_yuze_sayisi, ist.online_sayisi) == (2, 2)
     assert ist.ilk_ders_ucretsiz_sayisi == 2
     assert ders_basligi("Matematik", 3) == (
-        "Adana Matematik Özel Ders – 3 Öğretmen | Adana Özel Ders"
+        "Adana Matematik Özel Ders – 3 Öğretmen | Etudya"
     )
     assert ders_basligi("Matematik", 1, "Seyhan").startswith("Seyhan Matematik Özel Ders")
     assert "500 TL – 1.000 TL" in ders_aciklamasi("Matematik", ist)
@@ -169,7 +169,7 @@ def test_ilan_basligi_isimle_baslamaz() -> None:
         "LGS Matematik | Adana Matematik Özel Ders"
     )
     # Başlık yoksa ad kullanılır ama ders kalıbı yine sonda.
-    assert ilan_basligi(None, "Dilan", None) == "Dilan | Adana Özel Ders"
+    assert ilan_basligi(None, "Dilan", None) == "Dilan | Etudya"
 
 
 # ── Ön-çizim enjeksiyonu ──────────────────────────────────────────────────

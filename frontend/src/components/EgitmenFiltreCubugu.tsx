@@ -375,7 +375,6 @@ export function EgitmenFiltreCubugu({
                 value={dersSorgu}
                 onChange={(e) => setDersSorgu(e.target.value)}
                 placeholder="Ders ara..."
-                autoFocus
                 className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 outline-none focus:border-slate-400 focus:bg-white"
               />
             </div>
@@ -502,7 +501,6 @@ export function EgitmenFiltreCubugu({
                 value={yerSorgu}
                 onChange={(e) => setYerSorgu(e.target.value)}
                 placeholder="İl veya ilçe ara..."
-                autoFocus
                 className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 outline-none focus:border-slate-400 focus:bg-white"
               />
             </div>

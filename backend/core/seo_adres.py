@@ -105,6 +105,7 @@ REZERVE_ADLAR: frozenset[str] = frozenset(
         "on-bilgilendirme-formu",
         "siralama-kriterleri",
         "hakkimizda",
+        "ders-notlari",
         "blog",
         "sss",
         "iletisim",
@@ -115,6 +116,7 @@ REZERVE_ADLAR: frozenset[str] = frozenset(
         "refund",
         "etu",
         "etu-assets",
+        "pati",
         "egitmen-on-basvuru",
         # ── Frontend: kimlik ──
         "giris",

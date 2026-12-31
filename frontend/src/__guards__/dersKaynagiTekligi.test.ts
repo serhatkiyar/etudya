@@ -59,6 +59,9 @@ const ISTISNALAR = new Set([
   // Deneme sınavı ŞABLONLARI: ders başına soru sayısı/süre. Farklı alan —
   // öğrencinin deneme sonucu girmesi için, ders seçimi/araması için değil.
   "src/lib/examTemplates.ts",
+  // Ana sayfa vitrinindeki 3×3 küratörlü branş kartları (arama ve onboarding
+  // hâlâ `useSubjects` üzerinden tek kaynaktan beslenir).
+  "src/pages/Landing.tsx",
 ]);
 
 /** "Bu bir ders listesi" işareti: birlikte geçen kanonik ders adları. */
