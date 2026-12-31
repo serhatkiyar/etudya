@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SecenekSatiri } from "@/components/ui/SecenekSatiri";
 
 import { yerAra, yerEtiketi, type YerSecimi } from "@/lib/yerArama";
 import { TeachingMode } from "@/types";
@@ -64,30 +63,25 @@ const SEKIL_SATIRLARI: { deger: DersSekli; aciklama?: string }[] = [
 
 const kucult = (s: string) => s.toLocaleLowerCase("tr-TR").trim();
 
-/* Satır simgesi: 24px siyah çizgi ikon, ölçü `ui/SecenekSatiri`nin kutusundan. */
+/* Satır simgesi: kompakt 16px tek çizgi ikon. */
 const PinSvg = () => (
-  <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
+  <svg className="h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
     <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
     <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
   </svg>
 );
 
-/* Ders şekli satırında TELEFONLA AYNI FOTOĞRAF (kullanıcı kararı, 16 Eyl
-   2026): `/icons/ders-sekli/*.webp`, 40px yuvarlak kare. Çizgi ikon (ekran /
-   iğne) telefondaki adımla ayrışıyordu. */
-const SekilSvg = ({ deger }: { deger: DersSekli }) => (
-  <img
-    src={`/icons/ders-sekli/${deger === TeachingMode.ONLINE ? "uzaktan" : "yuzyuze"}.webp`}
-    alt=""
-    aria-hidden
-    width={40}
-    height={40}
-    decoding="async"
-    className="h-full w-full object-cover"
-  />
-);
+/* Ders şekli satırında kompakt 16px ikon (uzaktan / yüz yüze). */
+const SekilSvg = ({ deger }: { deger: DersSekli }) =>
+  deger === TeachingMode.ONLINE ? (
+    <svg className="h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 17.25v1.007a3 3 0 0 1-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0 1 15 18.257V17.25m6-12V15a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 15V5.25A2.25 2.25 0 0 1 5.25 3h13.5A2.25 2.25 0 0 1 21 5.25Z" />
+    </svg>
+  ) : (
+    <PinSvg />
+  );
 
-/** Panelin ortak kabuğu — iki seçici de AYNI görünümü paylaşır. */
+/** Panelin ortak kabuğu — iki seçici de AYNI kompakt görünümü paylaşır. */
 function Panel({
   pos,
   children,
@@ -98,18 +92,15 @@ function Panel({
   return (
     <div
       style={{ position: "fixed", top: pos.top, left: pos.left, width: pos.width }}
-      className="z-[90] max-h-[min(360px,50vh)] overflow-y-auto rounded-2xl bg-white px-2 py-2 shadow-xl ring-1 ring-slate-100 "
+      className="z-[90] max-h-[min(340px,50vh)] divide-y divide-slate-100 overflow-y-auto rounded-2xl border border-slate-200/80 bg-white py-1 shadow-[0_12px_32px_rgba(15,23,42,0.12)]"
     >
       {children}
     </div>
   );
 }
 
-/** Seçici satırı = sitenin TEK seçenek satırı (`ui/SecenekSatiri`); ölçü
- *  orada. Bu sarmalayıcı yalnız ad çevirir (`aramaHapiIkizligi` nöbetçisi
- *  dosyada tek bir `Satir` tanımı sayar).
- *  `altEtiket` mahalle satırlarında ilçeyi gösterir — Adana'da aynı mahalle
- *  adı birden fazla ilçede var, kırılım olmadan hangisi olduğu anlaşılmaz. */
+/** Kompakt seçici satırı — NN/g Autocomplete ölçüsü (ince satır, sade ikon,
+ *  hairline ayraç). `aramaHapiIkizligi` nöbetçisi tek bir `Satir` tanımı sayar. */
 function Satir({
   etiket,
   altEtiket,
@@ -124,13 +115,33 @@ function Satir({
   onClick: () => void;
 }) {
   return (
-    <SecenekSatiri
-      simge={ikon}
-      baslik={etiket}
-      altBaslik={altEtiket}
-      secili={secili}
+    <button
+      type="button"
+      onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-    />
+      aria-pressed={secili || undefined}
+      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition hover:bg-slate-50"
+    >
+      <span className="flex h-4 w-4 shrink-0 items-center justify-center">{ikon}</span>
+      <span className="min-w-0 flex-1">
+        <span className={`block truncate text-sm ${secili ? "font-semibold text-slate-950" : "font-medium text-slate-800"}`}>
+          {etiket}
+        </span>
+        {altEtiket && <span className="block truncate text-xs text-slate-400">{altEtiket}</span>}
+      </span>
+      {secili && (
+        <svg
+          className="h-4 w-4 shrink-0 text-marka-metin"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2.2}
+          aria-hidden
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="m5 12 5 5L20 7" />
+        </svg>
+      )}
+    </button>
   );
 }
 
@@ -144,8 +155,15 @@ function useSecici(hizaRef?: React.RefObject<HTMLElement>) {
   const triggerRef = useRef<HTMLInputElement>(null);
 
   const olc = useCallback(() => {
-    const r = (hizaRef?.current ?? triggerRef.current)?.getBoundingClientRect();
-    if (r) setPos({ top: r.bottom + 8, left: r.left, width: r.width });
+    const hedef = hizaRef?.current ?? triggerRef.current;
+    const r = hedef?.getBoundingClientRect();
+    if (!r) return;
+    const formRect = hedef?.closest("form")?.getBoundingClientRect();
+    const maxW = Math.min(320, window.innerWidth - 24);
+    const width = Math.min(Math.max(r.width, 220), maxW);
+    const left = Math.max(12, Math.min(r.left, window.innerWidth - width - 12));
+    const top = (formRect ? formRect.bottom : r.bottom) + 8;
+    setPos({ top, left, width });
   }, [hizaRef]);
 
   /**
@@ -306,7 +324,7 @@ export function YerSelect({
   /* "Tüm yerler" satırı YOK (kullanıcı kararı, 16 Eyl 2026): listenin ilk
      satırı "Merkez" (`yerAra` üretir). Seçimi geri almanın yolu başka bir
      yer seçmek ya da sonuç ekranındaki çipi kaldırmak. */
-  const yerler = yerAra(text);
+  const yerler = yerAra(text).slice(0, 8);
   const yakinimdaGoster = !!onYakinimda && (!n || kucult("Yakınımda").includes(n));
 
   return (
@@ -338,15 +356,17 @@ export function YerSelect({
               etiket="Yakınımda"
               altEtiket="Çevrendekileri bul"
               ikon={
-                <img
-                  src="/icons/ilceler/yakinimda.webp"
-                  alt=""
+                <svg
+                  className="h-4 w-4 shrink-0 text-marka-metin"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.8}
                   aria-hidden
-                  width={40}
-                  height={40}
-                  decoding="async"
-                  className="h-full w-full object-cover"
-                />
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+                  <circle cx="12" cy="12" r="5" />
+                </svg>
               }
               secili={yakinimda}
               onClick={() => {

@@ -101,6 +101,18 @@ export function PublicNavbar({
                     Ders Ver
                   </Link>
                 )}
+                <Link
+                  to={ROUTES.studyNotes}
+                  className={linkSinifi(pathname.startsWith(ROUTES.studyNotes))}
+                >
+                  Ders Notları
+                </Link>
+                <Link
+                  to={ROUTES.blog}
+                  className={linkSinifi(pathname.startsWith(ROUTES.blog))}
+                >
+                  Blog
+                </Link>
               </nav>
             )}
           </div>

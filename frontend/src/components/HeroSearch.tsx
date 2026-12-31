@@ -1,6 +1,4 @@
-import { useId, useRef, useState } from "react";
-import { SecenekSatiri } from "@/components/ui/SecenekSatiri";
-import { DersSimgesi } from "@/components/kesif/AramaAdimlari";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   SekilSelect,
   YerSelect,
@@ -11,7 +9,6 @@ import { TeachingMode } from "@/types";
 import { type CategoryKey } from "@/components/CategoryBar";
 import { dersAra } from "@/lib/dersArama";
 import { useSubjects } from "@/hooks/useSubjects";
-import { yakinimdaSecildi } from "@/store/konumStore";
 
 /* ─── Alan başlığı deseni (Airbnb, kullanıcı kararı 8 Eyl) ──────────────
    Alan adı önce PLACEHOLDER'ın kendisiydi (`Ders "Matematik"`) ve kod bunu
@@ -25,16 +22,69 @@ import { yakinimdaSecildi } from "@/store/konumStore";
 
    Etiket varken girdilere `aria-label` YAZILMAZ: ikisi birlikteyken ekran
    okuyucu `aria-label`ı okur ve görünen etiket sessizce yok sayılır. */
-const BOLME = "flex min-w-0 flex-1 basis-0 flex-col justify-center py-1";
+const BOLME =
+  "flex min-w-0 flex-1 basis-0 items-center gap-3 rounded-2xl py-2 transition focus-within:bg-slate-50/90 focus-within:ring-2 focus-within:ring-sky-300/70 md:rounded-full";
 // 12px: ilk deneme 11px'di ve kullanıcı "yazılar küçük" dedi. Airbnb'nin alan
-// başlığı da 12px — girdi metninden (14px) ayrışacak kadar küçük, okunacak
+// başlığı da 12px — girdi metninden (15px) ayrışacak kadar küçük, okunacak
 // kadar büyük.
 const ETIKET = "cursor-pointer text-xs font-semibold leading-tight text-slate-700";
-// `text-base md:text-sm`: iOS Safari 16px'ten KUCUK bir girdiye odaklaninca
+// `text-base md:text-[15px]`: iOS Safari 16px'ten KUCUK bir girdiye odaklaninca
 // sayfayi otomatik buyutur ve kullanici elle geri kucultmek zorunda kalir.
-// Masaustunde olcu degismedi.
 const GIRDI =
-  "w-full min-w-0 bg-transparent text-base text-slate-900 outline-none placeholder:text-slate-400 md:text-sm";
+  "w-full min-w-0 bg-transparent text-base text-slate-900 outline-none placeholder:text-slate-400 md:text-[15px]";
+
+/* ─── Minimalist bölme simgeleri (20px, tek çizgi, dikkat dağıtmaz) ───── */
+const DersSlotIkon = () => (
+  <svg
+    className="h-5 w-5 shrink-0 text-slate-400"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.75}
+    aria-hidden="true"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25"
+    />
+  </svg>
+);
+
+const SekilSlotIkon = () => (
+  <svg
+    className="h-5 w-5 shrink-0 text-slate-400"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.75}
+    aria-hidden="true"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M12 21a9.004 9.004 0 0 0 8.716-6.747M12 21a9.004 9.004 0 0 1-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 0 1 7.843 4.582M12 3a8.997 8.997 0 0 0-7.843 4.582m15.686 0A11.953 11.953 0 0 1 12 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0 1 21 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0 1 12 16.5a17.92 17.92 0 0 1-8.716-2.247m0 0A9.015 9.015 0 0 1 3 12c0-1.605.42-3.113 1.157-4.418"
+    />
+  </svg>
+);
+
+const YerSlotIkon = () => (
+  <svg
+    className="h-5 w-5 shrink-0 text-slate-400"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.75}
+    aria-hidden="true"
+  >
+    <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z"
+    />
+  </svg>
+);
 
 /* ─── arama bileşenleri: büyük (açık) + kompakt (tetikleyici) ───────────
    Landing'in beğenilen Airbnb tarzı arama hapı. Hem ana sayfa hem de
@@ -123,20 +173,53 @@ export function DersArama({
   // Öneri paneli seçicilerle AYNI desende `fixed` konumlanır: navbar'ın
   // max-height'la katlanan kabı `absolute` paneli akışa karıştırıyordu
   // ("seçenekler ana akışın altına yükleniyor" hatası).
+  // NN/g Autocomplete: panel yalnız `Ders` bölmesinin altına hizalanır,
+  // tüm arama çubuğunu kaplayacak kadar büyümez.
   const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const dersBolmeRef = useRef<HTMLDivElement>(null);
+  const sekilBolmeRef = useRef<HTMLDivElement>(null);
+  const yerBolmeRef = useRef<HTMLDivElement>(null);
 
-  // Öneri kutusu TAM katalogdan beslenir. Küratörlü listeyle sınırlamak
-  // ölçüldü ve kırıktı: "yazılım", "hukuk", "psikoloji", "Kuran" gibi gerçek
-  // aramalar hiçbir şey döndürmüyordu. Arkasında eğitmen olmayan ders
-  // gizlenmez, sıralamada aşağı iner (bkz. dersAra).
+  const olc = useCallback(() => {
+    const slotRect = dersBolmeRef.current?.getBoundingClientRect();
+    const formRect = formRef.current?.getBoundingClientRect();
+    if (!slotRect) return;
+    const maxW = Math.min(340, window.innerWidth - 24);
+    const width = Math.min(Math.max(slotRect.width, 260), maxW);
+    const left = Math.max(12, Math.min(slotRect.left, window.innerWidth - width - 12));
+    const top = (formRect ? formRect.bottom : slotRect.bottom) + 8;
+    setPos({ top, left, width });
+  }, []);
+
+  useEffect(() => {
+    if (!focused) return;
+    const vv = window.visualViewport;
+    window.addEventListener("scroll", olc, { passive: true, capture: true });
+    window.addEventListener("resize", olc);
+    vv?.addEventListener("resize", olc);
+    vv?.addEventListener("scroll", olc);
+    return () => {
+      window.removeEventListener("scroll", olc, { capture: true });
+      window.removeEventListener("resize", olc);
+      vv?.removeEventListener("resize", olc);
+      vv?.removeEventListener("scroll", olc);
+    };
+  }, [focused, olc]);
+
+  // Öneri kutusu TAM katalogdan beslenir, ancak NN/g Autocomplete kurallarına
+  // göre görsel gürültüyü azaltmak için boşken en popüler 6 ders, yazarken
+  // en fazla 8 eşleşen ders gösterilir.
   const { data: katalog } = useSubjects("secim");
-  const oneriler = dersAra(katalog, ders && text === dersEtiket ? "" : text);
+  const aramaMetni = ders && text === dersEtiket ? "" : text;
+  const maxOneri = aramaMetni.trim() ? 8 : 6;
+  const oneriler = dersAra(katalog, aramaMetni, maxOneri)
+    .flatMap((g) => g.dersler)
+    .slice(0, maxOneri);
   const acik = focused && oneriler.length > 0 && pos != null;
 
   const odaklan = () => {
-    const r = formRef.current?.getBoundingClientRect();
-    if (r) setPos({ top: r.bottom + 8, left: r.left, width: r.width });
+    olc();
     setFocused(true);
   };
 
@@ -145,87 +228,96 @@ export function DersArama({
       <form
         ref={formRef}
         onSubmit={onSubmit}
-        className="flex w-full flex-col items-stretch rounded-3xl border border-slate-200 bg-white p-1.5 shadow-[0_3px_16px_rgba(15,23,42,0.10)] transition focus-within:border-marka-mid focus-within:shadow-[0_6px_22px_rgba(15,23,42,0.13)] focus-within:ring-2 focus-within:ring-marka-focus/30 hover:shadow-[0_6px_22px_rgba(15,23,42,0.13)] md:flex-row md:items-center md:rounded-full "
+        className="flex w-full flex-col items-stretch rounded-3xl border border-slate-200/90 bg-white p-2 shadow-[0_6px_24px_rgba(15,23,42,0.10)] transition hover:shadow-[0_8px_28px_rgba(15,23,42,0.13)] md:flex-row md:items-center md:rounded-full"
       >
         {/* İki bölme EŞİT genişlikte (flex-1 basis-0) — kullanıcı kararı.
             Sınıf artık INPUT'ta değil sarmalayıcıda: etiket ile girdi alt alta
             duruyor. Sayı bölme başına BİR kalmalı, `aramaHapiIkizligi`
             nöbetçisi bunu sayıyor. */}
-        <div className={BOLME + " min-h-[52px] px-4 md:min-h-0 md:pl-5 md:pr-3"}>
-          <label htmlFor={dersId} className={ETIKET}>
-            Ders
-          </label>
-          <input
-            id={dersId}
-            type="text"
-            value={text}
-            // Yazmaya başlayınca SEÇİM bozulur ama METİN korunur: yazılan
-            // şey artık `q=` olarak aramaya gidiyor (bkz. aramaUrl.dersSorgusu).
-            onChange={(e) => onDersChange("", e.target.value)}
-            onFocus={odaklan}
-            onBlur={() => setFocused(false)}
-            placeholder="Ders ekleyin"
-            className={GIRDI}
-          />
+        <div
+          ref={dersBolmeRef}
+          className={BOLME + " min-h-[52px] px-3.5 md:min-h-0 md:pl-4 md:pr-3"}
+        >
+          <DersSlotIkon />
+          <div className="flex min-w-0 flex-1 flex-col justify-center">
+            <label htmlFor={dersId} className={ETIKET}>
+              Ders
+            </label>
+            <input
+              id={dersId}
+              type="text"
+              value={text}
+              // Yazmaya başlayınca SEÇİM bozulur ama METİN korunur: yazılan
+              // şey artık `q=` olarak aramaya gidiyor (bkz. aramaUrl.dersSorgusu).
+              onChange={(e) => onDersChange("", e.target.value)}
+              onFocus={odaklan}
+              onBlur={() => setFocused(false)}
+              placeholder="Ders ekleyin"
+              className={GIRDI}
+            />
+          </div>
         </div>
 
-        <div className="h-px w-full shrink-0 bg-slate-200 md:h-7 md:w-px " />
+        <div className="h-px w-full shrink-0 bg-slate-200/80 md:h-8 md:w-px" />
 
-        {/* Ders girdisiyle AYNI his: hover zemini/hap yok, düz yazı alanı. */}
-        <div className={BOLME + " min-h-[52px] px-4 md:min-h-0 md:pl-3 md:pr-2"}>
-          <label htmlFor={sekilId} className={ETIKET}>
-            Ders şekli
-          </label>
-          <SekilSelect
-            id={sekilId}
-            value={sekil}
-            onChange={(v) => {
-              setSekil(v);
-              // Yüz yüzeden çıkıldığında yer seçimi de düşer: görünmeyen bir
-              // alanın sessizce aramaya karışması, kullanıcının göremediği
-              // bir filtre demektir.
-              if (v !== TeachingMode.IN_PERSON) setYer(null);
-              if (v === TeachingMode.IN_PERSON && !yer && !yakinimda) odagiTasi(yerId);
-              else if (!ders && !dersEtiket) odagiTasi(dersId);
-            }}
-            hizaRef={formRef}
-            // cursor-pointer YOK: burası artık yazılabilir bir metin alanı,
-            // el imleci "buraya yazılmaz" hissi veriyordu.
-            triggerClassName="w-full min-w-0 bg-transparent text-base font-medium text-slate-700 outline-none md:text-sm"
-          />
+        {/* Ders girdisiyle AYNI his: aktif bölme ince odak halkasıyla belirginleşir. */}
+        <div
+          ref={sekilBolmeRef}
+          className={BOLME + " min-h-[52px] px-3.5 md:min-h-0 md:pl-3.5 md:pr-2.5"}
+        >
+          <SekilSlotIkon />
+          <div className="flex min-w-0 flex-1 flex-col justify-center">
+            <label htmlFor={sekilId} className={ETIKET}>
+              Ders şekli
+            </label>
+            <SekilSelect
+              id={sekilId}
+              value={sekil}
+              onChange={(v) => {
+                setSekil(v);
+                // Yüz yüzeden çıkıldığında yer seçimi de düşer: görünmeyen bir
+                // alanın sessizce aramaya karışması, kullanıcının göremediği
+                // bir filtre demektir.
+                if (v !== TeachingMode.IN_PERSON) setYer(null);
+                if (v === TeachingMode.IN_PERSON && !yer && !yakinimda) odagiTasi(yerId);
+                else if (!ders && !dersEtiket) odagiTasi(dersId);
+              }}
+              hizaRef={sekilBolmeRef}
+              // cursor-pointer YOK: burası artık yazılabilir bir metin alanı,
+              // el imleci "buraya yazılmaz" hissi veriyordu.
+              triggerClassName="w-full min-w-0 bg-transparent text-base font-medium text-slate-700 outline-none md:text-[15px]"
+            />
+          </div>
         </div>
 
         {/* ÜÇÜNCÜ bölme — yalnız yüz yüzede. Hapın dış genişliği sabit kalır,
             bölmeler kendi aralarında yeniden paylaşır. */}
         {yerGorunur && (
           <>
-            <div className="h-px w-full shrink-0 bg-slate-200 md:h-7 md:w-px " />
-            <div className={BOLME + " min-h-[52px] px-4 md:min-h-0 md:pl-3 md:pr-2"}>
-              <label htmlFor={yerId} className={ETIKET}>
-                Yer
-              </label>
-              <YerSelect
-                id={yerId}
-                value={yer}
-                onChange={(v) => {
-                  setYer(v);
-                  // İlçe ya da "Tüm yerler" seçimi yakınımda niyetini düşürür:
-                  // ikisi aynı anda anlamsız (aynı kural `AramaAdimlari`).
-                  setYakinimda?.(false);
-                }}
-                yakinimda={yakinimda}
-                onYakinimda={
-                  setYakinimda
-                    ? () => {
-                        setYer(null);
-                        setYakinimda(true);
-                        yakinimdaSecildi(() => setYakinimda(false));
-                      }
-                    : undefined
-                }
-                hizaRef={formRef}
-                triggerClassName="w-full min-w-0 bg-transparent text-base font-medium text-slate-700 outline-none md:text-sm"
-              />
+            <div className="h-px w-full shrink-0 bg-slate-200/80 md:h-8 md:w-px" />
+            <div
+              ref={yerBolmeRef}
+              className={BOLME + " min-h-[52px] px-3.5 md:min-h-0 md:pl-3.5 md:pr-2.5"}
+            >
+              <YerSlotIkon />
+              <div className="flex min-w-0 flex-1 flex-col justify-center">
+                <label htmlFor={yerId} className={ETIKET}>
+                  Yer
+                </label>
+                <YerSelect
+                  id={yerId}
+                  value={yer}
+                  onChange={(v) => {
+                    setYer(v);
+                    // İlçe ya da "Tüm yerler" seçimi yakınımda niyetini düşürür:
+                    // ikisi aynı anda anlamsız (aynı kural `AramaAdimlari`).
+                    setYakinimda?.(false);
+                  }}
+                  yakinimda={yakinimda}
+                  hizaRef={yerBolmeRef}
+                  triggerClassName="w-full min-w-0 bg-transparent text-base font-medium text-slate-700 outline-none md:text-[15px]"
+                />
+              </div>
             </div>
           </>
         )}
@@ -233,46 +325,48 @@ export function DersArama({
         <button
           type="submit"
           aria-label="Ara"
-          className="mt-1.5 flex h-12 w-full shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-marka to-marka-hover text-marka-fg transition hover:from-marka-hover hover:to-marka-hover active:scale-95 md:ml-1 md:mt-0 md:h-11 md:w-11"
+          className="mt-1.5 flex h-12 w-full shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-marka to-marka-hover text-marka-fg transition hover:from-marka-hover hover:to-marka-hover active:scale-95 md:ml-1.5 md:mt-0 md:h-[50px] md:w-[50px]"
         >
           <SearchIconSvg />
           <span className="ml-2 text-base font-semibold md:hidden">Ara</span>
         </button>
       </form>
 
-      {/* Kategori önerileri — yazdıkça süzülür; boşken tam taksonomi.
-          Seçicilerle aynı desen: fixed konum + aynı kabuk görünümü. */}
+      {/* Kompakt ders önerileri — NN/g Autocomplete: yalnız `Ders` bölmesinin
+          genişliğinde açılır, boşken 6 popüler ders, yazarken en fazla 8 sonuç. */}
       {acik && (
         <div
           style={{ position: "fixed", top: pos!.top, left: pos!.left, width: pos!.width }}
-          className="z-[90] max-h-[min(360px,50vh)] overflow-y-auto rounded-2xl bg-white px-2 py-2 shadow-xl ring-1 ring-slate-100 "
+          className="z-[90] max-h-[min(340px,50vh)] overflow-y-auto rounded-2xl border border-slate-200/80 bg-white py-1 shadow-[0_12px_32px_rgba(15,23,42,0.12)]"
         >
-          {oneriler.map((g) => (
-            <div key={g.grup}>
-              <p className="px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400 ">
-                {g.baslik}
-              </p>
-              {g.dersler.map((s) => (
-                /* Sitenin TEK seçenek satırı (`ui/SecenekSatiri`); simge
-                   telefondaki ders satırıyla aynı kitap. */
-                <SecenekSatiri
-                  key={`${g.grup}:${s.id}`}
-                  simge={<DersSimgesi />}
-                  baslik={s.name}
-                  onClick={() => {
-                    // `setText` ÇAĞRILMAZ: kutu artık kontrollü ve `setText`
-                    // "seçimi boşalt" anlamına geliyor — hemen ardından
-                    // çağrılsaydı bu satırda yazılan seçimi siler, aramaya
-                    // `?subject=` yerine `?q=` giderdi (gerçek tarayıcı
-                    // turunda böyle yakalandı).
-                    onDersChange(s.name, s.name);
-                    setFocused(false);
-                    if (!sekil) odagiTasi(sekilId);
-                  }}
-                />
-              ))}
-            </div>
-          ))}
+          {!aramaMetni.trim() && (
+            <p className="px-3.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Popüler dersler
+            </p>
+          )}
+          <div className="divide-y divide-slate-100">
+            {oneriler.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  // `setText` ÇAĞRILMAZ: kutu artık kontrollü ve `setText`
+                  // "seçimi boşalt" anlamına geliyor — hemen ardından
+                  // çağrılsaydı bu satırda yazılan seçimi siler, aramaya
+                  // `?subject=` yerine `?q=` giderdi (gerçek tarayıcı
+                  // turunda böyle yakalandı).
+                  onDersChange(s.name, s.name);
+                  setFocused(false);
+                  if (!sekil) odagiTasi(sekilId);
+                }}
+                className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-medium text-slate-800 transition hover:bg-slate-50"
+              >
+                <SearchIconSvg className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <span className="truncate">{s.name}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>
@@ -311,6 +405,7 @@ export function KutuphaneArama({
   onSubmit: (e: React.FormEvent) => void;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
+  const yerBolmeRef = useRef<HTMLDivElement>(null);
   const ilceId = useId();
 
   return (
@@ -318,39 +413,36 @@ export function KutuphaneArama({
       <form
         ref={formRef}
         onSubmit={onSubmit}
-        className="flex w-full flex-col items-stretch rounded-3xl border border-slate-200 bg-white p-1.5 shadow-[0_3px_16px_rgba(15,23,42,0.10)] transition focus-within:border-marka-mid focus-within:shadow-[0_6px_22px_rgba(15,23,42,0.13)] focus-within:ring-2 focus-within:ring-marka-focus/30 hover:shadow-[0_6px_22px_rgba(15,23,42,0.13)] md:flex-row md:items-center md:rounded-full "
+        className="flex w-full flex-col items-stretch rounded-3xl border border-slate-200/90 bg-white p-2 shadow-[0_6px_24px_rgba(15,23,42,0.10)] transition hover:shadow-[0_8px_28px_rgba(15,23,42,0.13)] md:flex-row md:items-center md:rounded-full"
       >
         {/* Tek bölme; kabuk sınıfı `DersArama` ile ortak (`BOLME`). */}
-        <div className={BOLME + " min-h-[52px] px-4 md:min-h-0 md:pl-5 md:pr-2"}>
-          <label htmlFor={ilceId} className={ETIKET}>
-            Yer
-          </label>
-          <YerSelect
-            id={ilceId}
-            value={yer}
-            onChange={(v) => {
-              setYer(v);
-              setYakinimda?.(false);
-            }}
-            yakinimda={yakinimda}
-            onYakinimda={
-              setYakinimda
-                ? () => {
-                    setYer(null);
-                    setYakinimda(true);
-                    yakinimdaSecildi(() => setYakinimda(false));
-                  }
-                : undefined
-            }
-            hizaRef={formRef}
-            triggerClassName="w-full min-w-0 bg-transparent text-base font-medium text-slate-700 outline-none md:text-sm"
-          />
+        <div
+          ref={yerBolmeRef}
+          className={BOLME + " min-h-[52px] px-3.5 md:min-h-0 md:pl-4 md:pr-2.5"}
+        >
+          <YerSlotIkon />
+          <div className="flex min-w-0 flex-1 flex-col justify-center">
+            <label htmlFor={ilceId} className={ETIKET}>
+              Yer
+            </label>
+            <YerSelect
+              id={ilceId}
+              value={yer}
+              onChange={(v) => {
+                setYer(v);
+                setYakinimda?.(false);
+              }}
+              yakinimda={yakinimda}
+              hizaRef={yerBolmeRef}
+              triggerClassName="w-full min-w-0 bg-transparent text-base font-medium text-slate-700 outline-none md:text-[15px]"
+            />
+          </div>
         </div>
 
         <button
           type="submit"
           aria-label="Ara"
-          className="mt-1.5 flex h-12 w-full shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-marka to-marka-hover text-marka-fg transition hover:from-marka-hover hover:to-marka-hover active:scale-95 md:ml-1 md:mt-0 md:h-11 md:w-11"
+          className="mt-1.5 flex h-12 w-full shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-marka to-marka-hover text-marka-fg transition hover:from-marka-hover hover:to-marka-hover active:scale-95 md:ml-1.5 md:mt-0 md:h-[50px] md:w-[50px]"
         >
           <SearchIconSvg />
           <span className="ml-2 text-base font-semibold md:hidden">Ara</span>

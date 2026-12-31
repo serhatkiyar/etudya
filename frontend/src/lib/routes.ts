@@ -67,7 +67,8 @@ export const PATHS = {
   rankingCriteria: "/siralama-kriterleri",
   about: "/hakkimizda",
 
-  // ── Blog (public, SEO) ──
+  // ── Ders Notları & Blog (public, SEO) ──
+  studyNotes: "/ders-notlari",
   blog: "/blog",
   blogPost: "/blog/:slug",
 
@@ -360,7 +361,8 @@ export const ROUTES = {
   rankingCriteria: PATHS.rankingCriteria,
   about: PATHS.about,
 
-  // ── Blog ──
+  // ── Ders Notları & Blog ──
+  studyNotes: PATHS.studyNotes,
   blog: PATHS.blog,
   blogPost: (slug: string) => `/blog/${slug}`,
 

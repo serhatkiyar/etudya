@@ -703,6 +703,7 @@ function App() {
           <Route path={PATHS.refundEn} element={<EnglishLegalPage doc="refund" />} />
 
           {/* ── Destek (public) ── */}
+          <Route path={PATHS.studyNotes} element={<Yakinda />} />
           <Route path={PATHS.blog} element={<BlogListPage />} />
           <Route path={PATHS.blogPost} element={<BlogPostPage />} />
 

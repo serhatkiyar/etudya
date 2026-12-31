@@ -215,14 +215,14 @@ export default function Landing() {
       <div className="-mx-4 -mb-8 space-y-14 bg-white px-4 pb-16 sm:-mx-6 sm:px-6 md:space-y-20 md:pb-24">
         {/* ── 1. PREPLY ÇİZGİSİNDE FERAH MAVİ HERO + KOYU TİPOGRAFİ ──────── */}
         <section className="relative -mx-4 -mt-8 overflow-hidden bg-[#78A9F5] text-slate-950 sm:-mx-6">
-          <div className="mx-auto grid w-full max-w-screen-2xl grid-cols-1 items-center gap-10 px-4 pb-20 pt-10 md:grid-cols-12 md:gap-8 md:px-10 md:pb-28 md:pt-16 lg:px-14">
+          <div className="mx-auto grid w-full max-w-screen-2xl grid-cols-1 items-center gap-8 px-4 pb-8 pt-6 md:grid-cols-12 md:gap-8 md:px-10 md:pb-10 md:pt-10 lg:px-14">
             {/* Sol Kolon */}
             <div className="space-y-6 md:col-span-6">
               <h1 className="max-w-3xl text-4xl font-extrabold leading-[1.06] tracking-tight text-slate-950 sm:text-5xl lg:text-[54px]">
                 Onaylı öğretmenlerle online veya yüz yüze özel ders.
               </h1>
 
-              <div className="max-w-xl pt-2">
+              <div className="max-w-2xl pt-2">
                 <DersArama
                   ders={ders}
                   dersEtiket={dersEtiket}
@@ -257,7 +257,7 @@ export default function Landing() {
             <svg
               viewBox="0 0 1440 80"
               preserveAspectRatio="none"
-              className="block h-14 w-full fill-white md:h-20"
+              className="block h-12 w-full fill-white md:h-16"
             >
               <path d="M0,40 C360,96 1080,-16 1440,40 L1440,80 L0,80 Z" />
             </svg>
@@ -265,7 +265,7 @@ export default function Landing() {
         </section>
 
         {/* ── 2. 3x3 BRANŞ / DERS KARTLARI GRİDİ (Preply çizgisi: kutusuz ikon, saf beyaz devamlılık) ─ */}
-        <section className="-mx-4 sm:-mx-6">
+        <section className="-mx-4 !mt-4 sm:-mx-6 md:!mt-6">
           <div className="mx-auto w-full max-w-screen-2xl px-4 md:px-10 lg:px-14">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {BRANS_KARTLARI.map((brans) => (
@@ -373,7 +373,7 @@ export default function Landing() {
             <div className="grid grid-cols-1 overflow-hidden rounded-lg md:grid-cols-2">
               <div className="relative h-[440px] bg-slate-100 md:h-[540px]">
                 <img
-                  src="/images/hero/become-tutor.webp"
+                  src="/images/hero/become-tutor.webp?v=2"
                   alt="Etudya'da ders veren öğretmen"
                   className="h-full w-full object-cover object-[50%_40%]"
                 />
