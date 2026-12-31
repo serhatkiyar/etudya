@@ -1,4 +1,4 @@
-# Adana Özel Ders — arama motoru tarama kuralları
+# Etudya — arama motoru tarama kuralları
 # Public/SEO yüzeyi taranabilir; oturum-içi (kişisel) düz path'ler hariç tutulur.
 #
 # Tek parçalı yasaklar `$` + `/` çiftiyle yazılır (Modül 6): ilan ve ders
@@ -127,4 +127,4 @@ Disallow: /hesap-silme-onayi/
 # Dinamik üretilir (backend): onaylı eğitmenler, ACTIVE kütüphaneler ve
 # ürünler dahil. Liste sayfaları "daha fazla göster" ile sayfalandığı için
 # derin envanter YALNIZ buradan taranabilir.
-Sitemap: https://adanaozelders.com.tr/sitemap.xml
+Sitemap: https://etudya.com/sitemap.xml

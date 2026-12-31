@@ -32,11 +32,11 @@ from models.tutor import Tutor, TutorStatus
 from schemas.seo import DersSayfasiOut, IlanSayfasiOut, YonlendirmeOut
 from services import seo_sayfa_service
 
-SITE_NAME = "Adana Özel Ders"
-DEFAULT_TITLE = "Adana Özel Ders, Uzman Öğretmenle Öğren"
+SITE_NAME = "Etudya"
+DEFAULT_TITLE = "Etudya | Onaylı öğretmenlerle birebir özel ders"
 DEFAULT_DESCRIPTION = (
-    "Adana'da alanında uzman öğretmenlerle birebir özel ders al, "
-    "kütüphane ve etüt merkezlerini keşfet, kaynak kitaplarını kapına getirelim."
+    "Etudya'da onaylı öğretmenlerle online veya yüz yüze birebir özel ders al. "
+    "Hedefine ulaştıran öğretmeni hemen bul."
 )
 DEFAULT_IMAGE = "/logo.png"
 

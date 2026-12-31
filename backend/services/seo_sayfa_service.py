@@ -50,7 +50,7 @@ from schemas.seo import (
 )
 from services import search_service, seo_slug_service, subject_service
 
-SITE_ADI = "Adana Özel Ders"
+SITE_ADI = "Etudya"
 
 #: Kart listesinin üst sınırı; fazlası "tüm öğretmenleri gör" aramasında.
 KART_SINIRI = 24

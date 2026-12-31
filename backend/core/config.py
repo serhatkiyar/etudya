@@ -13,7 +13,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    PROJECT_NAME: str = "Adana Özel Ders"
+    PROJECT_NAME: str = "Etudya"
     API_V1_PREFIX: str = "/api/v1"
 
     # Çalışma ortamı. "production" iken açılışta sertleştirme guard'ı koşar
@@ -309,11 +309,11 @@ class Settings(BaseSettings):
     # Geliştirmede "smtp" + MailHog (port 1025) ya da "console" yeterlidir; gerçek
     # sağlayıcı yalnızca üretimde gerekir.
     EMAIL_PROVIDER: str = "console"
-    EMAIL_FROM: str = "no-reply@adanaozelders.com.tr"
+    EMAIL_FROM: str = "no-reply@etudya.com"
     # İletişim formu mesajlarının düşeceği kutu. Boşsa EMAIL_FROM kullanılır
     # (yapılandırma eksikse bile mesaj kaybolmaz).
     SUPPORT_EMAIL: str | None = None
-    EMAIL_FROM_NAME: str = "Adana Özel Ders"
+    EMAIL_FROM_NAME: str = "Etudya"
     SMTP_HOST: str = "localhost"
     SMTP_PORT: int = 1025
     SMTP_USERNAME: str | None = None

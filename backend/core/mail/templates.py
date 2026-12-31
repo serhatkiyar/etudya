@@ -3,7 +3,7 @@ from __future__ import annotations
 from core.config import settings
 from core.mail.base import EmailMessage
 
-_BRAND = "Adana Özel Ders"
+_BRAND = "Etudya"
 
 
 def _layout(*, heading: str, intro: str, button_label: str, button_url: str, outro: str) -> str:
@@ -15,13 +15,13 @@ def _layout(*, heading: str, intro: str, button_label: str, button_url: str, out
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:32px 0;">
     <tr><td align="center">
       <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
-        <tr><td style="background:#4f46e5;padding:20px 32px;">
+        <tr><td style="background:#1A4FD6;padding:20px 32px;">
           <span style="color:#ffffff;font-size:18px;font-weight:700;">{_BRAND}</span>
         </td></tr>
         <tr><td style="padding:32px;">
           <h1 style="margin:0 0 12px;font-size:20px;color:#0f172a;">{heading}</h1>
           <p style="margin:0 0 24px;font-size:14px;line-height:22px;color:#475569;">{intro}</p>
-          <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="border-radius:10px;background:#4f46e5;">
+          <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="border-radius:10px;background:#1A4FD6;">
             <a href="{button_url}" style="display:inline-block;padding:12px 24px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:10px;">{button_label}</a>
           </td></tr></table>
           <p style="margin:24px 0 0;font-size:12px;line-height:20px;color:#94a3b8;">{outro}</p>
@@ -268,7 +268,7 @@ def contact_ack_email(*, to: str, name: str, subject: str) -> EmailMessage:
         f"Merhaba {name},\n\n"
         f"\"{subject}\" konulu mesajını aldık. En kısa sürede dönüş yapacağız.\n\n"
         f"Bu otomatik bir bilgilendirmedir; yanıtlaman gerekmiyor.\n\n"
-        f"Adana Özel Ders"
+        f"{_BRAND}"
     )
     return EmailMessage(
         to=to, subject="Mesajını aldık", text=body, html=_plain_html(body)
